@@ -174,7 +174,7 @@ pub fn tools() -> Vec<NodeTool> {
     tool(
       "node_target",
       "How to reach a node: host, port, user, key, the SSH policy options, and the same spread as SSH \
-       arguments; or the hub, its token file and the agent for a hub node.",
+       arguments; or, for a hub node, its hub and agent, which only bmo/node_exec runs a command through.",
       "GET /nodes/{nodeName}/target",
       |client, OneNode { node_name }| async move { client.target(&node_name).await },
     ),
