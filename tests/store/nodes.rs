@@ -417,22 +417,50 @@ fn shape(path: &std::path::Path) -> (i64, Vec<(String, String)>) {
 }
 
 #[test]
-fn a_new_file_takes_the_baseline_whole() {
+fn a_new_file_takes_the_baseline_whole_and_every_step_past_it() {
   let dir = tempfile::tempdir().unwrap();
   let opened = dir.path().join("opened.db");
   drop(Store::open(&opened).unwrap());
   let laid = dir.path().join("laid.db");
   rusqlite::Connection::open(&laid)
     .unwrap()
-    .execute_batch(concat!(include_str!("../../crates/store/src/baseline.sql"), "PRAGMA user_version = 5;"))
+    .execute_batch(concat!(
+      include_str!("../../crates/store/src/baseline.sql"),
+      "ALTER TABLE nodes ADD COLUMN machine TEXT; PRAGMA user_version = 6;"
+    ))
     .unwrap();
 
   assert_eq!(shape(&opened), shape(&laid));
-  assert_eq!(shape(&opened).0, store::BASELINE);
+  assert_eq!(shape(&opened).0, store::VERSION);
 }
 
 #[test]
-fn an_install_at_the_last_release_before_the_baseline_is_read_as_it_stands() {
+fn an_install_at_the_baseline_takes_the_machine_column_and_keeps_its_nodes() {
+  let dir = tempfile::tempdir().unwrap();
+  let path = dir.path().join("node.db");
+  let connection = rusqlite::Connection::open(&path).unwrap();
+  connection
+    .execute_batch(concat!(include_str!("../../crates/store/src/baseline.sql"), "PRAGMA user_version = 5;"))
+    .unwrap();
+  connection
+    .execute(
+      "INSERT INTO nodes (name, label, kind, agent, hub_url, position, created_at, updated_at)
+       VALUES ('n2', 'n2', 'hub', 'n2', 'http://hub.example', 0, 1, 1)",
+      [],
+    )
+    .unwrap();
+  drop(connection);
+
+  let store = Store::open(&path).unwrap();
+  store.set_agent_machine("http://hub.example", "n2", Some("pc-1")).unwrap();
+
+  assert_eq!(store.node("n2").unwrap().unwrap().machine.as_deref(), Some("pc-1"));
+  drop(store);
+  assert_eq!(shape(&path).0, store::VERSION);
+}
+
+#[test]
+fn an_install_at_this_build_s_version_is_read_as_it_stands() {
   let dir = tempfile::tempdir().unwrap();
   let path = dir.path().join("node.db");
   let store = Store::open(&path).unwrap();
@@ -458,4 +486,61 @@ fn an_install_short_of_the_last_release_before_the_baseline_is_refused() {
   let refused = Store::open(&path).err().expect("an older store is refused").to_string();
   assert!(refused.contains("version 4"), "{refused}");
   assert_eq!(shape(&path).0, 4);
+}
+
+// No two nodes read alike (docs/nodes.md, 「What a row holds」): a label another node is shown by or that is another
+// node's name, and a name another node is shown by, is refused label-taken, case aside, naming that node.
+#[test]
+fn a_label_or_a_name_another_node_reads_alike_with_is_refused_naming_it() {
+  let scratch = scratch();
+  let store = &scratch.store;
+  let relabel = |name: &str, label: &str| {
+    store.update_node(
+      name,
+      NodeChanges {
+        label: Some(label.into()),
+        ..NodeChanges::default()
+      },
+    )
+  };
+
+  store.add_node("lab", Some("Lab Box"), None, login("192.0.2.4")).unwrap();
+  store.add_node("desk", None, None, login("192.0.2.5")).unwrap();
+
+  let taken = relabel("desk", "lab box").unwrap_err();
+  let said = taken.refusal().unwrap().message.clone();
+
+  assert_eq!(code(taken), "label-taken");
+  assert!(
+    said.contains("the node lab, shown as \"Lab Box\"") && said.contains("node set lab --label"),
+    "{said}"
+  );
+  assert_eq!(code(relabel("desk", "LAB").unwrap_err()), "label-taken");
+  assert_eq!(
+    code(store.add_node("lab-box", Some("DESK"), None, login("192.0.2.6")).unwrap_err()),
+    "label-taken"
+  );
+  relabel("desk", "Front").unwrap();
+  assert_eq!(
+    code(store.add_node("front", None, None, login("192.0.2.6")).unwrap_err()),
+    "label-taken"
+  );
+
+  // A node renamed keeps the name every reference names it by, and may change the case of its own label.
+  assert_eq!(relabel("lab", "LAB BOX").unwrap().name, "lab");
+  assert!(store.node("lab").unwrap().is_some());
+}
+
+// A pass adding an agent whose name reads alike with another node's label names it apart and labels it by its name.
+#[test]
+fn an_agent_whose_name_another_node_is_shown_by_is_named_apart_and_labelled_by_its_name() {
+  let scratch = scratch();
+  let store = &scratch.store;
+
+  store.add_node("lab", Some("Box"), None, login("192.0.2.4")).unwrap();
+  store.add_agent("http://hub.example", "box").unwrap();
+
+  let added = store.node("box-2").unwrap().unwrap();
+
+  assert_eq!((added.label.as_str(), added.agent.as_deref()), ("box-2", Some("box")));
 }

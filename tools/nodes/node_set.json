@@ -1,0 +1,27 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "fields"],
+  "properties": {
+    "name": { "type": "string", "description": "The node's name, its key, which no change touches." },
+    "fields": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The fields that change, every other one left as it stands; null clears role, account and keyPath. A hub node takes label, role, ownership and account alone.",
+      "properties": {
+        "label": {
+          "type": "string",
+          "description": "The name a person reads. Renaming a node is setting this: its name, which every reference names it by, stays."
+        },
+        "role": { "type": ["string", "null"], "description": "The services the node is reserved for, joined by +; null for none." },
+        "ownership": { "enum": ["shared", "personal"], "description": "A machine of the platform, or a person's own PC; a node made shared loses its account." },
+        "account": { "type": ["string", "null"], "description": "The account a personal node belongs to, its id as a decimal number; null for none." },
+        "host": { "type": "string", "description": "An ssh node's address." },
+        "user": { "type": "string", "description": "An ssh node's login account." },
+        "port": { "type": "integer", "description": "An ssh node's port." },
+        "keyPath": { "type": ["string", "null"], "description": "The private key an ssh node's login offers; null for the account's own SSH setup." },
+        "shell": { "enum": ["posix", "powershell"], "description": "The language an ssh node's login answers in." }
+      }
+    }
+  }
+}

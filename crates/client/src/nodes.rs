@@ -169,6 +169,9 @@ pub struct Node {
   pub hub_id: Option<i64>,
   /// The name a hub node's hub knows its agent by.
   pub agent_name: Option<String>,
+  /// The fingerprint of the machine a hub node's hub last said its agent runs on, by which the node follows its
+  /// agent across a rename.
+  pub machine: Option<String>,
   /// Where it is reached: `user@host`, `:port` after it where the port is not 22 and ` (PowerShell)` where
   /// the login answers in PowerShell; `agent @ hub address` for a hub node.
   pub address: String,
@@ -271,13 +274,25 @@ pub struct Target {
   pub agent_name: Option<String>,
 }
 
-/// A new ssh node.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+/// A new node: an ssh node by its `host` and `user`, or an agent attached to a listed hub registered as a hub
+/// node by its `hubAddress` and `agentName`, one of the two and never both.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct NewNode {
+  /// The node's key, which every reference names it by and which never changes.
   pub name: String,
-  pub host: String,
-  pub user: String,
+  /// An ssh node's address.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub host: Option<String>,
+  /// An ssh node's login account.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub user: Option<String>,
+  /// A hub node's hub, its control address as it is listed.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub hub_address: Option<String>,
+  /// A hub node's agent, its name as the hub knows it.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub agent_name: Option<String>,
   /// 22 where none is given.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub port: Option<i64>,
@@ -286,7 +301,7 @@ pub struct NewNode {
   /// `posix` where none is given.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub shell: Option<LoginShell>,
-  /// The name where none is given.
+  /// The name a person reads; the node's name where none is given.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub label: Option<String>,
   #[serde(default, skip_serializing_if = "Option::is_none")]

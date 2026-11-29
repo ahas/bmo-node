@@ -16,7 +16,8 @@ use crate::files::{DownloadQuery, Upload, UploadQuery};
 use crate::hardware::{MemorySamplePage, MemorySamplesQuery, ReadingPage, ReadingsQuery};
 use crate::machines::{Health, Machine, MachineChanges, MachinePage};
 use crate::nodes::{
-  Hub, HubPage, NewHub, NewNode, Node, NodeChanges, NodeCheck, NodeCheckAsk, NodePage, NodesQuery, Target,
+  Hub, HubPage, NewHub, NewNode, Node, NodeChanges, NodeCheck, NodeCheckAsk, NodePage, NodeRemoveQuery,
+  NodesQuery, Target,
 };
 use crate::runs::{Run, RunAsk};
 
@@ -157,7 +158,11 @@ impl NodeClient {
 
   /// A request answered with no body, as a removal is.
   async fn remove(&self, segments: &[&str]) -> CallResult<()> {
-    let answer = self.request(Method::DELETE, segments).send().await?;
+    self.remove_asking(segments, &()).await
+  }
+
+  async fn remove_asking(&self, segments: &[&str], query: &impl Serialize) -> CallResult<()> {
+    let answer = self.request(Method::DELETE, segments).query(query).send().await?;
     let status = answer.status();
 
     if status.is_success() {
@@ -195,6 +200,11 @@ impl NodeClient {
   /// `DELETE /nodes/{nodeName}`.
   pub async fn delete_node(&self, node_name: &str) -> CallResult<()> {
     self.remove(&["nodes", node_name]).await
+  }
+
+  /// `DELETE /nodes/{nodeName}` with what the removal asks beside it: a hub node's agent sent a leave first.
+  pub async fn delete_node_asking(&self, node_name: &str, query: &NodeRemoveQuery) -> CallResult<()> {
+    self.remove_asking(&["nodes", node_name], query).await
   }
 
   /// `GET /nodes/{nodeName}/target`.

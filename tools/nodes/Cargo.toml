@@ -1,0 +1,23 @@
+[package]
+name = "nodes-tool"
+description = "The hosted tool that lists, shows, registers, changes and removes nodes for the owner's supervisors (docs/tools.md)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "nodes-tool"
+path = "src/main.rs"
+test = false
+
+[dependencies]
+bmo-node-client = { path = "../../crates/client" }
+node-exec-tool = { path = "../node-exec" }
+node-server = { path = "../../crates/server" }
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true

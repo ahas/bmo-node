@@ -11,7 +11,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
 use axum::routing::get;
 use node_check::hub::{self, HubAnswer};
-use node_check::pass::{Checked, NodeRows, check_node, check_nodes};
+use node_check::pass::{Checked, Joining, NodeRows, check_node, check_nodes};
 use node_check::rows::{Hub, NodeRow};
 use node_check::{Machine, Met, NodeCheck, NodeState};
 use serde_json::{Value, json};
@@ -304,7 +304,7 @@ async fn a_hub_s_answer_names_its_agents_or_what_its_nodes_met() {
   assert_eq!(answer.agents(), ["agent_a", "alpha"]);
   assert_eq!(
     serde_json::to_value(&answer).unwrap(),
-    json!({ "agents": ["agent_a", "alpha"], "departed": [], "windows": [] })
+    json!({ "agents": ["agent_a", "alpha"], "departed": [], "windows": [], "machines": {} })
   );
   // An answer handed back from another program, which names no departures for a hub without a record.
   assert_eq!(
@@ -336,7 +336,8 @@ impl NodeRows for Rows {
     Ok(self.nodes.lock().unwrap().clone())
   }
 
-  async fn add_agent(&self, hub: &str, agent: &str, _shell: &str) -> Result<(), Self::Error> {
+  async fn add_agent(&self, joining: &Joining<'_>) -> Result<(), Self::Error> {
+    let (hub, agent) = (joining.hub, joining.agent);
     let mut nodes = self.nodes.lock().unwrap();
 
     if !nodes.iter().any(|node| node.jake() == Some((hub, agent))) {
@@ -608,4 +609,154 @@ async fn a_hub_s_agent_offering_powershell_and_no_linux_shell_is_read_as_windows
 
   assert_eq!(answer.agents(), ["win_a", "lin_a"]);
   assert_eq!((answer.shell_of("win_a"), answer.shell_of("lin_a")), ("powershell", "posix"));
+}
+
+// The hub's status naming each agent's machine, as the real one does.
+fn on_machines(agents: &[(&str, &str)]) -> Value {
+  json!({ "agents": agents.iter().map(|(name, machine)| json!({ "name": name, "machine": machine })).collect::<Vec<_>>() })
+}
+
+/// node's own store with the stood hub as its one hub.
+fn store_on(hub: &StoodHub) -> store::Store {
+  let store = store::Store::in_memory().unwrap();
+
+  store.remove_hub(store.hubs().unwrap()[0].id).unwrap();
+  store.add_hub(&hub.url, "~/.local/share/jake/hub.env", None).unwrap();
+
+  store
+}
+
+fn agents_of(store: &store::Store) -> Vec<(String, Option<String>, String)> {
+  store
+    .nodes()
+    .unwrap()
+    .into_iter()
+    .map(|node| (node.name, node.agent, node.label))
+    .collect()
+}
+
+// A hub node follows its agent renamed on the same machine (docs/nodes.md, 「What a node is」): the node keeps its
+// name, so an agent's home and an account's record naming it still do, and a label a person gave it stays.
+#[tokio::test]
+async fn a_pass_follows_an_agent_renamed_on_its_machine_and_keeps_the_node_s_name() {
+  let scratch = Scratch::new();
+  let hub = StoodHub::new(&[]).await;
+  let store = store_on(&hub);
+
+  hub.answer(StatusCode::OK, on_machines(&[("u60", "pc-1"), ("lab", "pc-2")]));
+  check_nodes(&store, &scratch.machine(), None).await.unwrap();
+  assert_eq!(store.node("u60").unwrap().unwrap().machine.as_deref(), Some("pc-1"));
+  store
+    .update_node(
+      "lab",
+      store::nodes::NodeChanges {
+        label: Some("Lab bench".into()),
+        ..Default::default()
+      },
+    )
+    .unwrap();
+
+  hub.answer(
+    StatusCode::OK,
+    on_machines(&[("u60-desk", "pc-1"), ("lab-two", "pc-2"), ("guest", "pc-3")]),
+  );
+  check_nodes(&store, &scratch.machine(), None).await.unwrap();
+
+  assert_eq!(
+    agents_of(&store),
+    [
+      ("u60".into(), Some("u60-desk".into()), "u60-desk".into()),
+      ("lab".into(), Some("lab-two".into()), "Lab bench".into()),
+      ("guest".into(), Some("guest".into()), "guest".into()),
+    ]
+  );
+  assert!(store.nodes().unwrap().iter().all(|node| node.state == NodeState::Connected));
+}
+
+// An agent of another machine, or one whose old agent is still attached, is a node of its own.
+#[tokio::test]
+async fn an_agent_on_a_machine_whose_node_s_agent_is_still_attached_is_a_node_of_its_own() {
+  let scratch = Scratch::new();
+  let hub = StoodHub::new(&[]).await;
+  let store = store_on(&hub);
+
+  hub.answer(StatusCode::OK, on_machines(&[("box", "pc-1")]));
+  check_nodes(&store, &scratch.machine(), None).await.unwrap();
+  hub.answer(StatusCode::OK, on_machines(&[("box", "pc-1"), ("box-wsl", "pc-1")]));
+  check_nodes(&store, &scratch.machine(), None).await.unwrap();
+
+  assert_eq!(
+    agents_of(&store),
+    [
+      ("box".into(), Some("box".into()), "box".into()),
+      ("box-wsl".into(), Some("box-wsl".into()), "box-wsl".into())
+    ]
+  );
+}
+
+// An attached agent registered by hand under a name of a person's choosing (docs/nodes.md, 「Registering and
+// changing a node」): the hub is asked first, each refusal says the step past it, and the pass adds no second node.
+#[tokio::test]
+async fn an_attached_agent_is_registered_by_hand_and_what_cannot_stand_is_refused_with_the_step_past_it() {
+  use node_server::hub_nodes::{HubNode, register};
+
+  let scratch = Scratch::new();
+  let hub = StoodHub::new(&[]).await;
+  let store = store_on(&hub);
+  let asked = |name: &str, agent: &str| HubNode {
+    name: name.into(),
+    label: Some("Desk PC".into()),
+    role: None,
+    hub: hub.url.clone(),
+    agent: agent.into(),
+  };
+  let refusal = |error: store::StoreError| {
+    let refused = error.refusal().unwrap().clone();
+
+    (refused.code.as_str().to_owned(), refused.message)
+  };
+
+  hub.answer(StatusCode::OK, on_machines(&[("u60", "pc-1")]));
+
+  let (code, said) = refusal(register(&store, &scratch.machine(), asked("desk", "u61")).await.unwrap_err());
+
+  assert_eq!(code, "bad-field");
+  assert!(said.contains("no agent named u61 attached") && said.contains("are u60"), "{said}");
+
+  let unlisted = HubNode {
+    hub: "http://127.0.0.1:9".into(),
+    ..asked("desk", "u60")
+  };
+  let (code, said) = refusal(register(&store, &scratch.machine(), unlisted).await.unwrap_err());
+
+  assert_eq!(code, "bad-field");
+  assert!(said.contains("node hub add http://127.0.0.1:9"), "{said}");
+
+  let node = register(&store, &scratch.machine(), asked("desk", "u60")).await.unwrap();
+
+  assert_eq!(
+    (node.name.as_str(), node.label.as_str(), node.agent.as_deref()),
+    ("desk", "Desk PC", Some("u60"))
+  );
+  assert_eq!((node.account.as_deref(), node.machine.as_deref()), (Some("60"), Some("pc-1")));
+
+  let (code, said) =
+    refusal(register(&store, &scratch.machine(), asked("desk-2", "u60")).await.unwrap_err());
+
+  assert_eq!(code, "conflict");
+  assert!(
+    said.contains("is the node desk already") && said.contains("node set desk --label"),
+    "{said}"
+  );
+
+  check_nodes(&store, &scratch.machine(), None).await.unwrap();
+  assert_eq!(agents_of(&store), [("desk".into(), Some("u60".into()), "Desk PC".into())]);
+
+  hub.answer(StatusCode::INTERNAL_SERVER_ERROR, json!({}));
+
+  let (code, said) =
+    refusal(register(&store, &scratch.machine(), asked("other", "u62")).await.unwrap_err());
+
+  assert_eq!(code, "upstream-failed");
+  assert!(said.contains("could not be asked whether u62 is attached"), "{said}");
 }

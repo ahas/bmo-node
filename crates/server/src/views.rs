@@ -41,6 +41,7 @@ pub fn view(node: &Node, here: &ThisMachine, monitored: &MonitoredAccounts, now:
     kind: node.kind,
     hub_id: node.hub_id,
     agent_name: node.agent.clone(),
+    machine: node.machine.clone(),
     address: node.address(),
     credential: node.credential().map(str::to_owned),
     ownership: node.ownership,

@@ -16,6 +16,7 @@ pub enum ErrorCode {
   NoRoute,
   NotFound,
   Conflict,
+  LabelTaken,
   Gone,
   NameRule,
   BadField,
@@ -27,13 +28,14 @@ pub enum ErrorCode {
 
 impl ErrorCode {
   /// Every code, in the order the document lists them.
-  pub const ALL: [Self; 13] = [
+  pub const ALL: [Self; 14] = [
     Self::BadRequest,
     Self::Unauthorized,
     Self::Forbidden,
     Self::NoRoute,
     Self::NotFound,
     Self::Conflict,
+    Self::LabelTaken,
     Self::Gone,
     Self::NameRule,
     Self::BadField,
@@ -52,6 +54,7 @@ impl ErrorCode {
       Self::NoRoute => "no-route",
       Self::NotFound => "not-found",
       Self::Conflict => "conflict",
+      Self::LabelTaken => "label-taken",
       Self::Gone => "gone",
       Self::NameRule => "name-rule",
       Self::BadField => "bad-field",
@@ -69,7 +72,7 @@ impl ErrorCode {
       Self::Unauthorized => 401,
       Self::Forbidden => 403,
       Self::NoRoute | Self::NotFound => 404,
-      Self::Conflict => 409,
+      Self::Conflict | Self::LabelTaken => 409,
       Self::Gone => 410,
       Self::NameRule | Self::BadField | Self::Incomplete | Self::NotAHubNode => 422,
       Self::Failed => 500,
@@ -96,7 +99,12 @@ impl ErrorCode {
          transfer, no file at the path it names on the node"
       }
       Self::Conflict => {
-        "the key is taken: a node of that name, or a hub at that address, is already listed"
+        "the key is taken: a node of that name, a node for that agent, or a hub at that address, is already \
+         listed"
+      }
+      Self::LabelTaken => {
+        "a node's label, or a new node's name, reads alike, case aside, with another node's label or name; the \
+         error names that node and says to choose another label"
       }
       Self::Gone => "an event stream resumed from before the window the service keeps",
       Self::NameRule => {

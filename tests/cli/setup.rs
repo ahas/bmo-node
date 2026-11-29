@@ -154,7 +154,10 @@ fn a_windows_machine_reached_in_its_own_powershell_is_handed_the_setup_script_it
   assert_eq!(code, 0);
   assert!(out.contains("win [ssh] win — me@192.0.2.9 (PowerShell), key (ssh config)"), "{out}");
 
-  let (code, _, err) = run(dir.path(), &path, &["node", "--remove", "nowhere"]);
+  let (code, _, err) = run(dir.path(), &path, &["node", "remove", "nowhere", "--confirm", "nowhere"]);
 
-  assert_eq!((code, err.as_str()), (1, "no node named nowhere\n"));
+  assert_eq!(
+    (code, err.as_str()),
+    (1, "no node named nowhere: node list shows the nodes there are\n")
+  );
 }

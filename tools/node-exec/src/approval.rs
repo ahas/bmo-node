@@ -307,12 +307,25 @@ impl Questions {
 
   /// The owner asked whether to run the command, the question's number answered.
   pub async fn ask(&self, asker: &str, node: &str, command: &str) -> Result<i64, String> {
+    self.ask_choosing(asker, &asked_text(node, command), [RUN, SKIP]).await
+  }
+
+  /// Whether question `id` approves the command on the node: it asks of that very command, and a person settled it
+  /// by choosing to run it. A question still open, answered otherwise, settled by its recommendation or by a
+  /// supervisor approves nothing.
+  pub async fn approves(&self, id: i64, node: &str, command: &str) -> Result<bool, String> {
+    self.chosen(id, &asked_text(node, command), RUN).await
+  }
+
+  /// The owner asked `text` in the asker's name, with the two choices given, the second its recommendation; the
+  /// question's number answered.
+  pub async fn ask_choosing(&self, asker: &str, text: &str, choices: [&str; 2]) -> Result<i64, String> {
     let body = json!({
       "askerName": asker,
-      "text": asked_text(node, command),
-      "choices": [RUN, SKIP],
+      "text": text,
+      "choices": choices,
       "addressee": "person",
-      "recommendation": SKIP,
+      "recommendation": choices[1],
     });
     let answer = self
       .http
@@ -331,22 +344,19 @@ impl Questions {
       .ok_or_else(|| format!("the job service answered {status}: {read}"))
   }
 
-  /// Whether question `id` approves the command on the node: it asks of that very command, and a person settled it
-  /// by choosing to run it. A question still open, answered otherwise, settled by its recommendation or by a
-  /// supervisor approves nothing.
-  pub async fn approves(&self, id: i64, node: &str, command: &str) -> Result<bool, String> {
+  /// Whether question `id` asks `text` and a person settled it choosing `choice`. A question still open, answered
+  /// otherwise, settled by its recommendation or by a supervisor is no such choice.
+  pub async fn chosen(&self, id: i64, text: &str, choice: &str) -> Result<bool, String> {
     let question = self.get(&format!("/questions/{id}")).await?;
 
-    if question["text"].as_str() != Some(asked_text(node, command).as_str())
-      || question["state"] != "answered"
-    {
+    if question["text"].as_str() != Some(text) || question["state"] != "answered" {
       return Ok(false);
     }
 
     let replies = self.get(&format!("/questions/{id}/replies")).await?;
 
     Ok(replies["items"].as_array().into_iter().flatten().any(|reply| {
-      reply["settles"] == true && reply["source"] == "person" && reply["choice"].as_str() == Some(RUN)
+      reply["settles"] == true && reply["source"] == "person" && reply["choice"].as_str() == Some(choice)
     }))
   }
 

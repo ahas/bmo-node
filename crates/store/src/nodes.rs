@@ -35,6 +35,9 @@ pub struct Node {
   pub shell: String,
   pub agent: Option<String>,
   pub hub_url: Option<String>,
+  /// The fingerprint of the machine a hub node's hub last said its agent runs on, by which the node follows its
+  /// agent across a rename; none where the hub said none.
+  pub machine: Option<String>,
   /// A hub node's hub's id; none where the hub is not listed.
   pub hub_id: Option<i64>,
   /// A hub node's hub's token file; none where the hub is not listed.
@@ -182,7 +185,7 @@ pub struct Checked {
 const NODE_SELECT: &str = "SELECT nodes.name, nodes.label, nodes.kind, nodes.host, nodes.port, nodes.user,
   nodes.key_path, nodes.shell, nodes.agent, nodes.hub_url, hubs.token_file, nodes.role, nodes.position,
   nodes.state, nodes.detail, nodes.checked_at, nodes.connected_at, hubs.id, nodes.callers, nodes.ownership,
-  nodes.account
+  nodes.account, nodes.machine
   FROM nodes LEFT JOIN hubs ON hubs.url = nodes.hub_url";
 
 const HUB_SELECT: &str = "SELECT id, url, token_file, label, created_at FROM hubs";
@@ -216,6 +219,7 @@ fn node_of(row: &Row<'_>) -> rusqlite::Result<Node> {
       .unwrap_or_else(|| DEFAULT_LOGIN_SHELL.to_owned()),
     agent: row.get(8)?,
     hub_url: row.get(9)?,
+    machine: row.get(21)?,
     hub_id: row.get(17)?,
     token_file: row.get(10)?,
     ownership: Ownership::of_code(&ownership).unwrap_or_default(),
@@ -240,6 +244,29 @@ fn exists_on(connection: &Connection, name: &str) -> rusqlite::Result<bool> {
   connection.query_row("SELECT EXISTS (SELECT 1 FROM nodes WHERE name = ?1)", [name], |row| row.get(0))
 }
 
+/// The name of the hub node standing for an agent on a hub, where one does.
+fn agent_node_on(connection: &Connection, hub: &str, agent: &str) -> rusqlite::Result<Option<String>> {
+  connection
+    .query_row(
+      "SELECT name FROM nodes WHERE kind = 'hub' AND hub_url = ?1 AND agent = ?2",
+      [hub, agent],
+      |row| row.get(0),
+    )
+    .optional()
+}
+
+/// The label a pass gives an agent's node: the agent's own name, its runs of white space made one, cut to the
+/// most a label holds.
+fn agent_label(agent: &str) -> String {
+  agent
+    .split_whitespace()
+    .collect::<Vec<_>>()
+    .join(" ")
+    .chars()
+    .take(LABEL_MOST)
+    .collect()
+}
+
 fn next_position(connection: &Connection) -> rusqlite::Result<i64> {
   connection.query_row("SELECT COALESCE(MAX(position), -1) + 1 FROM nodes", [], |row| row.get(0))
 }
@@ -249,7 +276,19 @@ fn refused(code: ErrorCode, message: impl Into<String>) -> StoreError {
 }
 
 fn no_node(name: &str) -> StoreError {
-  refused(ErrorCode::NotFound, format!("no node named {name}"))
+  refused(
+    ErrorCode::NotFound,
+    format!("no node named {name}: node list shows the nodes there are"),
+  )
+}
+
+fn taken_name(name: &str) -> StoreError {
+  refused(
+    ErrorCode::Conflict,
+    format!(
+      "a node named {name} already exists: choose another name, or change that node with node set {name}"
+    ),
+  )
 }
 
 fn checked_label(label: &str) -> Result<String> {
@@ -264,6 +303,41 @@ fn checked_label(label: &str) -> Result<String> {
   }
 
   Ok(trimmed.to_owned())
+}
+
+/// The node other than `except` that `wording` reads alike with, case aside, as its label or its name: the one a
+/// label or a new node's name would be confused with (docs/nodes.md, 「What a row holds」).
+fn reads_alike(
+  connection: &Connection,
+  wording: &str,
+  except: &str,
+) -> rusqlite::Result<Option<(String, String)>> {
+  let wanted = wording.to_lowercase();
+  let mut query =
+    connection.prepare("SELECT name, label FROM nodes WHERE name <> ?1 ORDER BY position, name")?;
+  let rows = query
+    .query_map([except], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?
+    .collect::<rusqlite::Result<Vec<_>>>()?;
+
+  Ok(
+    rows
+      .into_iter()
+      .find(|(name, label)| name.to_lowercase() == wanted || label.to_lowercase() == wanted),
+  )
+}
+
+/// A label, or a new node's name, refused where another node reads alike with it.
+fn unconfused(connection: &Connection, wording: &str, node: &str) -> Result<()> {
+  match reads_alike(connection, wording, node)? {
+    None => Ok(()),
+    Some((name, label)) => Err(refused(
+      ErrorCode::LabelTaken,
+      format!(
+        "\"{wording}\" reads alike with the node {name}, shown as \"{label}\": choose another label, or rename that \
+         node first with node set {name} --label <label>"
+      ),
+    )),
+  }
 }
 
 fn checked_word(value: &str, what: &str) -> Result<String> {
@@ -505,8 +579,11 @@ impl Store {
     let connection = self.connection();
 
     if exists_on(&connection, name)? {
-      return Err(refused(ErrorCode::Conflict, format!("a node named {name} already exists")));
+      return Err(taken_name(name));
     }
+
+    unconfused(&connection, name, name)?;
+    unconfused(&connection, &label, name)?;
 
     let at = now_seconds();
 
@@ -539,6 +616,11 @@ impl Store {
       return Err(no_node(name));
     };
     let label = changes.label.as_deref().map_or_else(|| Ok(node.label.clone()), checked_label)?;
+
+    if label != node.label {
+      unconfused(&connection, &label, name)?;
+    }
+
     let role = match changes.role.clone() {
       None => node.role.clone(),
       Some(role) => checked_role(role)?,
@@ -649,16 +731,12 @@ impl Store {
   /// The hub node for an agent attached to a hub, added last in the list where none stands for it yet,
   /// named after the agent and labelled with its name, and personal where the name is a person's machine's
   /// (docs/nodes.md, 「A node's ownership」), a personal one naming the callers the store was given for
-  /// personal nodes (「A node's callers」); whether one was added.
+  /// personal nodes (「A node's callers」); whether one was added. A label another node reads alike with gives way
+  /// to the node's own name.
   pub fn add_agent(&self, hub: &str, agent: &str) -> Result<bool> {
     let connection = self.connection();
-    let known: bool = connection.query_row(
-      "SELECT EXISTS (SELECT 1 FROM nodes WHERE kind = 'hub' AND hub_url = ?1 AND agent = ?2)",
-      [hub, agent],
-      |row| row.get(0),
-    )?;
 
-    if known {
+    if agent_node_on(&connection, hub, agent)?.is_some() {
       return Ok(false);
     }
 
@@ -666,7 +744,7 @@ impl Store {
     let mut name = base.clone();
     let mut count = 2;
 
-    while exists_on(&connection, &name)? {
+    while exists_on(&connection, &name)? || reads_alike(&connection, &name, "")?.is_some() {
       let suffix = format!("-{count}");
       let kept: String = base.chars().take(policy::nodes::NAME_MAX - suffix.len()).collect();
 
@@ -674,23 +752,153 @@ impl Store {
       count += 1;
     }
 
-    let words = agent.split_whitespace().collect::<Vec<_>>().join(" ");
-    let label = match words.chars().take(LABEL_MOST).collect::<String>() {
-      label if label.is_empty() => name.clone(),
+    let label = match agent_label(agent) {
+      label if label.is_empty() || reads_alike(&connection, &label, &name)?.is_some() => name.clone(),
       label => label,
     };
+
+    self.insert_hub_node(&connection, &name, &label, hub, agent, None)?;
+
+    Ok(true)
+  }
+
+  /// An agent attached to a listed hub registered by hand as a hub node under the name given (docs/nodes.md,
+  /// 「Registering and changing a node」), its ownership and callers read off the agent's name as a pass reads
+  /// them, labelled as given or else by its name. Whether the hub has the agent attached is its caller's to ask
+  /// first; a hub not listed, an agent a node stands for already, a name taken or a label read alike is refused.
+  pub fn add_hub_node(
+    &self,
+    name: &str,
+    label: Option<&str>,
+    role: Option<String>,
+    hub: &str,
+    agent: &str,
+  ) -> Result<Node> {
+    if !is_node_name(name) {
+      return Err(refused(
+        ErrorCode::NameRule,
+        format!("a node's name is lowercase letters, digits and hyphens, at most 32, not \"{name}\""),
+      ));
+    }
+
+    let role = checked_role(role)?;
+    let label = checked_label(label.unwrap_or(name))?;
+    let agent = checked_word(agent, "an agent's name")?;
+    let connection = self.connection();
+    let listed: bool =
+      connection.query_row("SELECT EXISTS (SELECT 1 FROM hubs WHERE url = ?1)", [hub], |row| row.get(0))?;
+
+    if !listed {
+      return Err(refused(
+        ErrorCode::BadField,
+        format!("no hub is listed at {hub}: list it first with node hub add {hub} --token-file <path>"),
+      ));
+    }
+
+    if let Some(standing) = agent_node_on(&connection, hub, &agent)? {
+      return Err(refused(
+        ErrorCode::Conflict,
+        format!(
+          "the agent {agent} on {hub} is the node {standing} already: rename it with node set {standing} --label \
+           <label>, which every reference to it survives"
+        ),
+      ));
+    }
+
+    if exists_on(&connection, name)? {
+      return Err(taken_name(name));
+    }
+
+    unconfused(&connection, name, name)?;
+    unconfused(&connection, &label, name)?;
+    self.insert_hub_node(&connection, name, &label, hub, &agent, role)?;
+
+    get_on(&connection, name)?.ok_or_else(|| no_node(name))
+  }
+
+  fn insert_hub_node(
+    &self,
+    connection: &Connection,
+    name: &str,
+    label: &str,
+    hub: &str,
+    agent: &str,
+    role: Option<String>,
+  ) -> Result<()> {
     let at = now_seconds();
     let account = personal_account(agent);
     let ownership = if account.is_some() { Ownership::Personal } else { Ownership::Shared };
     let callers = account.as_ref().and_then(|_| self.personal_callers.joined());
 
     connection.execute(
-      "INSERT INTO nodes (name, label, kind, agent, hub_url, ownership, account, callers, position, created_at, updated_at)
-       VALUES (?1, ?2, 'hub', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
-      params![name, label, agent, hub, ownership.name(), account, callers, next_position(&connection)?, at],
+      "INSERT INTO nodes (name, label, kind, agent, hub_url, ownership, account, callers, role, position, created_at, updated_at)
+       VALUES (?1, ?2, 'hub', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)",
+      params![name, label, agent, hub, ownership.name(), account, callers, role, next_position(connection)?, at],
     )?;
 
-    Ok(true)
+    Ok(())
+  }
+
+  /// An agent no node stands for taken as the agent of the hub node on the same hub that holds the same machine's
+  /// fingerprint and whose own agent is not among those attached now: the same machine's agent under a new name
+  /// (docs/nodes.md, 「What a node is」). The node keeps its name and all it holds; a label that was its old agent's
+  /// name becomes the new one's. The name of the node that followed, where one did.
+  pub fn follow_agent(
+    &self,
+    hub: &str,
+    agent: &str,
+    machine: &str,
+    attached: &[String],
+  ) -> Result<Option<String>> {
+    let connection = self.connection();
+
+    if machine.is_empty() || agent_node_on(&connection, hub, agent)?.is_some() {
+      return Ok(None);
+    }
+
+    let rows = {
+      let mut query = connection.prepare(
+        "SELECT name, agent, label FROM nodes WHERE kind = 'hub' AND hub_url = ?1 AND machine = ?2
+         ORDER BY position, name",
+      )?;
+
+      query
+        .query_map([hub, machine], |row| {
+          Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?, row.get::<_, String>(2)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    let Some((name, before, label)) = rows
+      .into_iter()
+      .find(|(_, before, _)| before.as_ref().is_none_or(|before| !attached.contains(before)))
+    else {
+      return Ok(None);
+    };
+    let renamed = agent_label(agent);
+    let was_its_agent = before.as_deref().map(agent_label).as_deref() == Some(label.as_str());
+    let label =
+      if was_its_agent && !renamed.is_empty() && reads_alike(&connection, &renamed, &name)?.is_none() {
+        renamed
+      } else {
+        label
+      };
+
+    connection.execute(
+      "UPDATE nodes SET agent = ?1, label = ?2, updated_at = ?3 WHERE name = ?4",
+      params![agent, label, now_seconds(), name],
+    )?;
+
+    Ok(Some(name))
+  }
+
+  /// The machine's fingerprint a hub says an agent runs on, written to its hub node where it differs.
+  pub fn set_agent_machine(&self, hub: &str, agent: &str, machine: Option<&str>) -> Result<()> {
+    self.connection().execute(
+      "UPDATE nodes SET machine = ?3 WHERE kind = 'hub' AND hub_url = ?1 AND agent = ?2 AND machine IS DISTINCT FROM ?3",
+      params![hub, agent, machine],
+    )?;
+
+    Ok(())
   }
 
   /// The shell an agent's host takes a command in, as its hub says, written to its hub node where it differs.

@@ -1,0 +1,61 @@
+# The node service's node tools (docs/tools.md, 「The node tools」): the node list read and changed in the grammar every
+# noun takes, list, show, add, set and remove, for the owner's supervisors alone. Each call is one route of the node
+# service's, asked with its token; a removal runs only once the owner approved it.
+
+[tool]
+name = "nodes"
+protocol = 1
+language = "rust"
+build = 'cargo build --release -p nodes-tool && cp "$BMO_CARGO_TARGET/release/nodes-tool" "$BMO_TOOL_OUT/"'
+check = 'cargo test -p node-checks --test main nodes_tool::'
+run = ["nodes-tool"]
+
+[[entry]]
+namespace = "bmo"
+name = "node_list"
+title = "List nodes"
+description = "List every node with its name, its label, its connection type, its owner and its state."
+manual = "manual.md"
+input = "node_list.json"
+hints = { read_only = true }
+capabilities = ["nodes.manage"]
+
+[[entry]]
+namespace = "bmo"
+name = "node_show"
+title = "Show a node"
+description = "Show one node by its name, with every field the node service answers for it."
+manual = "manual.md"
+input = "node_show.json"
+hints = { read_only = true }
+capabilities = ["nodes.manage"]
+
+[[entry]]
+namespace = "bmo"
+name = "node_add"
+title = "Add a node"
+description = "Register an ssh node, or an agent attached to a listed hub as a hub node, under the name given."
+manual = "manual.md"
+input = "node_add.json"
+hints = { read_only = false }
+capabilities = ["nodes.manage"]
+
+[[entry]]
+namespace = "bmo"
+name = "node_set"
+title = "Change a node"
+description = "Change the fields of a node the call names, every other field left as it stands; renaming a node is setting its label."
+manual = "manual.md"
+input = "node_set.json"
+hints = { read_only = false }
+capabilities = ["nodes.manage"]
+
+[[entry]]
+namespace = "bmo"
+name = "node_remove"
+title = "Remove a node"
+description = "Remove a node from the list once the owner approved it; a hub node's agent is sent a leave first."
+manual = "manual.md"
+input = "node_remove.json"
+hints = { read_only = false, destructive = true }
+capabilities = ["nodes.manage"]

@@ -401,7 +401,9 @@ fn made<T: JsonSchema>(generator: &mut SchemaGenerator) -> Answer {
 
 /// Every route of docs/api.md.
 fn routes(generator: &mut SchemaGenerator) -> Vec<Route> {
-  use ErrorCode::{BadField, Conflict, Gone, Incomplete, NameRule, NotAHubNode, NotFound, UpstreamFailed};
+  use ErrorCode::{
+    BadField, Conflict, Gone, Incomplete, LabelTaken, NameRule, NotAHubNode, NotFound, UpstreamFailed,
+  };
 
   const NODE: &str = "The node's name.";
   const HUB: &str = "The hub's id.";
@@ -423,9 +425,17 @@ fn routes(generator: &mut SchemaGenerator) -> Vec<Route> {
     .refuses(&[Gone]),
     Route::new("get", "/nodes", "nodes", "listNodes", "Every node, in the list's order.", read::<NodePage>(generator))
       .query::<NodesQuery>(generator),
-    Route::new("post", "/nodes", "nodes", "createNodes", "Add an ssh node; it goes last.", made::<Node>(generator))
-      .body::<NewNode>(generator)
-      .refuses(&[Conflict, NameRule, BadField]),
+    Route::new(
+      "post",
+      "/nodes",
+      "nodes",
+      "createNodes",
+      "Add a node, last in the list: an ssh node by its host and user, or an agent attached to a listed hub as a \
+       hub node by its hub's address and its name, the hub asked first.",
+      made::<Node>(generator),
+    )
+    .body::<NewNode>(generator)
+    .refuses(&[Conflict, LabelTaken, NameRule, BadField, UpstreamFailed]),
     Route::new("get", "/nodes/{nodeName}", "nodes", "getNode", "One node.", read::<Node>(generator))
       .at::<String>(generator, "nodeName", NODE)
       .refuses(&[NotFound]),
@@ -434,13 +444,14 @@ fn routes(generator: &mut SchemaGenerator) -> Vec<Route> {
       "/nodes/{nodeName}",
       "nodes",
       "changeNode",
-      "Change a node: the fields sent, null clearing `keyPath` and `role`. A changed address, port, account, \
-       key or shell clears the last check; a hub node takes `label` and `role` alone.",
+      "Change a node: the fields sent, null clearing `keyPath` and `role`. Renaming a node is changing its \
+       `label`; its name never changes. A changed address, port, account, key or shell clears the last check; a \
+       hub node takes `label` and `role` alone.",
       read::<Node>(generator),
     )
     .at::<String>(generator, "nodeName", NODE)
     .body::<NodeChanges>(generator)
-    .refuses(&[NotFound, BadField]),
+    .refuses(&[NotFound, LabelTaken, BadField]),
     Route::new(
       "delete",
       "/nodes/{nodeName}",

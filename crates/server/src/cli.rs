@@ -1,9 +1,9 @@
 //! The `bmo-node node` and `bmo-node hardware-setup` commands (docs/nodes.md, 「Registering and changing a
-//! node」; docs/hardware.md, 「The Windows side」): the node list read and changed against the store, a node
-//! checked now, a node's target printed for a tool, and the Windows of each node made readable in full.
-//! No line holds a credential, only where one is kept.
+//! node」; docs/hardware.md, 「The Windows side」): the node list read and changed against the store in the verbs
+//! every noun takes, `list`, `show`, `add`, `set` and `remove`, a node checked now, a node's target printed for a
+//! tool, and the Windows of each node made readable in full. No line holds a credential, only where one is kept.
 
-use clap::Parser;
+use clap::{Args, Parser, Subcommand};
 use hardware::roads::{Source, stream};
 use hardware::source_of;
 use hardware::windows::encoded_command;
@@ -16,6 +16,7 @@ use store::nodes::{DEFAULT_LOGIN_SHELL, Hub, LOGIN_SHELLS, Node, NodeChanges, Ss
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
+use crate::hub_nodes::{self, HubNode};
 use crate::views;
 
 /// The nouns `bmo` dispatches to this command, each marked `home`: both act on the node list the service
@@ -23,33 +24,80 @@ use crate::views;
 pub const NOUNS: [&str; 2] = ["node\thome", "hardware-setup\thome"];
 
 /// How the command is run, said under each refusal of its arguments.
-pub const NODES_USAGE: &str = "usage: bmo-node --config <file> node
-       bmo-node --config <file> node --add <name> --ssh <user@host> [--port <n>] [--key <path>] [--shell posix|powershell] [--label <label>] [--role <service>]
-       bmo-node --config <file> node --set <name> [--label <label>] [--role <service>|none] [--callers <caller>[+<caller>]|none] [--ownership shared|personal] [--account <id>|none] [--ssh <user@host>] [--port <n>] [--key <path>|none] [--shell posix|powershell]
-       bmo-node --config <file> node --remove <name>
-       bmo-node --config <file> node --add-hub <control url> --token-file <path>
-       bmo-node --config <file> node --remove-hub <control url>
-       bmo-node --config <file> node --check [<name>]
-       bmo-node --config <file> node --target <name>";
+pub const NODES_USAGE: &str = "usage: bmo-node --config <file> node [list]
+       bmo-node --config <file> node show <name>
+       bmo-node --config <file> node add <name> --ssh <user@host> [--port <n>] [--key <path>] [--shell posix|powershell] [--label <label>] [--role <service>]
+       bmo-node --config <file> node add <name> --hub <control url> --agent <agent> [--label <label>] [--role <service>]
+       bmo-node --config <file> node set <name> [--label <label>] [--role <service>|none] [--callers <caller>[+<caller>]|none] [--ownership shared|personal] [--account <id>|none] [--ssh <user@host>] [--port <n>] [--key <path>|none] [--shell posix|powershell]
+       bmo-node --config <file> node remove <name> --confirm <name> [--leave]
+       bmo-node --config <file> node hub list
+       bmo-node --config <file> node hub add <control url> --token-file <path> [--label <label>]
+       bmo-node --config <file> node hub remove <control url> --confirm <control url>
+       bmo-node --config <file> node check [<name>]
+       bmo-node --config <file> node target <name>";
 
-/// The command's arguments, one of its verb flags at a time, and none to list.
+/// The command's arguments: one verb, and none to list.
 #[derive(Parser, Debug, Default)]
 pub struct NodesArgs {
-  #[arg(long)]
-  pub add: Option<String>,
-  #[arg(long)]
-  pub set: Option<String>,
-  #[arg(long)]
-  pub remove: Option<String>,
-  #[arg(long = "add-hub")]
-  pub add_hub: Option<String>,
-  #[arg(long = "remove-hub")]
-  pub remove_hub: Option<String>,
-  /// One node by its name, or every node.
-  #[arg(long, num_args = 0..=1, default_missing_value = "")]
-  pub check: Option<String>,
-  #[arg(long)]
-  pub target: Option<String>,
+  #[command(subcommand)]
+  pub verb: Option<NodeVerb>,
+}
+
+/// The verbs of `node`.
+#[derive(Subcommand, Debug, Clone)]
+pub enum NodeVerb {
+  /// Lists the nodes with their state, and the hubs after them.
+  List,
+  /// Prints one node as the list prints it.
+  Show { name: String },
+  /// Registers an ssh node, or an agent attached to a listed hub as a hub node.
+  Add(AddArgs),
+  /// Changes the fields named; renaming a node is changing its label.
+  Set(SetArgs),
+  /// Removes a node, once `--confirm` repeats its name.
+  Remove {
+    name: String,
+    /// The node's name again, which confirms the removal.
+    #[arg(long)]
+    confirm: Option<String>,
+    /// Sends a hub node's agent a leave through its hub first, so it does not come back on the next pass.
+    #[arg(long)]
+    leave: bool,
+  },
+  /// Lists, adds and removes the hubs hub nodes are reached through.
+  Hub {
+    #[command(subcommand)]
+    verb: HubVerb,
+  },
+  /// Checks every node, or the one named, now.
+  Check { name: Option<String> },
+  /// Prints a node's target as JSON.
+  Target { name: String },
+}
+
+/// The verbs of `node hub`.
+#[derive(Subcommand, Debug, Clone)]
+pub enum HubVerb {
+  List,
+  Add {
+    url: String,
+    #[arg(long = "token-file")]
+    token_file: String,
+    #[arg(long)]
+    label: Option<String>,
+  },
+  Remove {
+    url: String,
+    /// The hub's control address again, which confirms the removal of the hub and every node reached through it.
+    #[arg(long)]
+    confirm: Option<String>,
+  },
+}
+
+/// `node add`'s arguments.
+#[derive(Args, Debug, Clone, Default)]
+pub struct AddArgs {
+  pub name: String,
   #[arg(long)]
   pub ssh: Option<String>,
   #[arg(long)]
@@ -58,6 +106,22 @@ pub struct NodesArgs {
   pub key: Option<String>,
   #[arg(long)]
   pub shell: Option<String>,
+  /// A listed hub's control address, for a hub node.
+  #[arg(long)]
+  pub hub: Option<String>,
+  /// The agent's name as the hub knows it, for a hub node.
+  #[arg(long)]
+  pub agent: Option<String>,
+  #[arg(long)]
+  pub label: Option<String>,
+  #[arg(long)]
+  pub role: Option<String>,
+}
+
+/// `node set`'s arguments.
+#[derive(Args, Debug, Clone, Default)]
+pub struct SetArgs {
+  pub name: String,
   #[arg(long)]
   pub label: Option<String>,
   #[arg(long)]
@@ -71,30 +135,43 @@ pub struct NodesArgs {
   /// The account a personal node belongs to, its id, or `none`.
   #[arg(long)]
   pub account: Option<String>,
-  #[arg(long = "token-file")]
-  pub token_file: Option<String>,
+  #[arg(long)]
+  pub ssh: Option<String>,
+  #[arg(long)]
+  pub port: Option<String>,
+  #[arg(long)]
+  pub key: Option<String>,
+  #[arg(long)]
+  pub shell: Option<String>,
 }
 
 /// What the command is asked to do.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NodeCommand {
   List,
+  Show(String),
   Add {
     name: String,
     label: Option<String>,
     role: Option<String>,
     login: SshLogin,
   },
+  AddAgent(HubNode),
   Set {
     name: String,
     changes: NodeChanges,
     /// The callers set whole, or cleared by none; left as they are where not given.
     callers: Option<Option<String>>,
   },
-  Remove(String),
+  Remove {
+    name: String,
+    leave: bool,
+  },
+  ListHubs,
   AddHub {
     url: String,
     token_file: String,
+    label: Option<String>,
   },
   RemoveHub(String),
   Check(Option<String>),
@@ -136,113 +213,82 @@ pub fn ssh_login(text: &str) -> Result<(String, String), String> {
   }
 }
 
-impl NodesArgs {
-  // The flags given, by their names as a person writes them, in the order a person reads them.
-  fn given(&self) -> Vec<&'static str> {
-    [
-      ("--add", self.add.is_some()),
-      ("--set", self.set.is_some()),
-      ("--remove", self.remove.is_some()),
-      ("--add-hub", self.add_hub.is_some()),
-      ("--remove-hub", self.remove_hub.is_some()),
-      ("--check", self.check.is_some()),
-      ("--target", self.target.is_some()),
+/// A removal refused until it is confirmed by its key written again, saying what it takes away and how to confirm.
+fn confirmed(what: &str, key: &str, confirm: Option<&str>, takes: &str) -> Result<(), String> {
+  match confirm {
+    Some(given) if given == key => Ok(()),
+    Some(given) => Err(format!(
+      "--confirm {given} does not name {what} {key}, so nothing was removed: repeat its name exactly, --confirm {key}"
+    )),
+    None => Err(format!(
+      "removing {what} {key} cannot be undone: it {takes}. Confirm it by naming it again, --confirm {key}"
+    )),
+  }
+}
+
+impl AddArgs {
+  fn command(self) -> Result<NodeCommand, String> {
+    let ssh_fields: Vec<&str> = [
       ("--ssh", self.ssh.is_some()),
       ("--port", self.port.is_some()),
       ("--key", self.key.is_some()),
       ("--shell", self.shell.is_some()),
-      ("--label", self.label.is_some()),
-      ("--role", self.role.is_some()),
-      ("--callers", self.callers.is_some()),
-      ("--ownership", self.ownership.is_some()),
-      ("--account", self.account.is_some()),
-      ("--token-file", self.token_file.is_some()),
     ]
     .into_iter()
     .filter_map(|(flag, given)| given.then_some(flag))
-    .collect()
-  }
+    .collect();
 
-  /// What the arguments ask, or why they make no sense, refused before anything is written.
-  pub fn command(self) -> Result<NodeCommand, String> {
-    const VERBS: [&str; 7] =
-      ["--add", "--set", "--remove", "--add-hub", "--remove-hub", "--check", "--target"];
-    let given = self.given();
-    let verbs: Vec<&str> = given.iter().copied().filter(|flag| VERBS.contains(flag)).collect();
+    match (self.hub, self.agent) {
+      (Some(hub), Some(agent)) => {
+        if !ssh_fields.is_empty() {
+          return Err(format!(
+            "{} belongs to an ssh node; a hub node is reached through its hub, named by --hub and --agent alone",
+            ssh_fields.join(", ")
+          ));
+        }
 
-    if verbs.len() > 1 {
-      return Err(format!("one of {} at a time", VERBS.join(", ")));
-    }
-
-    let Some(verb) = verbs.first().copied() else {
-      if !given.is_empty() {
-        return Err(format!("{} says nothing without {}", given.join(", "), VERBS.join(", ")));
+        Ok(NodeCommand::AddAgent(HubNode {
+          name: self.name,
+          label: self.label,
+          role: self.role.as_deref().and_then(none_or),
+          hub,
+          agent,
+        }))
       }
-
-      return Ok(NodeCommand::List);
-    };
-
-    match verb {
-      "--check" => return Ok(NodeCommand::Check(self.check.filter(|name| !name.is_empty()))),
-      "--remove" => return Ok(NodeCommand::Remove(self.remove.unwrap_or_default())),
-      "--target" if given.len() > 1 => {
-        return Err("--target takes a node's name and nothing else".to_owned());
-      }
-      "--target" => return Ok(NodeCommand::Target(self.target.unwrap_or_default())),
-      "--remove-hub" => return Ok(NodeCommand::RemoveHub(self.remove_hub.unwrap_or_default())),
-      "--add-hub" => {
-        let others = given.iter().any(|flag| *flag != "--add-hub" && *flag != "--token-file");
-
-        return match self.token_file {
-          Some(token_file) if !others => Ok(NodeCommand::AddHub {
-            url: self.add_hub.unwrap_or_default(),
-            token_file,
-          }),
-          _ => Err("--add-hub takes --token-file <path> and nothing else".to_owned()),
+      (None, None) => {
+        let Some(ssh) = self.ssh else {
+          return Err(
+            "add takes --ssh <user@host> for an ssh node, or --hub <control url> --agent <agent> for an agent \
+             attached to a listed hub; node hub list shows the hubs"
+              .to_owned(),
+          );
         };
+        let (user, host) = ssh_login(&ssh)?;
+
+        Ok(NodeCommand::Add {
+          name: self.name,
+          label: self.label,
+          role: self.role.as_deref().and_then(none_or),
+          login: SshLogin {
+            host,
+            port: port(self.port.as_deref().unwrap_or("22"))?,
+            user,
+            key_path: self.key.as_deref().and_then(none_or),
+            shell: shell(self.shell.as_deref().unwrap_or(DEFAULT_LOGIN_SHELL))?,
+          },
+        })
       }
-      _ => {}
+      _ => Err(
+        "a hub node takes --hub and --agent together: the hub's control address as node hub list shows it, and \
+         the agent's name as the hub knows it"
+          .to_owned(),
+      ),
     }
+  }
+}
 
-    if self.token_file.is_some() {
-      return Err(
-        "--token-file belongs to --add-hub; a hub node is added when its agent attaches".to_owned(),
-      );
-    }
-
-    if verb == "--add" {
-      if self.callers.is_some() {
-        return Err("--callers belongs to --set: a node lets no caller until the owner sets it".to_owned());
-      }
-
-      if self.ownership.is_some() || self.account.is_some() {
-        return Err(
-          "--ownership and --account belong to --set: an ssh node is registered shared".to_owned(),
-        );
-      }
-
-      let Some(ssh) = self.ssh else {
-        return Err(
-          "--add takes --ssh <user@host>; a hub node is added when its agent attaches to a listed hub"
-            .to_owned(),
-        );
-      };
-      let (user, host) = ssh_login(&ssh)?;
-
-      return Ok(NodeCommand::Add {
-        name: self.add.unwrap_or_default(),
-        label: self.label,
-        role: self.role.as_deref().and_then(none_or),
-        login: SshLogin {
-          host,
-          port: port(self.port.as_deref().unwrap_or("22"))?,
-          user,
-          key_path: self.key.as_deref().and_then(none_or),
-          shell: shell(self.shell.as_deref().unwrap_or(DEFAULT_LOGIN_SHELL))?,
-        },
-      });
-    }
-
+impl SetArgs {
+  fn command(self) -> Result<NodeCommand, String> {
     let mut changes = NodeChanges {
       label: self.label,
       role: self.role.as_deref().map(none_or),
@@ -265,14 +311,63 @@ impl NodesArgs {
     let callers = self.callers.as_deref().map(none_or);
 
     if changes == NodeChanges::default() && callers.is_none() {
-      return Err("--set changes nothing without a field to change".to_owned());
+      return Err(
+        "set changes nothing without a field to change: name one, such as --label <label> to rename the node"
+          .to_owned(),
+      );
     }
 
     Ok(NodeCommand::Set {
-      name: self.set.unwrap_or_default(),
+      name: self.name,
       changes,
       callers,
     })
+  }
+}
+
+impl NodesArgs {
+  /// What the arguments ask, or why they make no sense, refused before anything is written.
+  pub fn command(self) -> Result<NodeCommand, String> {
+    match self.verb.unwrap_or(NodeVerb::List) {
+      NodeVerb::List => Ok(NodeCommand::List),
+      NodeVerb::Show { name } => Ok(NodeCommand::Show(name)),
+      NodeVerb::Add(add) => add.command(),
+      NodeVerb::Set(set) => set.command(),
+      NodeVerb::Remove {
+        name,
+        confirm,
+        leave,
+      } => {
+        confirmed(
+          "the node",
+          &name,
+          confirm.as_deref(),
+          "takes the node off the list, and every reference to it, an agent's home and an account's record among \
+           them, then names nothing",
+        )?;
+
+        Ok(NodeCommand::Remove { name, leave })
+      }
+      NodeVerb::Hub { verb } => match verb {
+        HubVerb::List => Ok(NodeCommand::ListHubs),
+        HubVerb::Add {
+          url,
+          token_file,
+          label,
+        } => Ok(NodeCommand::AddHub {
+          url,
+          token_file,
+          label,
+        }),
+        HubVerb::Remove { url, confirm } => {
+          confirmed("the hub", &url, confirm.as_deref(), "removes every hub node reached through it")?;
+
+          Ok(NodeCommand::RemoveHub(url))
+        }
+      },
+      NodeVerb::Check { name } => Ok(NodeCommand::Check(name)),
+      NodeVerb::Target { name } => Ok(NodeCommand::Target(name)),
+    }
   }
 }
 
@@ -367,14 +462,23 @@ pub async fn nodes(store: &Store, machine: &Machine, args: NodesArgs) -> Result<
       format_node_list(&store.nodes().map_err(store_refusal)?),
       format_hub_list(&store.hubs().map_err(store_refusal)?)
     )],
-    NodeCommand::AddHub { url, token_file } => {
-      vec![format_hub_list(&[store.add_hub(&url, &token_file, None).map_err(store_refusal)?])]
+    NodeCommand::Show(name) => vec![format_node_list(&[known(store, &name)?])],
+    NodeCommand::ListHubs => vec![format_hub_list(&store.hubs().map_err(store_refusal)?)],
+    NodeCommand::AddHub {
+      url,
+      token_file,
+      label,
+    } => {
+      vec![format_hub_list(&[store
+        .add_hub(&url, &token_file, label.as_deref())
+        .map_err(store_refusal)?])]
     }
     NodeCommand::RemoveHub(url) => {
-      let hub = store.hub_at(&url).map_err(store_refusal)?.ok_or_else(|| format!("no hub at {url}"))?;
+      let no_hub = || format!("no hub at {url}: node hub list shows the hubs there are");
+      let hub = store.hub_at(&url).map_err(store_refusal)?.ok_or_else(no_hub)?;
 
       if store.remove_hub(hub.id).map_err(store_refusal)?.is_none() {
-        return Err(format!("no hub at {url}"));
+        return Err(no_hub());
       }
 
       vec![format!("removed the hub {} and every node reached through it", hub.url)]
@@ -389,16 +493,18 @@ pub async fn nodes(store: &Store, machine: &Machine, args: NodesArgs) -> Result<
         .add_node(&name, label.as_deref(), role, login)
         .map_err(store_refusal)?])]
     }
+    NodeCommand::AddAgent(asked) => {
+      vec![format_node_list(&[hub_nodes::register(store, machine, asked)
+        .await
+        .map_err(store_refusal)?])]
+    }
     NodeCommand::Set {
       name,
       changes,
       callers,
     } => {
       let mut node = if changes == NodeChanges::default() {
-        store
-          .node(&name)
-          .map_err(store_refusal)?
-          .ok_or_else(|| format!("no node named {name}"))?
+        known(store, &name)?
       } else {
         store.update_node(&name, changes).map_err(store_refusal)?
       };
@@ -409,32 +515,53 @@ pub async fn nodes(store: &Store, machine: &Machine, args: NodesArgs) -> Result<
 
       vec![format_node_list(&[node])]
     }
-    NodeCommand::Remove(name) => {
-      if !store.remove_node(&name).map_err(store_refusal)? {
-        return Err(format!("no node named {name}"));
+    NodeCommand::Remove { name, leave } => {
+      let node = known(store, &name)?;
+      let mut said = vec![];
+
+      match (node.kind, leave, node.agent.as_deref(), node.hub_url.as_deref()) {
+        (NodeKind::Hub, true, Some(agent), Some(url)) => {
+          let hub = store
+            .hub_at(url)
+            .map_err(store_refusal)?
+            .ok_or_else(|| format!("no hub is listed at {url}, so {agent} cannot be sent a leave: remove {name} without --leave"))?;
+          let hub = node_check::rows::Hub {
+            url: hub.url,
+            token_file: hub.token_file,
+          };
+
+          node_check::hub::leave(machine, &hub, agent)
+            .await
+            .map_err(|why| format!("{why}; {name} stays listed: remove it without --leave once its agent is gone"))?;
+          said.push(format!("sent {agent} a leave through {url}"));
+        }
+        (NodeKind::Ssh, true, ..) => return Err(format!("{name} is an ssh node, which takes no leave: remove it without --leave")),
+        (NodeKind::Hub, false, Some(agent), _) => said.push(format!(
+          "{agent} was sent no leave, so {name} comes back on the next pass while it is attached: remove it with --leave to have the agent depart"
+        )),
+        _ => {}
       }
 
-      vec![format!("removed {name}")]
+      if !store.remove_node(&name).map_err(store_refusal)? {
+        return Err(format!("no node named {name}: node list shows the nodes there are"));
+      }
+
+      said.insert(0, format!("removed {name}"));
+      said
     }
     NodeCommand::Target(name) => {
-      let node = store
-        .node(&name)
-        .map_err(store_refusal)?
-        .ok_or_else(|| format!("no node named {name}"))?;
+      let node = known(store, &name)?;
 
       vec![
-        serde_json::to_string(
-          &views::target(&node, machine)
-            .map_err(|_| format!("{name} lacks a field its connection type needs"))?,
-        )
+        serde_json::to_string(&views::target(&node, machine).map_err(|_| {
+          format!("{name} lacks a field its connection type needs: node show {name} shows what it holds")
+        })?)
         .map_err(|why| why.to_string())?,
       ]
     }
     NodeCommand::Check(name) => {
-      if let Some(name) = &name
-        && !store.node_exists(name).map_err(store_refusal)?
-      {
-        return Err(format!("no node named {name}"));
+      if let Some(name) = &name {
+        known(store, name)?;
       }
 
       check_nodes(store, machine, name.as_deref()).await.map_err(store_refusal)?;
@@ -449,6 +576,14 @@ pub async fn nodes(store: &Store, machine: &Machine, args: NodesArgs) -> Result<
       vec![format_node_list(&checked)]
     }
   })
+}
+
+/// The node of that name, or a refusal saying how to find the names there are.
+fn known(store: &Store, name: &str) -> Result<Node, String> {
+  store
+    .node(name)
+    .map_err(store_refusal)?
+    .ok_or_else(|| format!("no node named {name}: node list shows the nodes there are"))
 }
 
 const WINDOWS_POWERSHELL: &str = "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe";

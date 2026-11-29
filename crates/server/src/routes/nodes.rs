@@ -14,6 +14,7 @@ use store::nodes::{DEFAULT_LOGIN_SHELL, DEFAULT_SSH_PORT, NodeChanges as StoreCh
 
 use super::{Shared, node, settle};
 use crate::Service;
+use crate::hub_nodes::{self, HubNode};
 use crate::reply::{Answer, Done, Made, Reply, body, query};
 use crate::views;
 use bmo_node_client::ErrorCode;
@@ -67,16 +68,62 @@ pub async fn target(service: Shared, Path(name): Path<String>) -> Answer<Target>
 
 pub async fn create(service: Shared, bytes: Bytes) -> Made<Node> {
   let asked: NewNode = body(&bytes)?;
-  let login = SshLogin {
-    host: asked.host,
-    port: asked.port.unwrap_or(DEFAULT_SSH_PORT),
-    user: asked.user,
-    key_path: asked.key_path,
-    shell: asked
-      .shell
-      .map_or_else(|| DEFAULT_LOGIN_SHELL.to_owned(), |shell| shell.name().to_owned()),
+  let node = match (asked.hub_address.clone(), asked.agent_name.clone()) {
+    (None, None) => {
+      let (Some(host), Some(user)) = (asked.host, asked.user) else {
+        return Err(Reply::bad_field(
+          "a new node takes host and user for an ssh node, or hubAddress and agentName for an agent attached to a \
+           listed hub",
+        ));
+      };
+      let login = SshLogin {
+        host,
+        port: asked.port.unwrap_or(DEFAULT_SSH_PORT),
+        user,
+        key_path: asked.key_path,
+        shell: asked
+          .shell
+          .map_or_else(|| DEFAULT_LOGIN_SHELL.to_owned(), |shell| shell.name().to_owned()),
+      };
+
+      service.store.add_node(&asked.name, asked.label.as_deref(), asked.role, login)?
+    }
+    (Some(hub), Some(agent)) => {
+      let ssh: Vec<&str> = [
+        ("host", asked.host.is_some()),
+        ("user", asked.user.is_some()),
+        ("port", asked.port.is_some()),
+        ("keyPath", asked.key_path.is_some()),
+        ("shell", asked.shell.is_some()),
+      ]
+      .into_iter()
+      .filter_map(|(field, given)| given.then_some(field))
+      .collect();
+
+      if !ssh.is_empty() {
+        return Err(Reply::bad_field(format!(
+          "{} belongs to an ssh node, and a hub node is reached through its hub: send hubAddress and agentName alone",
+          ssh.join(", ")
+        )));
+      }
+
+      let asked = HubNode {
+        name: asked.name,
+        label: asked.label,
+        role: asked.role,
+        hub,
+        agent,
+      };
+
+      hub_nodes::register(&service.store, &service.machine, asked).await?
+    }
+    _ => {
+      return Err(Reply::bad_field(
+        "a hub node takes hubAddress and agentName together: the hub's control address as it is listed, and the \
+         agent's name as the hub knows it",
+      ));
+    }
   };
-  let node = service.store.add_node(&asked.name, asked.label.as_deref(), asked.role, login)?;
 
   settle(&service)?;
   Ok((StatusCode::CREATED, Json(service.node_view(&node, store::now_seconds()))))

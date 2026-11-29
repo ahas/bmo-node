@@ -41,7 +41,8 @@ What the service adds to it:
 | 403 | `forbidden` | the token is right but the caller may not do this: a caller's token on a route but a run or a file transfer, the service's own token on either of those two, or a run or a file transfer the node does not let the caller make; the error names why |
 | 404 | `no-route` | no route answers this method and path |
 | 404 | `not-found` | nothing stands at the key the path names: no node, hub or machine of that name or id; or, on a file transfer, no file at the path it names on the node |
-| 409 | `conflict` | the key is taken: a node of that name, or a hub at that address, is already listed |
+| 409 | `conflict` | the key is taken: a node of that name, a node for that agent, or a hub at that address, is already listed |
+| 409 | `label-taken` | a node's label, or a new node's name, reads alike, case aside, with another node's label or name; the error names that node and says to choose another label |
 | 410 | `gone` | an event stream resumed from before the window the service keeps |
 | 422 | `name-rule` | a node's name is not lowercase letters, digits and hyphens of at most 32 characters |
 | 422 | `bad-field` | a field is out of range, of the other connection type, or names nothing listed; the error names it |
@@ -92,6 +93,10 @@ its own.
   its exit code and output. It is not among the plugin's tools, which know
   no caller, and neither is a run (「Runs」) or a file transfer (「File transfer」), each of which a caller
   makes as itself with a token of its own.
+- **The node tools, `nodes`** (`tools/nodes`, `docs/tools.md`, 「The node tools」): the tool host's entries
+  `bmo/node_list`, `bmo/node_show`, `bmo/node_add`, `bmo/node_set` and `bmo/node_remove`, which list, show,
+  register, change and remove nodes through the routes above for the owner's supervisors alone, a removal only
+  once the owner approved it.
 - This document is the canonical statement: where the document, the code and the clients disagree, the
   code is repaired and both clients generated again.
 
@@ -100,10 +105,10 @@ its own.
 | Method and path | Sends | Answers |
 |---|---|---|
 | `GET /nodes` | query `after?`, the name of the last node read, and `limit?` | a page of nodes in the list's order; an `after` naming no listed node is `bad-request` |
-| `POST /nodes` | `name`, `host`, `user`, `port?`, `keyPath?`, `shell?`, `label?`, `role?` | 201 and the new ssh node, `shared`; it goes last |
+| `POST /nodes` | `name`, `label?`, `role?`, and either an ssh node's `host`, `user`, `port?`, `keyPath?` and `shell?`, or a hub node's `hubAddress` and `agentName` | 201 and the new node, last in the list: an ssh node `shared`; a hub node registered by hand for an agent attached to that hub (below) |
 | `GET /nodes/{nodeName}` | | the node |
 | `PATCH /nodes/{nodeName}` | any of `label`, `role`, `ownership`, `account`, `host`, `user`, `port`, `keyPath`, `shell`; null clears `keyPath`, `role` and `account` | the node; a changed address, port, login account, key or shell clears the last check; a node made `shared` loses its account; the answer carries `runningWork`, `run-to-end`: a run already on the node finishes on the login it went out on, and the change holds from the next run |
-| `DELETE /nodes/{nodeName}` | query `leave?`, `true` to send a hub node's agent a leave first | 204; a leave the hub refuses or cannot be sent is `conflict` with the hub's reason, and nothing is removed |
+| `DELETE /nodes/{nodeName}` | query `leave?`, `true` to send a hub node's agent a leave first | 204; a leave the hub refuses or cannot be sent is `conflict` with the hub's reason, and nothing is removed. The route is the service token's; the command and the hosted tool confirm a removal before they ask it (`docs/nodes.md`, 「Registering and changing a node」; `docs/tools.md`, 「The node tools」) |
 | `GET /nodes/{nodeName}/target` | | how to reach the node (below) |
 | `POST /nodes/{nodeName}/runs` | `account`, `command`, `shell?`, `cwd?`, `env?`, `distro?` | one command run on the node for the caller, answered with its end (「Runs」) |
 | `POST /nodes/{nodeName}/file` | query `account`, `path`, `total`, `checksum`; the body the file's raw bytes | the file written on the node through its hub (「File transfer」) |
@@ -113,9 +118,9 @@ A node holds no credential, only where one is kept:
 
 | Field | What it is |
 |---|---|
-| `name`, `label` | the node's name and label |
+| `name`, `label` | the node's name, its key, which never changes and which every reference names it by, and its label, the name a person reads, which renaming the node changes (`docs/nodes.md`, 「What a row holds」) |
 | `kind` | `ssh` or `hub` (`docs/nodes.md`, 「What a node is」) |
-| `hubId?`, `agentName?` | a hub node's hub, and the name the hub knows the node's agent by |
+| `hubId?`, `agentName?`, `machine?` | a hub node's hub, the name the hub knows the node's agent by, and the fingerprint of the machine the hub last said the agent runs on, by which the node follows its agent across a rename (`docs/nodes.md`, 「What a node is」) |
 | `address` | where it is reached: `user@host`, `:port` after it where the port is not 22 and ` (PowerShell)` where the login answers in PowerShell; `agent @ hub address` for a hub node |
 | `credential?` | where the credential is kept: an ssh node's key path, or the token file of a hub node's hub |
 | `ownership` | `shared`, a machine of the platform, or `personal`, a person's own PC (`docs/nodes.md`, 「A node's ownership」) |
@@ -148,8 +153,14 @@ then
 The target names where the credential is kept and never the credential. A node whose row lacks a field its
 connection type needs is refused `incomplete`.
 
-A hub node is never registered by a route: it is added when its agent attaches to a listed hub
-(`docs/nodes.md`). A hub node takes `label`, `role`, `ownership` and `account` alone. An `account` that is not
+A hub node is added when its agent attaches to a listed hub (`docs/nodes.md`), or registered first under a
+name of a person's choosing with `hubAddress` and `agentName`: the hub's control address as it is listed, and
+the agent's name as the hub knows it. The hub is asked before anything is written. A hub not listed is
+`bad-field`, saying to list it first; an agent the hub does not list as attached is `bad-field`, saying to
+start it or check its name; a hub that cannot be asked is `upstream-failed` with what it met; an agent a node
+stands for already is `conflict` naming that node, which is renamed by its label; and ssh fields beside them,
+or one of the two without the other, are `bad-field`. A label another node reads alike with is `label-taken`
+on the add and the change alike, naming that node. A hub node takes `label`, `role`, `ownership` and `account` alone. An `account` that is not
 a decimal number, or one given to a node left or made `shared`, is `bad-field`. A node's `callers` are written by the command
 alone, or by the configuration as a personal node joins, never by a route, so no caller lets itself onto a node
 (`docs/nodes.md`, 「A node's callers」).
@@ -416,7 +427,10 @@ gives:
 The hosted tool is no part of the service and makes calls of its own (`docs/tools.md`): the service's
 `GET /nodes/{nodeName}/target`, a hub's `POST /exec?agent=<agent>`, and agency's
 `GET /nodes/{nodeName}/access?agent=<holder>&role=<role>&checkout=<checkout>` to know whether the caller reaches
-the node, and `GET /person-nodes` for the node a call names by its account.
+the node, and `GET /person-nodes` for the node a call names by its account. The node tools call the service's `GET /nodes`,
+`GET /nodes/{nodeName}`, `POST /nodes`, `PATCH /nodes/{nodeName}` and `DELETE /nodes/{nodeName}` with its
+token, and the job service's `POST /questions` and `GET /questions/{id}` with its replies for the owner's
+approval of a removal.
 
 ## The command
 
@@ -430,7 +444,7 @@ the node, and `GET /person-nodes` for the node a call names by its account.
 - `serve`: runs the migrations, then the routes, the check pass, the recorder and the machine look;
 - `health`: asks the service the configuration names whether it is ready;
 - `node` with the verbs of `docs/nodes.md`, 「Registering and changing a node」, against the same store;
-  `--target <name>` prints the node's target as `GET /nodes/{nodeName}/target` answers it;
+  `node target <name>` prints the node's target as `GET /nodes/{nodeName}/target` answers it;
 - `hardware-setup [<node>…]`: the Windows sensor setup (`docs/hardware.md`, 「The Windows side」);
 - `mcp`: the harness plugin's MCP server on standard input and output, calling the service at `--url`
   with the token `--token` or the `BMO_NODE_TOKEN` environment variable gives; with `--config <file>` and
@@ -443,7 +457,7 @@ the service's routes. Where a route makes the same change, the table names it.
 
 | Noun | Takes | Route making the same change |
 |---|---|---|
-| `node` | the verbs and arguments of `docs/nodes.md`, 「Registering and changing a node」 | `GET /nodes`, `POST /nodes`, `PATCH /nodes/{nodeName}`, `DELETE /nodes/{nodeName}`, `GET /nodes/{nodeName}/target`, `POST /hubs`, `DELETE /hubs/{hubId}` and `POST /node-checks` |
+| `node` | the verbs `list`, `show`, `add`, `set`, `remove`, `check`, `target` and `hub list`, `hub add`, `hub remove`, with the arguments of `docs/nodes.md`, 「Registering and changing a node」 | `GET /nodes`, `POST /nodes`, `PATCH /nodes/{nodeName}`, `DELETE /nodes/{nodeName}`, `GET /nodes/{nodeName}/target`, `POST /hubs`, `DELETE /hubs/{hubId}` and `POST /node-checks` |
 | `hardware-setup` | the monitored nodes to set up, or every monitored node; a node the monitor does not read named is refused | none: the Windows sensor setup runs over each node's own road |
 
 Through `bmo`, the same commands are typed as `bmo node …` and `bmo hardware-setup …`.

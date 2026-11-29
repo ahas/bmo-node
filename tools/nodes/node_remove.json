@@ -1,0 +1,16 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name"],
+  "properties": {
+    "name": { "type": "string", "description": "The node's name, its key." },
+    "approval": {
+      "type": "integer",
+      "description": "The number of the question the first call put to the owner, once he answered it choosing to remove the node; left out on the first call."
+    },
+    "leave": {
+      "type": "boolean",
+      "description": "Whether a hub node's agent is sent a leave through its hub first, so it uninstalls itself and does not bring the node back on the next pass; true where none is given. An ssh node takes none."
+    }
+  }
+}

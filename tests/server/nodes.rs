@@ -61,7 +61,7 @@ async fn the_list_comes_in_its_order_paged_after_a_name_and_each_node_says_how_i
   assert_eq!(
     whole["items"][1],
     json!({
-      "name": "work", "label": "Work", "kind": "ssh", "hubId": null, "agentName": null,
+      "name": "work", "label": "Work", "kind": "ssh", "hubId": null, "agentName": null, "machine": null,
       "address": "someone@192.0.2.5:2200", "credential": null, "ownership": "shared", "account": null, "monitored": true,
       "role": "voice", "callers": [], "state": "connected",
       "tone": "good", "detail": null, "checkedAt": (now - 30) * 1000, "connectedAt": (now - 30) * 1000,
@@ -131,7 +131,7 @@ async fn an_ssh_node_is_added_changed_and_removed_and_what_the_list_does_not_tak
   );
   assert_eq!(
     stood.refused(Method::POST, "/nodes", Some(json!({ "name": "other" }))).await,
-    "bad-request"
+    "bad-field"
   );
 
   let changed = stood
@@ -308,5 +308,60 @@ async fn a_check_made_now_writes_each_named_node_s_state_and_answers_them_as_the
   assert_eq!(
     stood.refused(Method::POST, "/node-checks", Some(json!({ "nodeNames": "lab" }))).await,
     "bad-request"
+  );
+}
+
+// A new node is an ssh node by its host and user or a hub node by its hub and agent, never a half or a mix of the
+// two, and a label another node reads alike with is refused on the add and the change alike (docs/api.md, 「Nodes」).
+#[tokio::test]
+async fn a_new_node_takes_one_connection_type_whole_and_no_label_another_node_reads_alike_with() {
+  let stood = Stand::default().up().await;
+
+  for body in [
+    json!({ "name": "desk" }),
+    json!({ "name": "desk", "host": "192.0.2.5" }),
+    json!({ "name": "desk", "hubAddress": store::HUB_SEED.0 }),
+    json!({ "name": "desk", "agentName": "u60" }),
+    json!({ "name": "desk", "hubAddress": store::HUB_SEED.0, "agentName": "u60", "host": "192.0.2.5" }),
+    json!({ "name": "desk", "hubAddress": "http://127.0.0.1:9", "agentName": "u60" }),
+  ] {
+    assert_eq!(stood.refused(Method::POST, "/nodes", Some(body.clone())).await, "bad-field", "{body}");
+  }
+
+  // The seed hub has no hub listening behind it, so asking it fails before anything is written.
+  let unanswered = json!({ "name": "desk", "hubAddress": store::HUB_SEED.0, "agentName": "u60" });
+
+  assert_eq!(stood.refused(Method::POST, "/nodes", Some(unanswered)).await, "upstream-failed");
+  assert!(stood.store().node("desk").unwrap().is_none());
+
+  stood
+    .create(
+      "/nodes",
+      json!({ "name": "lab", "host": "192.0.2.4", "user": "someone", "label": "Lab" }),
+    )
+    .await;
+  stood
+    .create("/nodes", json!({ "name": "desk", "host": "192.0.2.5", "user": "someone" }))
+    .await;
+
+  let renamed = stood.patch("/nodes/desk", json!({ "label": "Front desk" })).await;
+
+  assert_eq!(
+    (renamed["name"].clone(), renamed["label"].clone()),
+    (json!("desk"), json!("Front desk"))
+  );
+  assert_eq!(
+    stood.refused(Method::PATCH, "/nodes/desk", Some(json!({ "label": "LAB" }))).await,
+    "label-taken"
+  );
+  assert_eq!(
+    stood
+      .refused(
+        Method::POST,
+        "/nodes",
+        Some(json!({ "name": "front-desk", "host": "h", "user": "u", "label": "front desk" }))
+      )
+      .await,
+    "label-taken"
   );
 }

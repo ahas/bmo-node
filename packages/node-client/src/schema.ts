@@ -169,7 +169,7 @@ export interface paths {
         /** Every node, in the list's order. */
         get: operations["listNodes"];
         put?: never;
-        /** Add an ssh node; it goes last. */
+        /** Add a node, last in the list: an ssh node by its host and user, or an agent attached to a listed hub as a hub node by its hub's address and its name, the hub asked first. */
         post: operations["createNodes"];
         delete?: never;
         options?: never;
@@ -192,7 +192,7 @@ export interface paths {
         delete: operations["deleteNode"];
         options?: never;
         head?: never;
-        /** Change a node: the fields sent, null clearing `keyPath` and `role`. A changed address, port, account, key or shell clears the last check; a hub node takes `label` and `role` alone. */
+        /** Change a node: the fields sent, null clearing `keyPath` and `role`. Renaming a node is changing its `label`; its name never changes. A changed address, port, account, key or shell clears the last check; a hub node takes `label` and `role` alone. */
         patch: operations["changeNode"];
         trace?: never;
     };
@@ -366,7 +366,7 @@ export interface components {
          * @description Why a request was not answered with its route's own answer.
          * @enum {string}
          */
-        ErrorCode: "bad-request" | "unauthorized" | "forbidden" | "no-route" | "not-found" | "conflict" | "gone" | "name-rule" | "bad-field" | "incomplete" | "not-a-hub-node" | "failed" | "upstream-failed";
+        ErrorCode: "bad-request" | "unauthorized" | "forbidden" | "no-route" | "not-found" | "conflict" | "label-taken" | "gone" | "name-rule" | "bad-field" | "incomplete" | "not-a-hub-node" | "failed" | "upstream-failed";
         /** @description One event as the stream carries it. */
         Event: {
             /**
@@ -659,12 +659,21 @@ export interface components {
             label?: string | null;
             tokenFile: string;
         };
-        /** @description A new ssh node. */
+        /**
+         * @description A new node: an ssh node by its `host` and `user`, or an agent attached to a listed hub registered as a hub
+         *     node by its `hubAddress` and `agentName`, one of the two and never both.
+         */
         NewNode: {
-            host: string;
+            /** @description A hub node's agent, its name as the hub knows it. */
+            agentName?: string | null;
+            /** @description An ssh node's address. */
+            host?: string | null;
+            /** @description A hub node's hub, its control address as it is listed. */
+            hubAddress?: string | null;
             keyPath?: string | null;
-            /** @description The name where none is given. */
+            /** @description The name a person reads; the node's name where none is given. */
             label?: string | null;
+            /** @description The node's key, which every reference names it by and which never changes. */
             name: string;
             /**
              * Format: int64
@@ -674,7 +683,8 @@ export interface components {
             role?: string | null;
             /** @description `posix` where none is given. */
             shell?: components["schemas"]["LoginShell"] | null;
-            user: string;
+            /** @description An ssh node's login account. */
+            user?: string | null;
         };
         /** @description A node as every route and event answers it. It holds no credential, only where one is kept. */
         Node: {
@@ -710,6 +720,11 @@ export interface components {
             hubId: number | null;
             kind: components["schemas"]["NodeKind"];
             label: string;
+            /**
+             * @description The fingerprint of the machine a hub node's hub last said its agent runs on, by which the node follows its
+             *     agent across a rename.
+             */
+            machine: string | null;
             /** @description Whether the hardware monitor reads the node: a shared node, or a personal one of a monitored account. */
             monitored: boolean;
             name: string;
@@ -1078,7 +1093,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description `conflict`: the key is taken: a node of that name, or a hub at that address, is already listed */
+        /** @description `conflict`: the key is taken: a node of that name, a node for that agent, or a hub at that address, is already listed */
         Conflict: {
             headers: {
                 [name: string]: unknown;
@@ -1116,6 +1131,15 @@ export interface components {
         };
         /** @description `incomplete`: the node's row lacks a field its connection type needs */
         Incomplete: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description `label-taken`: a node's label, or a new node's name, reads alike, case aside, with another node's label or name; the error names that node and says to choose another label */
+        LabelTaken: {
             headers: {
                 [name: string]: unknown;
             };
@@ -1550,7 +1574,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Add an ssh node; it goes last. */
+            /** @description Add a node, last in the list: an ssh node by its host and user, or an agent attached to a listed hub as a hub node by its hub's address and its name, the hub asked first. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -1562,7 +1586,18 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
-            409: components["responses"]["Conflict"];
+            /**
+             * @description - `conflict`: the key is taken: a node of that name, a node for that agent, or a hub at that address, is already listed
+             *     - `label-taken`: a node's label, or a new node's name, reads alike, case aside, with another node's label or name; the error names that node and says to choose another label
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             /**
              * @description - `name-rule`: a node's name is not lowercase letters, digits and hyphens of at most 32 characters
              *     - `bad-field`: a field is out of range, of the other connection type, or names nothing listed; the error names it
@@ -1576,6 +1611,7 @@ export interface operations {
                 };
             };
             500: components["responses"]["Failed"];
+            502: components["responses"]["UpstreamFailed"];
         };
     };
     getNode: {
@@ -1654,7 +1690,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Change a node: the fields sent, null clearing `keyPath` and `role`. A changed address, port, account, key or shell clears the last check; a hub node takes `label` and `role` alone. */
+            /** @description Change a node: the fields sent, null clearing `keyPath` and `role`. Renaming a node is changing its `label`; its name never changes. A changed address, port, account, key or shell clears the last check; a hub node takes `label` and `role` alone. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1667,6 +1703,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["LabelTaken"];
             422: components["responses"]["BadField"];
             500: components["responses"]["Failed"];
         };

@@ -1,0 +1,29 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name"],
+  "properties": {
+    "name": {
+      "type": "string",
+      "description": "The node's name, its key: lowercase letters, digits and hyphens, at most 32. Every reference names the node by it, and it never changes."
+    },
+    "label": {
+      "type": "string",
+      "description": "The name a person reads, at most 48 characters, read alike with no other node's label or name; the node's name where none is given."
+    },
+    "role": { "type": "string", "description": "The services the node is reserved for, joined by +." },
+    "host": { "type": "string", "description": "An ssh node's address, given with user." },
+    "user": { "type": "string", "description": "An ssh node's login account, given with host." },
+    "port": { "type": "integer", "description": "An ssh node's port; 22 where none is given." },
+    "keyPath": { "type": "string", "description": "The private key an ssh node's login offers, where it is kept." },
+    "shell": { "enum": ["posix", "powershell"], "description": "The language an ssh node's login answers in; posix where none is given." },
+    "hubAddress": {
+      "type": "string",
+      "description": "A hub node's hub, its control address as node_list's hubs show it, given with agentName in place of host and user."
+    },
+    "agentName": {
+      "type": "string",
+      "description": "A hub node's agent, its name as the hub knows it; the agent must be attached to that hub now."
+    }
+  }
+}

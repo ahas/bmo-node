@@ -4,7 +4,7 @@ use store::Store;
 use store::nodes::{Checked, Node};
 
 use crate::NodeCheck;
-use crate::pass::NodeRows;
+use crate::pass::{Joining, NodeRows};
 use crate::rows::{Hub, NodeRow};
 
 /// A node as its check reads it.
@@ -43,9 +43,25 @@ impl NodeRows for Store {
     Ok(self.nodes()?.iter().map(check_row).collect())
   }
 
-  async fn add_agent(&self, hub: &str, agent: &str, shell: &str) -> Result<(), Self::Error> {
-    Store::add_agent(self, hub, agent)?;
-    Store::set_agent_shell(self, hub, agent, shell)
+  async fn add_agent(&self, joining: &Joining<'_>) -> Result<(), Self::Error> {
+    let Joining {
+      hub,
+      agent,
+      shell,
+      machine,
+      attached,
+    } = *joining;
+    let followed = match machine {
+      Some(machine) => self.follow_agent(hub, agent, machine, attached)?,
+      None => None,
+    };
+
+    if followed.is_none() {
+      Store::add_agent(self, hub, agent)?;
+    }
+
+    Store::set_agent_shell(self, hub, agent, shell)?;
+    Store::set_agent_machine(self, hub, agent, machine)
   }
 
   async fn remove_agent(&self, hub: &str, agent: &str) -> Result<bool, Self::Error> {

@@ -29,35 +29,27 @@ async fn registers_changes_and_removes_a_node_and_refuses_what_the_table_refuses
   let (_dir, store, machine) = stand();
   let run = |words: &'static [&'static str]| nodes(&store, &machine, args(words));
 
-  let added = run(&[
-    "--add",
-    "pc-node",
-    "--ssh",
-    "someone@192.0.2.82",
-    "--port",
-    "2222",
-    "--label",
-    "home pc",
-  ])
-  .await
-  .unwrap();
+  let added =
+    run(&["add", "pc-node", "--ssh", "someone@192.0.2.82", "--port", "2222", "--label", "home pc"])
+      .await
+      .unwrap();
 
   assert!(added[0].contains("pc-node [ssh] home pc — someone@192.0.2.82:2222"), "{added:?}");
   assert!(
-    run(&["--add", "pc-node", "--ssh", "someone@x"])
+    run(&["add", "pc-node", "--ssh", "someone@x"])
       .await
       .unwrap_err()
       .contains("already exists")
   );
-  run(&["--set", "pc-node", "--label", "main home pc"]).await.unwrap();
+  run(&["set", "pc-node", "--label", "main home pc"]).await.unwrap();
   assert_eq!(store.node("pc-node").unwrap().unwrap().label, "main home pc");
 
   // A role reserves the node for one service, and a tool reaching the node is told it beside the connection.
-  let reserved = run(&["--set", "pc-node", "--role", "voice"]).await.unwrap();
+  let reserved = run(&["set", "pc-node", "--role", "voice"]).await.unwrap();
 
   assert!(reserved[0].contains(", voice only"));
 
-  let target: Value = serde_json::from_str(&run(&["--target", "pc-node"]).await.unwrap()[0]).unwrap();
+  let target: Value = serde_json::from_str(&run(&["target", "pc-node"]).await.unwrap()[0]).unwrap();
 
   assert_eq!(
     target,
@@ -74,28 +66,31 @@ async fn registers_changes_and_removes_a_node_and_refuses_what_the_table_refuses
       "hubId": null, "hubAddress": null, "hubTokenFile": null, "agentName": null,
     })
   );
-  run(&["--set", "pc-node", "--role", "none"]).await.unwrap();
+  run(&["set", "pc-node", "--role", "none"]).await.unwrap();
 
-  let target: Value = serde_json::from_str(&run(&["--target", "pc-node"]).await.unwrap()[0]).unwrap();
+  let target: Value = serde_json::from_str(&run(&["target", "pc-node"]).await.unwrap()[0]).unwrap();
 
   assert_eq!(target["role"], Value::Null);
-  assert_eq!(run(&["--remove", "pc-node"]).await.unwrap(), ["removed pc-node"]);
-  assert_eq!(run(&["--remove", "pc-node"]).await.unwrap_err(), "no node named pc-node");
-  assert!(run(&["--set", "x"]).await.unwrap_err().contains("usage: bmo-node --config <file> node"));
+  assert_eq!(run(&["remove", "pc-node", "--confirm", "pc-node"]).await.unwrap(), ["removed pc-node"]);
+  assert_eq!(
+    run(&["remove", "pc-node", "--confirm", "pc-node"]).await.unwrap_err(),
+    "no node named pc-node: node list shows the nodes there are"
+  );
+  assert!(run(&["set", "x"]).await.unwrap_err().contains("usage: bmo-node --config <file> node"));
   assert!(
-    run(&["--add", "Bad_Name", "--ssh", "u@h"])
+    run(&["add", "Bad_Name", "--ssh", "u@h"])
       .await
       .unwrap_err()
       .contains("a node's name is")
   );
   assert!(
-    run(&["--add", "box", "--ssh", "u@h", "--role", "Not+ok"])
+    run(&["add", "box", "--ssh", "u@h", "--role", "Not+ok"])
       .await
       .unwrap_err()
       .contains("a role names")
   );
   assert!(
-    run(&["--add", "box", "--ssh", "u@h", "--port", "70000"])
+    run(&["add", "box", "--ssh", "u@h", "--port", "70000"])
       .await
       .unwrap_err()
       .contains("1 to 65535")
@@ -111,33 +106,39 @@ async fn lists_and_removes_a_hub_and_checks_a_hub_node_now_through_it_printing_n
   std::fs::write(&token_file, "JAKE_CONTROL_TOKEN=do-not-print-me\n").unwrap();
 
   // A hub address nothing listens on, so the check meets a refused connection at once.
-  let listed = nodes(&store, &machine, args(&["--add-hub", "http://[::1]:1", "--token-file", &token]))
+  let listed = nodes(&store, &machine, args(&["hub", "add", "http://[::1]:1", "--token-file", &token]))
     .await
     .unwrap();
 
   assert_eq!(listed, [format!("hub 2 http://[::1]:1, token file {token}")]);
   assert!(
-    nodes(&store, &machine, args(&["--add-hub", "http://[::1]:1", "--token-file", &token]))
+    nodes(&store, &machine, args(&["hub", "add", "http://[::1]:1", "--token-file", &token]))
       .await
       .unwrap_err()
       .contains("already listed")
   );
   store.add_agent("http://[::1]:1", "far_box").unwrap();
 
-  let checked = nodes(&store, &machine, args(&["--check", "far-box"])).await.unwrap();
+  let checked = nodes(&store, &machine, args(&["check", "far-box"])).await.unwrap();
 
   assert!(checked[0].contains("unreachable"), "{checked:?}");
   assert!(!checked.concat().contains("do-not-print-me"));
   assert_eq!(store.node("far-box").unwrap().unwrap().state, NodeState::Unreachable);
   assert!(nodes(&store, &machine, args(&[])).await.unwrap()[0].contains("hub 2 http://[::1]:1"));
   assert!(
-    nodes(&store, &machine, args(&["--remove-hub", "http://[::1]:1"])).await.unwrap()[0]
+    nodes(
+      &store,
+      &machine,
+      args(&["hub", "remove", "http://[::1]:1", "--confirm", "http://[::1]:1"])
+    )
+    .await
+    .unwrap()[0]
       .contains("removed the hub http://[::1]:1")
   );
   assert!(store.node("far-box").unwrap().is_none());
   assert_eq!(
-    nodes(&store, &machine, args(&["--check", "gone"])).await.unwrap_err(),
-    "no node named gone"
+    nodes(&store, &machine, args(&["check", "gone"])).await.unwrap_err(),
+    "no node named gone: node list shows the nodes there are"
   );
 }
 

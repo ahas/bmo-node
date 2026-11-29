@@ -1419,6 +1419,7 @@ dependencies = [
  "node-check",
  "node-exec-tool",
  "node-server",
+ "nodes-tool",
  "policy",
  "regex",
  "reqwest",
@@ -1472,6 +1473,18 @@ dependencies = [
  "tokio",
  "tokio-util",
  "toml",
+]
+
+[[package]]
+name = "nodes-tool"
+version = "0.0.0"
+dependencies = [
+ "bmo-node-client",
+ "node-exec-tool",
+ "node-server",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

@@ -2,10 +2,12 @@
 
 ## What it is
 
-- **The node service provides one tool to the tool host, `node-exec`,** a folder under `tools/` with its
-  `tool.toml`, the schemas its entry names, its manual and the Rust crate of its executable, a member of the
-  workspace. Its one entry, **`bmo/node_exec`**, runs one command on a hub node through the node's jake hub and
-  answers the command's exit code and output.
+- **The node service provides two tools to the tool host,** each a folder under `tools/` with its `tool.toml`,
+  the schemas its entries name, its manual and the Rust crate of its executable, a member of the workspace:
+  - **`node-exec`,** whose one entry, **`bmo/node_exec`**, runs one command on a hub node through the node's
+    jake hub and answers the command's exit code and output;
+  - **`nodes`,** whose entries list, show, register, change and remove the nodes themselves (「The node
+    tools」).
 - **It is declared in the tool host's manifest format,** protocol 1, a process per call: the host hands the
   executable the call and the session record on its standard input and reads one tool result on its standard
   output (bmo-pocket's `docs/api.md`, 「The call protocol」).
@@ -223,3 +225,33 @@
 - **Where a value goes:** the tool's own process, the hub's exec request, whose record of a command keeps its
   text and not its variables, and the environment of the command's process on the node, and the file where one
   is asked for. No log line, refusal or answer of the tool carries one.
+
+## The node tools
+
+- **`tools/nodes`** declares `bmo/node_list`, `bmo/node_show`, `bmo/node_add`, `bmo/node_set` and
+  `bmo/node_remove` to a session holding `nodes.manage`: the node list read and changed in the grammar every
+  noun of the platform takes, as the command does (`docs/nodes.md`, 「Registering and changing a node」).
+- **Only the owner's supervisors call them.** `nodes.manage` is one of the capabilities that operate the
+  platform, which agency writes into the record of a supervisor of no account or of the administrator's account
+  alone (agency's `docs/person-nodes.md`, 「Who reaches a node」), so the tool host refuses every other session
+  before the tool runs. The tool refuses a record held by nobody, or one that does not hold the capability, before
+  the service is asked, saying that only the owner's supervisors change the node list and that the session is to
+  ask the owner or its supervisor.
+- **Each call is one route of the service's,** asked with the service's token read from its configuration,
+  `env/node.toml` under the data root the record's `BMO_DATA_DIR` names: the listing `GET /nodes`, the show
+  `GET /nodes/{nodeName}`, the add `POST /nodes` with an ssh node's login or a hub node's hub and agent, the change
+  `PATCH /nodes/{nodeName}` with the named fields alone, and the removal `DELETE /nodes/{nodeName}`. Its answer is
+  the route's; a refusal is a failed call carrying the route's status, `code` and `error`, which says the step past
+  it. Renaming a node is changing its `label`; its `name` is the key every reference names it by, and a change
+  naming it is refused before the service is asked. A node's callers are the command's alone and no field here.
+- **A removal is confirmed by the owner,** as a command that changes a machine is (「A command that changes a
+  machine」): the first call puts a question to the owner through the job service, in the caller's name, its words
+  the node and what removing it takes away, its choices "Remove it" and "Keep it", the second its recommendation,
+  and refuses the call naming the question. A call naming that question as `approval` removes the node where the
+  question asks of that very node and a person settled it choosing "Remove it"; any other answer, a question still
+  open, or one asking of another node removes nothing, and the call is refused saying so. A hub node is removed
+  with `leave` true unless the call says otherwise, so its agent does not bring it back on the next pass; the
+  answer says whether the agent was sent a leave. Its entry is marked destructive.
+- **It is placed and registered as `node-exec` is,** its own `.placed/` folder and its own `bmo pocket put …
+  --placed --service bmo-node --allow nodes.manage`, both in `testbed.toml`.
+

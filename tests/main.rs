@@ -11,6 +11,7 @@ mod llm_bridge;
 mod machine;
 mod node_check;
 mod node_exec;
+mod nodes_tool;
 mod openapi;
 mod policy;
 mod server;

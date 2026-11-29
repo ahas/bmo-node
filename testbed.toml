@@ -31,8 +31,8 @@ id = "node-client"
 command = "bun run --cwd packages/node-client check"
 
 [build]
-# The service and its command, the node check's own binary, the tunnel door, and the hosted tool's executable.
-binaries = ["bmo-node", "node-check", "llm-bridge", "node-exec-tool"]
+# The service and its command, the node check's own binary, the tunnel door, and the hosted tools' executables.
+binaries = ["bmo-node", "node-check", "llm-bridge", "node-exec-tool", "nodes-tool"]
 
 # The node service's own deploy tree, and the shared data root its configuration and its own folder stand
 # under (docs/api.md, 「Configuration」; docs/store.md).
@@ -46,7 +46,7 @@ units = ["deploy/*.service"]
 # Answers 0 once the service the deployed configuration names answers ready (docs/api.md, 「Health」).
 health = "~/.local/share/bmo-node/deploy/bin/bmo-node --config ~/.local/share/bmo-node/deploy/node.toml health"
 
-# The hosted tool is placed in its folder's .placed/: the executable the release's bin/ holds, its manifest, the
+# Each hosted tool is placed in its folder's .placed/: the executable the release's bin/ holds, its manifest, the
 # schemas and the manual beside it (docs/tools.md).
 [[deploy.step]]
 id = "place-tools"
@@ -56,16 +56,20 @@ set -eu
 rm -rf tools/node-exec/.placed
 mkdir -p tools/node-exec/.placed
 cp bin/node-exec-tool tools/node-exec/tool.toml tools/node-exec/*.json tools/node-exec/manual.md tools/node-exec/.placed/
+rm -rf tools/nodes/.placed
+mkdir -p tools/nodes/.placed
+cp bin/nodes-tool tools/nodes/tool.toml tools/nodes/*.json tools/nodes/manual.md tools/nodes/.placed/
 '''
 
-# The tool is registered with the tool host once the service answers ready, as this service's own, so a supervisor
-# reaches it with `bmo use bmo/node_exec`.
+# The tools are registered with the tool host once the service answers ready, as this service's own, so a supervisor
+# reaches them with `bmo use bmo/node_exec` and, for the owner's supervisors, `bmo use bmo/node_list` and its kin.
 [[deploy.step]]
 id = "register-tools"
 phase = "after-health"
 command = '''
 set -eu
 bmo pocket put tools/node-exec/.placed --placed --service bmo-node --allow room.tools
+bmo pocket put tools/nodes/.placed --placed --service bmo-node --allow nodes.manage
 '''
 
 # This service's standing line in every agent's brain, declared once the service is up (the brain's
@@ -93,7 +97,7 @@ brain="$HOME/.local/share/bmo-brain/deploy/bin/bmo-brain"
 '''
 
 # The release a person's machine runs, packed as an artifact (bmo-testbed's docs/artifacts.md): the binaries, the
-# units and the brain holder, and the hosted tool's manifest, schemas and manual without its crate's sources. The
+# units and the brain holder, and the hosted tools' manifests, schemas and manuals without their crates' sources. The
 # probes, the policy files and the store's baseline are compiled into the binaries, so nothing else is read.
 [artifact]
-drop = ["tools/node-exec/src", "tools/node-exec/Cargo.toml"]
+drop = ["tools/node-exec/src", "tools/node-exec/Cargo.toml", "tools/nodes/src", "tools/nodes/Cargo.toml"]

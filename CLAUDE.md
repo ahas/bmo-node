@@ -60,8 +60,10 @@ which job a process serves, whether a launch goes ahead and what the chat agent 
 - `packages/node-client`: the TypeScript client, generated from `docs/openapi.json`.
 - `docs/`: the canonical documents, and `openapi.json`, the contract the clients are generated from.
 - `deploy/`: the service units, `bmo-node.service` and `bmo-llm-bridge.service`.
-- `tools/node-exec`: the hosted tool, its manifest, schemas and manual beside `node-exec-tool`, the crate of its
-  executable (`docs/tools.md`).
+- `tools/node-exec`: the hosted tool that runs a command on a node, its manifest, schemas and manual beside
+  `node-exec-tool`, the crate of its executable (`docs/tools.md`).
+- `tools/nodes`: the hosted node tools, listing, showing, adding, changing and removing nodes, beside
+  `nodes-tool`, the crate of their executable (`docs/tools.md`, 「The node tools」).
 - `testbed.toml`: how the testbed tests, checks, builds and deploys the repository.
 - `tests/`: every test, with the probe's fixtures under `tests/hardware/fixtures`.
 

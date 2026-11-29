@@ -11,15 +11,17 @@ else. No other unit reads these files; they reach what is in them through the AP
 Both are SQLite files in write-ahead-log mode. The service makes `node.db`'s tables as it starts where they
 are missing, and the command does too before it reads or writes. Its schema starts at the 1.0.0 baseline,
 version 5 in the file's own `user_version`, which makes every table below with the seed hub; an install from
-the last release before 1.0.0 already holds that version and that schema, and is read as it stands. A file of
-an older version is refused, with its version named: the last release before 1.0.0 brings it up first. One of
-a later version is refused too. A connection to either file that meets another's
+the last release before 1.0.0 already holds that version and that schema, and is read as it stands. Each step
+past the baseline is applied in order where the file's version is short of it, and moves the version on:
+version 6 gives `nodes` its `machine` column. A file of an older version than the baseline is refused, with its
+version named: the last release before 1.0.0 brings it up first. One of a later version than this build reads
+is refused too. A connection to either file that meets another's
 lock waits its turn until the lock is given back, however long it is held.
 
 ## The tables
 
 - **`nodes`**: one row per node: `name` (the key), `label`, `kind`, `host`, `port`, `user`, `key_path`,
-  `shell`, `agent`, `hub_url`, `ownership` (`shared` by default), `account`, `role`, `callers`, `position`,
+  `shell`, `agent`, `hub_url`, `machine`, `ownership` (`shared` by default), `account`, `role`, `callers`, `position`,
   the last check's `state` (`unknown` by default), `detail`, `checked_at` and `connected_at`, and
   `created_at` and `updated_at` (`docs/nodes.md`, 「What a row holds」). `kind` is `ssh` or `hub`, and a hub node's token file is its hub's.
 - **`hubs`**: one row per hub: `id` (the key, never given again once used), `url` (each listed once),

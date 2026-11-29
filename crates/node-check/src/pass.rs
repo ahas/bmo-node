@@ -51,18 +51,27 @@ pub trait NodeRows {
   fn hubs(&self) -> impl Future<Output = Result<Vec<Hub>, Self::Error>> + Send;
   /// Every node, in the list's order.
   fn list(&self) -> impl Future<Output = Result<Vec<NodeRow>, Self::Error>> + Send;
-  /// The jake node for an agent attached to a hub, added where none stands for it yet, its shell the one the hub
-  /// says its host takes.
-  fn add_agent(
-    &self,
-    hub: &str,
-    agent: &str,
-    shell: &str,
-  ) -> impl Future<Output = Result<(), Self::Error>> + Send;
+  /// The jake node for an agent attached to a hub: where none stands for it yet, the node of the same machine
+  /// whose agent is not attached now follows it under its new name, else one is added; its shell and its
+  /// machine the ones the hub says.
+  fn add_agent(&self, joining: &Joining<'_>) -> impl Future<Output = Result<(), Self::Error>> + Send;
   /// The jake node for an agent its hub says has departed, removed; whether there was one.
   fn remove_agent(&self, hub: &str, agent: &str) -> impl Future<Output = Result<bool, Self::Error>> + Send;
   fn exists(&self, name: &str) -> impl Future<Output = Result<bool, Self::Error>> + Send;
   fn record(&self, name: &str, check: &NodeCheck) -> impl Future<Output = Result<(), Self::Error>> + Send;
+}
+
+/// An agent a hub says is attached, as a pass hands it to the list.
+#[derive(Debug, Clone, Copy)]
+pub struct Joining<'a> {
+  pub hub: &'a str,
+  pub agent: &'a str,
+  /// The shell its host takes a command in.
+  pub shell: &'a str,
+  /// The fingerprint of the machine it runs on, where the hub names one.
+  pub machine: Option<&'a str>,
+  /// Every agent attached to the same hub now.
+  pub attached: &'a [String],
 }
 
 /// What a pass came to: whether the list or any node's state moved, and how many nodes it checked.
@@ -120,7 +129,15 @@ pub async fn check_nodes<S: NodeRows>(
   // In the hubs' order and each hub's own, which is the order the new nodes stand in.
   for (hub, answer) in &asked {
     for agent in answer.agents() {
-      store.add_agent(hub, agent, answer.shell_of(agent)).await?;
+      let joining = Joining {
+        hub,
+        agent,
+        shell: answer.shell_of(agent),
+        machine: answer.machine_of(agent),
+        attached: answer.agents(),
+      };
+
+      store.add_agent(&joining).await?;
     }
 
     // An uninstalled agent's machine is gone, not down, so its node leaves the list.

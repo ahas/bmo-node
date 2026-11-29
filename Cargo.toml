@@ -12,6 +12,7 @@ members = [
   "crates/llm-bridge",
   "crates/server",
   "tools/node-exec",
+  "tools/nodes",
 ]
 resolver = "3"
 
@@ -81,6 +82,7 @@ libc.workspace = true
 llm-bridge = { path = "crates/llm-bridge" }
 node-check = { path = "crates/node-check" }
 node-exec-tool = { path = "tools/node-exec" }
+nodes-tool = { path = "tools/nodes" }
 node-server = { path = "crates/server" }
 policy = { path = "crates/policy" }
 reqwest.workspace = true

@@ -18,25 +18,39 @@ service's API (`docs/api.md`); nothing else keeps a list of its own.
 - **The list and the hubs are two tables of node's store,** `nodes` and `hubs` (`docs/store.md`).
 - **An agent joins the list by attaching to a hub.** Every pass asks each hub which agents are attached,
   and an agent no hub node stands for yet is added as one, last in the list, named after the agent and
-  labelled with the agent's own name. A hub node whose agent its hub says has departed leaves the list on
-  the next pass, since the machine is gone rather than down. One whose agent merely dropped stays as
-  `disconnected` until it attaches again or a person removes it; one removed while its agent is still
-  attached comes back on the next pass.
+  labelled with the agent's own name. A person may register an attached agent first under a name of their
+  own choosing (「Registering and changing a node」), and the pass then finds the agent standing. A hub node
+  whose agent its hub says has departed leaves the list on the next pass, since the machine is gone rather
+  than down. One whose agent merely dropped stays as `disconnected` until it attaches again or a person
+  removes it; one removed while its agent is still attached comes back on the next pass.
+- **A hub node follows its agent across a rename.** The hub names each attached agent's machine by its
+  fingerprint, and the node keeps the last one it was told. An agent no hub node stands for, attached to a
+  hub on which a node whose agent is not attached now holds the same fingerprint, is that node's agent under
+  a new name: the node takes the new agent name and keeps its own name, its label, its ownership, its role
+  and its callers, so nothing that names the node loses it. A label that was still the old agent's name
+  becomes the new one's.
 
 ## What a row holds
 
-- `name`: lowercase letters, digits and hyphens, at most 32 characters. It never changes; the label does.
-  A hub node's name is its agent's name with every other character made a hyphen, with `-2`, `-3` added
-  where the name is already taken.
-- `label`: what a person reads.
+- `name`: the node's key, lowercase letters, digits and hyphens, at most 32 characters. Every reference
+  names a node by it: an agent's home node, an account's node record, a role, a setting of another service.
+  It never changes, so renaming a node is changing its label. A hub node added by a pass is named after its
+  agent's name with every other character made a hyphen, with `-2`, `-3` added where the name is already
+  taken or another node is shown by it; one registered by hand takes the name it is given.
+- `label`: the name a person reads, a screen and a listing show, one line of at most 48 characters. No two
+  nodes read alike: a label another node is shown by or that is another node's name, and a name another
+  node is shown by, is refused `label-taken`, case aside, naming that node. A pass that adds a node whose
+  agent's name reads alike with another node's label labels it by its own name instead. The label is for a
+  person's eyes and never a reference: nothing finds a node by it.
 - `kind`: `ssh` or `hub`.
 - For an ssh node: `host`, `port` (22 when not given), `user`, `key_path`, the private key the login
   offers, and `shell`, the language the login answers a command in: `posix` when not given, or
   `powershell` for a Windows machine whose OpenSSH logs into Windows PowerShell (`docs/hardware.md`, 「A
   Windows machine」). A node with no key path offers whatever the account's own SSH configuration
   offers.
-- For a hub node: `agent`, the agent's name exactly as the hub knows it, and `hub_url`, the hub it is
-  reached through. The token file is the hub's. Its `shell` is the language its agent's host runs a command
+- For a hub node: `agent`, the agent's name exactly as the hub knows it, `hub_url`, the hub it is
+  reached through, and `machine`, the fingerprint of the machine the hub last said the agent runs on, or
+  none where it said none. The token file is the hub's. Its `shell` is the language its agent's host runs a command
   in, read off the shells the hub says the agent offers (its capabilities `exec:<shell>`) on every pass:
   `powershell` for an agent that offers PowerShell and no Linux shell — a Windows host —, `posix` otherwise.
 - A hub: `id`, its key, `url`, its control address, `token_file`, the environment file whose
@@ -72,7 +86,7 @@ service's API (`docs/api.md`); nothing else keeps a list of its own.
   and the hosted tool read the node's owners afresh each time (「A person's node」).
 - **A PC several accounts were declared to share** (a binding the account service keeps as shared) is still a
   person's PC, and so `personal` here: `shared` means a machine of the platform, not one shared by people.
-- **A person changes it with the command or a route:** `bmo-node node --set <name> --ownership
+- **A person changes it with the command or a route:** `bmo-node node set <name> --ownership
   shared|personal [--account <id>|none]`, or `PATCH /nodes/{nodeName}` (`docs/api.md`). A node made `shared`
   loses its account, and a shared node takes none.
 
@@ -100,7 +114,7 @@ service's API (`docs/api.md`); nothing else keeps a list of its own.
   The callers are written once, as the node joins: a node already listed keeps what it names, and a machine
   that rejoins after it departed joins again with the callers the configuration names then. Every other node
   joins naming none.
-- **Past that, the owner writes it, with the command alone:** `bmo-node node --set <name> --callers
+- **Past that, the owner writes it, with the command alone:** `bmo-node node set <name> --callers
   <caller>[+<caller>…]` sets the whole list, and `--callers none` clears it. No route writes it, so a caller
   holding the service's token cannot let itself onto a node; every route and event shows it.
 - **A node's callers do not pass a run or a file transfer on their own:** the node must also be the person's
@@ -120,8 +134,9 @@ service's API (`docs/api.md`); nothing else keeps a list of its own.
   names the node, and for an isolation node the account it is named for (agency's `docs/person-nodes.md`,
   「Which node is a person's」). The service takes the `owners` alone from the answer, and so judges a run by
   them, never by agency's `reaches`, which judges a tool session. A person's PC is their node once agency's record binds their account to it,
-  set by the service that binds an account to its machine, or by the owner with `bmo node person <account>
-  <node>`.
+  set by the service that binds an account to its machine, or by the owner with `bmo node person add <account>
+  <node>`, and an account's default node among them is chosen with `bmo node person set <account> <node>
+  --default true` (agency's `docs/person-nodes.md`).
 - **Where no owners' read is configured,** no node is anyone's and no run and no file transfer is let through.
 
 ## How a node's state is known
@@ -139,7 +154,7 @@ service's API (`docs/api.md`); nothing else keeps a list of its own.
   - a pass does not wait on the one before: a node or a hub whose check from an earlier pass is still out
     is left to that check, so one node is never checked twice at once and a later check never lands
     under an earlier one;
-  - `POST /node-checks` and `bmo-node node --check` make the same check at once.
+  - `POST /node-checks` and `bmo-node node check` make the same check at once.
   - Whatever moves the list is published as the node's own event, `node.created`, `node.changed` or
     `node.deleted` (`docs/api.md`, 「Events」); a check that moves nothing but its times publishes nothing.
 - **An ssh node is checked by one login that runs nothing.** OpenSSH starts in batch mode, asking nobody
@@ -195,39 +210,57 @@ service's API (`docs/api.md`); nothing else keeps a list of its own.
 ## Registering and changing a node
 
 The command is `bmo-node --config <file> node`, served through `bmo` as `bmo node …`, and the registry
-routes do the same (`docs/api.md`).
+routes do the same (`docs/api.md`). Every noun of the command takes the same verbs, `list`, `show`, `add`,
+`set` and `remove`, so what is learnt on one is used on the other.
 
-- `node` alone lists the nodes with their state and when each was last connected, a personal node marked
-  so with its account, and the hubs after them.
-- `--add <name> --ssh <user@host> [--port <n>] [--key <path>] [--shell posix|powershell] [--label
+- `node list` lists the nodes with their state and when each was last connected, a personal node marked
+  so with its account, and the hubs after them; `node` alone does the same.
+- `node show <name>` prints one node as the list prints it.
+- `node add <name> --ssh <user@host> [--port <n>] [--key <path>] [--shell posix|powershell] [--label
   <label>] [--role <service>]` registers an ssh node, `shared` until it is set otherwise.
-- A hub node is never registered by hand: it is added when its agent attaches to a listed hub.
-- `--add-hub <control url> --token-file <path>` lists a hub; `--remove-hub <control url>` removes it with
-  every hub node reached through it.
-- `--set <name>` with any of `--label`, `--role`, `--callers`, `--ownership`, `--account`, `--ssh`, `--port`,
-  `--key`, `--shell` changes those fields; `--key none` clears the key path, `--role none` the role,
-  `--callers none` the callers and `--account none` the account. A hub node takes `--label`, `--role`,
-  `--callers`, `--ownership` and `--account` alone. An account is the account's id as a decimal number, and
-  is refused on a node left or made `shared` (「A node's ownership」). A changed address, port, login account, key or shell
-  clears the last check, since it was a check of something else. `--callers` is this command's alone
-  (「A node's callers」).
-- `--remove <name>` removes a node. A hub node whose agent is still attached comes back on the next pass,
-  so `DELETE /nodes/{nodeName}` with `leave=true` first sends the agent a leave through its hub — the hub's
-  `POST /leave`, which has the agent uninstall itself and depart — and removes the node once the hub took
-  it; a hub that refuses, as it does for an agent not attached, or cannot be reached, leaves the node listed
-  and says why. Without a leave a hub node is removed alone, which holds for good only once its agent is
-  gone. An ssh node takes no leave.
-- `--check [<name>]` checks every node, or one, now.
-- `--target <name>` prints the one node's target as JSON, as `GET /nodes/{nodeName}/target` answers it, for
-  a tool outside the service that reaches a node by its registered name: its connection type with the
-  address, port, account, key path, shell, OpenSSH options and login arguments of an ssh node, or the
-  agent, hub and token file of a hub node, and its role. A credential is never in it; a node missing a
-  field its type needs is refused.
-- A name already taken, a name the rule refuses, a port outside 1 to 65535, a field of the other
-  connection type or a hub already listed is refused, and nothing is written.
+- `node add <name> --hub <control url> --agent <agent> [--label <label>] [--role <service>]` registers an
+  agent attached to a listed hub as a hub node under the name given, its ownership and its callers read
+  off the agent's name as a pass reads them (「A node's ownership」, 「A node's callers」), and its label the
+  one given, else its name. The hub is asked first: an agent it does not list as attached is refused, saying
+  to start the agent or to check its name, and a hub that cannot be asked is refused with what it met. An
+  agent a node stands for already is refused naming that node, since it is renamed by its label. A hub that
+  is not listed is refused, saying to list it with `node hub add`. A pass adds every attached agent no node
+  stands for by itself, so registering by hand is for choosing the node's name.
+- `node set <name>` with any of `--label`, `--role`, `--callers`, `--ownership`, `--account`, `--ssh`,
+  `--port`, `--key`, `--shell` changes those fields; `--key none` clears the key path, `--role none` the
+  role, `--callers none` the callers and `--account none` the account. Renaming a node is `node set <name>
+  --label <label>`: its name, which every reference names it by, stays. A hub node takes `--label`,
+  `--role`, `--callers`, `--ownership` and `--account` alone. An account is the account's id as a decimal
+  number, and is refused on a node left or made `shared` (「A node's ownership」). A changed address, port,
+  login account, key or shell clears the last check, since it was a check of something else. `--callers` is
+  this command's alone (「A node's callers」).
+- `node remove <name> --confirm <name>` removes a node. Removing cannot be undone and leaves every reference
+  to the node, an agent's home and an account's record among them, naming nothing, so it is a confirmed step:
+  without `--confirm` repeating the node's name it is refused, saying what the removal takes away and how to
+  confirm it. A hub node whose agent is still attached comes back on the next pass, so `--leave` first sends
+  the agent a leave through its hub — the hub's `POST /leave`, which has the agent uninstall itself and depart
+  — and removes the node once the hub took it; a hub that refuses, as it does for an agent not attached, or
+  cannot be reached, leaves the node listed and says why. Without a leave a hub node is removed alone, which
+  holds for good only once its agent is gone, and the answer says so. An ssh node takes no leave.
+  `DELETE /nodes/{nodeName}` with `leave=true` does the same through the service.
+- `node hub list` lists the hubs; `node hub add <control url> --token-file <path> [--label <label>]` lists a
+  hub; `node hub remove <control url> --confirm <control url>` removes it with every hub node reached
+  through it, confirmed as a node's removal is.
+- `node check [<name>]` checks every node, or one, now.
+- `node target <name>` prints the one node's target as JSON, as `GET /nodes/{nodeName}/target` answers it,
+  for a tool outside the service that reaches a node by its registered name: its connection type with the
+  address, port, account, key path, shell, OpenSSH options and login arguments of an ssh node, or the agent,
+  hub and token file of a hub node, and its role. A credential is never in it; a node missing a field its
+  type needs is refused.
+- A name already taken, a name the rule refuses, a label taken (「What a row holds」), a port outside 1 to
+  65535, a field of the other connection type or a hub already listed is refused, and nothing is written.
+  Every refusal says the step past it: the verb that lists what is there, the verb that does what was meant,
+  or who may do it.
 - A change made through a route publishes its event at once. The command writes the store itself, so it
-  works whether or not the service runs; the service's next pass, which holds the list to the one it last
-  published, publishes it.
+  works whether or not the service runs, and anyone who can run it on the machine the service stands on may;
+  the service's next pass, which holds the list to the one it last published, publishes it.
+- A session reaches the same verbs through the hosted tool's node entries, for the owner's supervisors alone
+  (`docs/tools.md`, 「The node tools」).
 - The list prints each node's state by its code and each moment in UTC.
 
 ## Reaching a node

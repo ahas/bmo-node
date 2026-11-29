@@ -29,7 +29,7 @@
             }
           }
         },
-        "description": "`conflict`: the key is taken: a node of that name, or a hub at that address, is already listed"
+        "description": "`conflict`: the key is taken: a node of that name, a node for that agent, or a hub at that address, is already listed"
       },
       "Failed": {
         "content": {
@@ -70,6 +70,16 @@
           }
         },
         "description": "`incomplete`: the node's row lacks a field its connection type needs"
+      },
+      "LabelTaken": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "description": "`label-taken`: a node's label, or a new node's name, reads alike, case aside, with another node's label or name; the error names that node and says to choose another label"
       },
       "NameRule": {
         "content": {
@@ -517,6 +527,7 @@
           "no-route",
           "not-found",
           "conflict",
+          "label-taken",
           "gone",
           "name-rule",
           "bad-field",
@@ -1506,10 +1517,28 @@
         "type": "object"
       },
       "NewNode": {
-        "description": "A new ssh node.",
+        "description": "A new node: an ssh node by its `host` and `user`, or an agent attached to a listed hub registered as a hub\nnode by its `hubAddress` and `agentName`, one of the two and never both.",
         "properties": {
+          "agentName": {
+            "description": "A hub node's agent, its name as the hub knows it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "host": {
-            "type": "string"
+            "description": "An ssh node's address.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hubAddress": {
+            "description": "A hub node's hub, its control address as it is listed.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "keyPath": {
             "type": [
@@ -1518,13 +1547,14 @@
             ]
           },
           "label": {
-            "description": "The name where none is given.",
+            "description": "The name a person reads; the node's name where none is given.",
             "type": [
               "string",
               "null"
             ]
           },
           "name": {
+            "description": "The node's key, which every reference names it by and which never changes.",
             "type": "string"
           },
           "port": {
@@ -1553,13 +1583,15 @@
             "description": "`posix` where none is given."
           },
           "user": {
-            "type": "string"
+            "description": "An ssh node's login account.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
-          "name",
-          "host",
-          "user"
+          "name"
         ],
         "type": "object"
       },
@@ -1635,6 +1667,13 @@
           "label": {
             "type": "string"
           },
+          "machine": {
+            "description": "The fingerprint of the machine a hub node's hub last said its agent runs on, by which the node follows its\nagent across a rename.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "monitored": {
             "description": "Whether the hardware monitor reads the node: a shared node, or a personal one of a monitored account.",
             "type": "boolean"
@@ -1685,6 +1724,7 @@
           "kind",
           "hubId",
           "agentName",
+          "machine",
           "address",
           "credential",
           "ownership",
@@ -3281,7 +3321,7 @@
                 }
               }
             },
-            "description": "Add an ssh node; it goes last."
+            "description": "Add a node, last in the list: an ssh node by its host and user, or an agent attached to a listed hub as a hub node by its hub's address and its name, the hub asked first."
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -3293,7 +3333,14 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "409": {
-            "$ref": "#/components/responses/Conflict"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "- `conflict`: the key is taken: a node of that name, a node for that agent, or a hub at that address, is already listed\n- `label-taken`: a node's label, or a new node's name, reads alike, case aside, with another node's label or name; the error names that node and says to choose another label"
           },
           "422": {
             "content": {
@@ -3307,9 +3354,12 @@
           },
           "500": {
             "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           }
         },
-        "summary": "Add an ssh node; it goes last.",
+        "summary": "Add a node, last in the list: an ssh node by its host and user, or an agent attached to a listed hub as a hub node by its hub's address and its name, the hub asked first.",
         "tags": [
           "nodes"
         ]
@@ -3440,7 +3490,7 @@
                 }
               }
             },
-            "description": "Change a node: the fields sent, null clearing `keyPath` and `role`. A changed address, port, account, key or shell clears the last check; a hub node takes `label` and `role` alone."
+            "description": "Change a node: the fields sent, null clearing `keyPath` and `role`. Renaming a node is changing its `label`; its name never changes. A changed address, port, account, key or shell clears the last check; a hub node takes `label` and `role` alone."
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -3454,6 +3504,9 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
+          "409": {
+            "$ref": "#/components/responses/LabelTaken"
+          },
           "422": {
             "$ref": "#/components/responses/BadField"
           },
@@ -3461,7 +3514,7 @@
             "$ref": "#/components/responses/Failed"
           }
         },
-        "summary": "Change a node: the fields sent, null clearing `keyPath` and `role`. A changed address, port, account, key or shell clears the last check; a hub node takes `label` and `role` alone.",
+        "summary": "Change a node: the fields sent, null clearing `keyPath` and `role`. Renaming a node is changing its `label`; its name never changes. A changed address, port, account, key or shell clears the last check; a hub node takes `label` and `role` alone.",
         "tags": [
           "nodes"
         ]

@@ -32,7 +32,7 @@ impl Reply {
   }
 
   pub fn no_node(name: &str) -> Self {
-    Self::not_found(format!("no node named {name}"))
+    Self::not_found(format!("no node named {name}: GET /nodes, or node list, shows the nodes there are"))
   }
 
   pub fn bad_field(error: impl Into<String>) -> Self {

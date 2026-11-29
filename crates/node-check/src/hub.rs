@@ -1,6 +1,8 @@
 //! A jake node's check: its hub asked which agents are attached and which have departed, with the
 //! control token read out of the hub's token file for that one request.
 
+use std::collections::BTreeMap;
+
 use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -25,6 +27,9 @@ pub enum HubAnswer {
     // The attached agents on a Windows host: those offering PowerShell and no Linux shell.
     #[serde(default)]
     windows: Vec<String>,
+    // Each attached agent's machine fingerprint, where its hello carried one.
+    #[serde(default)]
+    machines: BTreeMap<String, String>,
   },
   Failed(Met),
 }
@@ -56,6 +61,14 @@ impl HubAnswer {
     match self {
       Self::Attached { windows, .. } if windows.iter().any(|one| one == agent) => "powershell",
       _ => "posix",
+    }
+  }
+
+  /// The fingerprint of the machine an attached agent runs on, where the hub names one.
+  pub fn machine_of(&self, agent: &str) -> Option<&str> {
+    match self {
+      Self::Attached { machines, .. } => machines.get(agent).map(String::as_str),
+      Self::Failed(_) => None,
     }
   }
 
@@ -169,9 +182,20 @@ pub async fn ask(machine: &Machine, hub: &Hub) -> HubAnswer {
     .filter_map(|agent| agent.get("name").and_then(Value::as_str).map(str::to_owned))
     .collect();
 
+  let machines = agents
+    .iter()
+    .filter_map(|agent| {
+      let name = agent.get("name").and_then(Value::as_str)?;
+      let machine = agent.get("machine").and_then(Value::as_str).filter(|machine| !machine.is_empty())?;
+
+      Some((name.to_owned(), machine.to_owned()))
+    })
+    .collect();
+
   HubAnswer::Attached {
     agents: names(agents),
     departed: departed.map(|list| names(list)).unwrap_or_default(),
     windows,
+    machines,
   }
 }
