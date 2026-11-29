@@ -196,6 +196,21 @@ pub struct Node {
   pub up: bool,
   /// An ssh node whose host names the service's own machine.
   pub this_machine: bool,
+  /// On a change of the node, what the change does to a run already on it: `run-to-end`, the run finishing on
+  /// the login it went out on and the change holding from the next run. Absent on every other answer and event.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub running_work: Option<RunningWork>,
+}
+
+/// The branch a change takes for the work running under it (docs/api.md, 「Nodes」): the work finishes as it
+/// started and the change holds from the next run; the work cannot go on and is taken up again from where it
+/// stood; or the work is stopped, on an explicit word or for safety.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum RunningWork {
+  RunToEnd,
+  GracefulResume,
+  Stop,
 }
 
 page!(NodePage, Node, "A page of nodes, in the list's order.");

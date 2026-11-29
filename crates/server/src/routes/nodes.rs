@@ -6,7 +6,8 @@ use axum::body::Bytes;
 use axum::extract::Path;
 use axum::http::{StatusCode, Uri};
 use bmo_node_client::nodes::{
-  NewNode, Node, NodeChanges, NodeCheck, NodeCheckAsk, NodePage, NodeRemoveQuery, NodesQuery, Target,
+  NewNode, Node, NodeChanges, NodeCheck, NodeCheckAsk, NodePage, NodeRemoveQuery, NodesQuery, RunningWork,
+  Target,
 };
 use node_check::pass::check_nodes;
 use store::nodes::{DEFAULT_LOGIN_SHELL, DEFAULT_SSH_PORT, NodeChanges as StoreChanges, SshLogin};
@@ -97,7 +98,13 @@ pub async fn change(service: Shared, Path(name): Path<String>, bytes: Bytes) -> 
   let node = service.store.update_node(&name, changes)?;
 
   settle(&service)?;
-  Ok(Json(service.node_view(&node, store::now_seconds())))
+
+  // A run already on the node goes on on the login it went out on; this service keeps no run past its answer,
+  // so every change says the branch any such run takes (docs/api.md, 「Nodes」).
+  Ok(Json(Node {
+    running_work: Some(RunningWork::RunToEnd),
+    ..service.node_view(&node, store::now_seconds())
+  }))
 }
 
 pub async fn remove(service: Shared, Path(name): Path<String>, uri: Uri) -> Done {

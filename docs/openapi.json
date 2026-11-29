@@ -1653,6 +1653,17 @@
               "null"
             ]
           },
+          "runningWork": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunningWork"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "On a change of the node, what the change does to a run already on it: `run-to-end`, the run finishing on\nthe login it went out on and the change holding from the next run. Absent on every other answer and event."
+          },
           "state": {
             "$ref": "#/components/schemas/NodeState"
           },
@@ -2092,6 +2103,15 @@
           "powershell",
           "wsl",
           "linux"
+        ],
+        "type": "string"
+      },
+      "RunningWork": {
+        "description": "The branch a change takes for the work running under it (docs/api.md, 「Nodes」): the work finishes as it\nstarted and the change holds from the next run; the work cannot go on and is taken up again from where it\nstood; or the work is stopped, on an explicit word or for safety.",
+        "enum": [
+          "run-to-end",
+          "graceful-resume",
+          "stop"
         ],
         "type": "string"
       },

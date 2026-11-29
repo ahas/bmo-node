@@ -55,6 +55,7 @@ pub fn view(node: &Node, here: &ThisMachine, monitored: &MonitoredAccounts, now:
     connected_at: node.connected_at.map(|at| at * MS_PER_SECOND),
     up: is_up(node, now),
     this_machine: is_this_machine(node, here),
+    running_work: None,
   }
 }
 

@@ -717,6 +717,11 @@ export interface components {
             ownership: components["schemas"]["Ownership"];
             /** @description The services the node is reserved for, joined by `+`. */
             role: string | null;
+            /**
+             * @description On a change of the node, what the change does to a run already on it: `run-to-end`, the run finishing on
+             *     the login it went out on and the change holding from the next run. Absent on every other answer and event.
+             */
+            runningWork?: components["schemas"]["RunningWork"] | null;
             state: components["schemas"]["NodeState"];
             /** @description An ssh node whose host names the service's own machine. */
             thisMachine: boolean;
@@ -873,6 +878,13 @@ export interface components {
          * @enum {string}
          */
         RunShell: "powershell" | "wsl" | "linux";
+        /**
+         * @description The branch a change takes for the work running under it (docs/api.md, 「Nodes」): the work finishes as it
+         *     started and the change holds from the next run; the work cannot go on and is taken up again from where it
+         *     stood; or the work is stopped, on an explicit word or for safety.
+         * @enum {string}
+         */
+        RunningWork: "run-to-end" | "graceful-resume" | "stop";
         /** @description What the processes of one scope hold of the machine. */
         ScopeUse: {
             /** Format: int64 */

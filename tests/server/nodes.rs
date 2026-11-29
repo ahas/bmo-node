@@ -142,6 +142,8 @@ async fn an_ssh_node_is_added_changed_and_removed_and_what_the_list_does_not_tak
     (changed["label"].clone(), changed["credential"].clone(), changed["role"].clone()),
     (json!("Lab"), json!(null), json!(null))
   );
+  // A change takes no run on the node down: the run goes on, and the change holds from the next run.
+  assert_eq!(changed["runningWork"], json!("run-to-end"));
   assert_eq!(
     stood.refused(Method::PATCH, "/nodes/lab", Some(json!({ "port": "many" }))).await,
     "bad-request"
