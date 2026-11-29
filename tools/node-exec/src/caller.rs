@@ -1,11 +1,11 @@
 //! Who may run a command on which node (docs/tools.md, 「Who may run a command on which node」): a caller
 //! reaches the nodes its own account owns, and a session holding the administrator's grant reaches every
-//! node. The caller's account and the node's owner are read from agency, the issuer of the session records,
+//! node. The caller's account and the node's owners are read from agency, the issuer of the session records,
 //! and so is the node a call names by its account (docs/tools.md, 「A call」).
 
 use std::path::{Path, PathBuf};
 
-use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
+use node_server::owners::{encoded, said};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -103,7 +103,7 @@ impl Agency {
     Ok(Self::new(format!("http://127.0.0.1:{port}"), token))
   }
 
-  async fn get(&self, path: &str) -> Result<(u16, Value), String> {
+  async fn get(&self, path: &str) -> Result<(u16, String), String> {
     let answer = self
       .http
       .get(format!("{}{path}", self.base))
@@ -112,15 +112,15 @@ impl Agency {
       .await
       .map_err(|why| format!("agency did not answer: {why}"))?;
     let status = answer.status().as_u16();
-    let body = answer.json::<Value>().await.unwrap_or(Value::Null);
+    let text = answer.text().await.unwrap_or_default();
 
-    Ok((status, body))
+    Ok((status, text))
   }
 
   async fn read_ok(&self, path: &str) -> Result<Value, String> {
     match self.get(path).await? {
-      (200, body) => Ok(body),
-      (status, _) => Err(format!("agency answered {status} to {path}")),
+      (200, text) => Ok(serde_json::from_str(&text).unwrap_or(Value::Null)),
+      (status, text) => Err(format!("agency answered {status} to {path}: {}", said(&text))),
     }
   }
 
@@ -131,12 +131,16 @@ impl Agency {
       return Ok(None);
     }
 
-    let path = format!("/supervisors/{}", utf8_percent_encode(agent, NON_ALPHANUMERIC));
+    let path = format!("/supervisors/{}", encoded(agent));
 
     match self.get(&path).await? {
-      (200, body) => return Ok(account(body.get("ownerAccount"))),
+      (200, text) => {
+        let body = serde_json::from_str::<Value>(&text).unwrap_or(Value::Null);
+
+        return Ok(account(body.get("ownerAccount")));
+      }
       (404, _) => {}
-      (status, _) => return Err(format!("agency answered {status} to {path}")),
+      (status, text) => return Err(format!("agency answered {status} to {path}: {}", said(&text))),
     }
 
     let agents = self.read_ok("/role-agents").await?;
@@ -145,12 +149,23 @@ impl Agency {
     Ok(named.and_then(|one| account(one.get("ownerAccount"))))
   }
 
-  /// The account agency's record of a person's node names for `node`, or none where it is no person's node.
-  pub async fn owner_of(&self, node: &str) -> Result<Option<String>, String> {
-    let records = self.read_ok("/person-nodes").await?;
-    let record = items(&records).iter().find(|one| one.get("node").and_then(Value::as_str) == Some(node));
+  /// The accounts that own `node` as agency's access read judges them, every account whose record names it
+  /// and the account an isolation node is named for; none where it is no person's node.
+  pub async fn owners_of(&self, node: &str) -> Result<Vec<String>, String> {
+    let path = format!("/nodes/{}/access", encoded(node));
+    let body = self.read_ok(&path).await?;
+    let listed = body
+      .get("owners")
+      .and_then(Value::as_array)
+      .ok_or_else(|| format!("agency answered no owners list to {path}: {}", said(&body.to_string())))?;
 
-    Ok(record.and_then(|one| account(one.get("ownerAccount"))))
+    listed
+      .iter()
+      .map(|one| {
+        account(Some(one))
+          .ok_or_else(|| format!("agency answered an owner that is no account to {path}: {one}"))
+      })
+      .collect()
   }
 
   /// The node agency's record of a person's node names for `account`, or none where no record names one.
@@ -210,8 +225,8 @@ impl Caller {
   }
 }
 
-/// How the session may run a command on `node`, or the reason it may not, naming the node and its owner. An
-/// owner or an account that cannot be read lets nobody through but the administrator.
+/// How the session may run a command on `node`, or the reason it may not, naming the node and its owners. Owners
+/// or an account that cannot be read let nobody through but the administrator.
 pub async fn judge(
   session: &Session,
   node: &str,
@@ -227,17 +242,17 @@ pub async fn judge(
     )
   };
   let agency = agency.map_err(|why| unread(why))?;
-  let owner = agency.owner_of(node).await.map_err(|why| unread(&why))?;
+  let owners = agency.owners_of(node).await.map_err(|why| unread(&why))?;
   let agent = session.agent();
   let caller = agency.account_of(agent).await.map_err(|why| unread(&why))?;
 
-  if let Some(owner) = owner.as_ref().filter(|owner| caller.as_ref() == Some(*owner)) {
+  if let Some(owner) = owners.iter().find(|owner| caller.as_ref() == Some(*owner)) {
     return Ok(Caller::Owner(owner.clone()));
   }
 
-  let whose = match &owner {
-    Some(owner) => format!("The node {node} is account {owner}'s"),
-    None => format!("The node {node} is no person's node and is the administrator's alone"),
+  let whose = match owners.as_slice() {
+    [] => format!("The node {node} is no person's node and is the administrator's alone"),
+    owners => format!("The node {node} is account {}'s", owners.join("'s and account ")),
   };
   let who = match &caller {
     Some(caller) => format!("this session's agent {agent} is account {caller}'s"),

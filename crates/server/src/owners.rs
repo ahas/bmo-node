@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use serde_json::Value;
 
 /// Where a node's owners are read, and the file the token presented there is kept in.
@@ -15,8 +15,32 @@ pub struct OwnersRead {
   pub token_file: PathBuf,
 }
 
-fn encoded(value: &str) -> String {
-  utf8_percent_encode(value, NON_ALPHANUMERIC).to_string()
+// What a name is escaped by in a path segment or a query value: every character but the ones RFC 3986 leaves
+// unreserved, which go as they are, since agency matches a path segment as it was written and never decodes it.
+const ESCAPED: &AsciiSet = &NON_ALPHANUMERIC.remove(b'-').remove(b'.').remove(b'_').remove(b'~');
+
+/// A name written into an address to agency, escaped where it must be and as it is otherwise, so a node's name
+/// such as `u1-cdd7da85` reaches agency as the very name its records hold.
+pub fn encoded(value: &str) -> String {
+  utf8_percent_encode(value, ESCAPED).to_string()
+}
+
+// How much of an answer's body a reason quotes at most, in characters.
+const QUOTED: usize = 200;
+
+/// What an answer's body said, for a reason to name: its `error` where it is the error shape a unit of the
+/// platform answers, else its text as it came, cut to a length a reason carries, or that it was empty.
+pub fn said(body: &str) -> String {
+  let error = serde_json::from_str::<Value>(body)
+    .ok()
+    .and_then(|value| value.get("error").and_then(Value::as_str).map(str::to_owned));
+  let text = error.unwrap_or_else(|| body.trim().to_owned());
+
+  match text.chars().count() {
+    0 => "an empty body".to_owned(),
+    count if count > QUOTED => format!("{}…", text.chars().take(QUOTED).collect::<String>()),
+    _ => text,
+  }
 }
 
 /// An account as the read writes it, a number or a string alike; none for anything else.
@@ -34,7 +58,8 @@ impl OwnersRead {
     self.url.replace("{nodeName}", &encoded(node)).replace("{caller}", &encoded(caller))
   }
 
-  /// The accounts that own `node`, none where it is no one's, or why they could not be read.
+  /// The accounts that own `node`, none where it is no one's, or why they could not be read, naming what the
+  /// read answered.
   pub async fn owners(
     &self,
     http: &reqwest::Client,
@@ -50,16 +75,17 @@ impl OwnersRead {
       .await
       .map_err(|why| format!("the owners' read did not answer: {why}"))?;
     let status = answer.status().as_u16();
+    let text = answer.text().await.unwrap_or_default();
 
     if status != 200 {
-      return Err(format!("the owners' read answered {status}"));
+      return Err(format!("the owners' read answered {status}: {}", said(&text)));
     }
 
-    let body = answer.json::<Value>().await.unwrap_or(Value::Null);
+    let body = serde_json::from_str::<Value>(&text).unwrap_or(Value::Null);
     let listed = body
       .get("owners")
       .and_then(Value::as_array)
-      .ok_or_else(|| "the owners' read answered no owners list".to_owned())?;
+      .ok_or_else(|| format!("the owners' read answered no owners list: {}", said(&text)))?;
 
     listed
       .iter()

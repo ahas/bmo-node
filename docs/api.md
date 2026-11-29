@@ -172,7 +172,8 @@ answered with the command's end. It is a computation that keeps nothing: the ser
   4. the node's owners are read (`docs/nodes.md`, 「A person's node」), and a node whose owners do not hold
      `account` is `forbidden`, the error naming the node, its owners or that it has none, and the account. An
      owners' read that is not configured lets no run through and is `forbidden` saying so; one that does not
-     answer, or answers something that does not read, is `upstream-failed`.
+     answer, or answers something that does not read, is `upstream-failed`, the error naming the status and
+     what the answer said, and never that the node is no one's.
 - **The answer** is 200 and the run as the hosted tool answers it (`docs/tools.md`, 「A call」): `node`, the
   `shell` it ran in, `exitCode`, null where the hub reports none, `signal`, the signal that ended it, or null,
   and `stdout` and `stderr` as text, each its last 64 KiB, with `stdoutCut` and `stderrCut` saying where more
@@ -205,7 +206,8 @@ a transfer.
   4. the node's owners are read (`docs/nodes.md`, 「A person's node」), and a node whose owners do not hold
      `account` is `forbidden`, the error naming the node, its owners or that it has none, and the account. An
      owners' read that is not configured lets no transfer through and is `forbidden` saying so; one that does
-     not answer, or answers something that does not read, is `upstream-failed`.
+     not answer, or answers something that does not read, is `upstream-failed`, the error naming the status and
+     what the answer said, and never that the node is no one's.
 - **The hub is asked its own transfer,** with the control token read out of the node's hub's token file for
   that one request: the hub's `POST /upload` for an upload, and its `POST /download` for a download, each
   aimed at the node's agent. The agent writes an upload at a temporary path and moves it into place only once
@@ -385,7 +387,7 @@ each release links to it as `node.toml`; the unit does not start where the data 
 | drain | `drain_ms` | how long a call under way is given to finish once the service is told to stop, in milliseconds (「Stopping」); where none is set, thirty seconds |
 | callers | `[callers.<name>]` | one table for each caller with a token of its own, keyed by its name, lowercase letters, digits and hyphens of at most 32: `token_file`, the file holding the caller's bearer token, its surrounding whitespace dropped; and `personal_nodes`, `true` where every personal hub node is written with the caller as it joins the list (`docs/nodes.md`, 「A node's callers」), `false` where not given; where none is set, no caller makes a run or moves a file |
 | monitored accounts | `monitored_accounts` | the accounts whose personal nodes the hardware monitor reads, each an id written out as a decimal number (`docs/hardware.md`, 「Which machines」); where none is set, no personal node is monitored, and the service does not start where one is not an account's id |
-| owners' read | `[owners]` | where a node's owners are read for a run or a file transfer (`docs/nodes.md`, 「A person's node」): `url`, an address in which `{nodeName}` stands for the node's name and `{caller}` for the caller's, each written escaped; and `token_file`, the file holding the bearer token presented there; where none is set, no run and no file transfer is let through |
+| owners' read | `[owners]` | where a node's owners are read for a run or a file transfer (`docs/nodes.md`, 「A person's node」): `url`, an address in which `{nodeName}` stands for the node's name and `{caller}` for the caller's, each written with every character but the ones RFC 3986 leaves unreserved escaped, so a node's name reaches agency, which matches a path segment as written, exactly as its records hold it; and `token_file`, the file holding the bearer token presented there; where none is set, no run and no file transfer is let through |
 
 - **The callers' tokens are read once, at start,** and the service does not start where a file cannot be read,
   holds no token, or holds the service's own token or another caller's. A changed token is taken up by a
@@ -412,7 +414,8 @@ gives:
 
 The hosted tool is no part of the service and makes calls of its own (`docs/tools.md`): the service's
 `GET /nodes/{nodeName}/target`, a hub's `POST /exec?agent=<agent>`, and agency's `GET /supervisors/{supervisorName}`,
-`GET /role-agents` and `GET /person-nodes` to know whose node it is and whose the caller is.
+`GET /role-agents` to know whose the caller is, `GET /nodes/{nodeName}/access` to know whose node it is, and
+`GET /person-nodes` for the node a call names by its account.
 
 ## The command
 

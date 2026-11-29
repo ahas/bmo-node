@@ -65,8 +65,8 @@
   (`docs/nodes.md`, 「What a row holds」). `secrets` names saved secrets the command is handed without their values
   passing through the call (「Secrets handed by name」).
 - **A call that names the node by its account** has the node read first from agency's records of a person's node,
-  the same `GET /person-nodes` the caller's check reads (「Who may run a command on which node」): the node the
-  record for that account names, an account's id compared as it is written out, so `4` and `"4"` name the same
+  `GET /person-nodes` (agency's `docs/person-nodes.md`, 「Which node is a person's」): the node the record for that
+  account names, an account's id compared as it is written out, so `4` and `"4"` name the same
   account. An account no record names is refused as one with no node, naming the account; where agency cannot
   be asked, or answers something that does not read, the call is refused saying so. A call naming both `node`
   and `account`, or neither, is refused saying the tool takes one of them. The node so read then stands for the
@@ -118,15 +118,17 @@
   - a supervisor's account is its `ownerAccount` on agency's `GET /supervisors/{supervisorName}`, and a role
     agent's its `ownerAccount` among agency's `GET /role-agents`;
   - an agent agency knows as neither, or one with no `ownerAccount`, belongs to no account and owns no node.
-- **The node's owner** is the account agency's record of a person's node names for it, read on agency's
-  `GET /person-nodes` (agency's `docs/person-nodes.md`, 「Which node is a person's」). A node no record names is no
-  person's node and is reached by the administrator alone.
-- **A caller is let through where its account is the node's owner,** compared as the account's id written out.
+- **The node's owners** are the accounts agency's access read answers for it, `GET /nodes/{nodeName}/access` asked
+  with no caller named, whose `owners` list every account whose record of a person's node names the node, each
+  account sharing it among them, and the account an isolation node is named for (agency's `docs/api.md`,
+  「person-nodes」). A node whose list is empty is no person's node and is reached by the administrator alone.
+- **A caller is let through where its account is among the node's owners,** compared as the account's id written
+  out, and a refusal names every owner.
 - **Agency is reached on its control port** with its control token, both read from the data root's
   `env/agency.env` (`AGENCY_CONTROL_PORT`, and `AGENCY_CONTROL_TOKEN` or the file `AGENCY_CONTROL_TOKEN_FILE`
   names), a variable the tool's own environment holds standing first. Where agency cannot be asked, or answers
-  something that does not read, the call is refused saying so: an owner that cannot be read lets nobody through
-  but the administrator.
+  something that does not read, the call is refused saying so, naming the status and what agency's answer said,
+  and never as a node of no person: owners that cannot be read let nobody through but the administrator.
 - **Where the data root stands** is the record's `BMO_DATA_DIR` variable, handed to the call's environment; a
   call whose environment names none is refused.
 

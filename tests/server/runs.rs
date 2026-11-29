@@ -214,3 +214,54 @@ async fn a_node_the_service_does_not_hold_is_not_found() {
   assert!(ran.asked.reads.lock().unwrap().is_empty());
   assert!(ran.asked.execs.lock().unwrap().is_empty());
 }
+
+#[test]
+fn the_owners_read_names_the_node_and_the_caller_as_written_escaping_only_what_a_segment_cannot_hold() {
+  let read = OwnersRead {
+    url: "http://agency/nodes/{nodeName}/access?agent={caller}".into(),
+    token_file: "owners.token".into(),
+  };
+
+  assert_eq!(
+    read.address("u1-cdd7da85", "ms-teams"),
+    "http://agency/nodes/u1-cdd7da85/access?agent=ms-teams"
+  );
+  assert_eq!(read.address("a/b c", "x&y"), "http://agency/nodes/a%2Fb%20c/access?agent=x%26y");
+}
+
+#[tokio::test]
+async fn an_owners_read_that_fails_names_what_it_answered_rather_than_naming_no_owner() {
+  let app = Router::new()
+    .route(
+      "/refused/{node}",
+      get(|| async {
+        (
+          axum::http::StatusCode::BAD_REQUEST,
+          axum::Json(json!({ "code": "invalid", "error": "an agent is required" })),
+        )
+      }),
+    )
+    .route("/listless/{node}", get(|| async { axum::Json(json!({ "node": "pc-four" })) }));
+  let listener = tokio::net::TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))).await.unwrap();
+  let url = format!("http://{}", listener.local_addr().unwrap());
+  let served = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+  let keys = tempfile::tempdir().unwrap();
+  let token_file = keys.path().join("owners.token");
+
+  std::fs::write(&token_file, OWNERS_TOKEN).unwrap();
+
+  let read = |path: &str| OwnersRead {
+    url: format!("{url}/{path}/{{nodeName}}"),
+    token_file: token_file.clone(),
+  };
+  let http = reqwest::Client::new();
+  let refused = read("refused").owners(&http, AGENT, GRANTED.0).await;
+  let listless = read("listless").owners(&http, AGENT, GRANTED.0).await;
+
+  served.abort();
+  assert_eq!(refused, Err("the owners' read answered 400: an agent is required".to_owned()));
+  assert_eq!(
+    listless,
+    Err(r#"the owners' read answered no owners list: {"node":"pc-four"}"#.to_owned())
+  );
+}

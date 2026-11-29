@@ -21,7 +21,6 @@ dotenvy.workspace = true
 getrandom.workspace = true
 node-check = { path = "../../crates/node-check" }
 node-server = { path = "../../crates/server" }
-percent-encoding.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true

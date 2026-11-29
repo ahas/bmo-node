@@ -46,7 +46,7 @@ pub struct World {
   pub supervisors: Arc<Mutex<HashMap<String, Value>>>,
   /// Role agents as agency lists them.
   pub role_agents: Arc<Mutex<Vec<Value>>>,
-  /// Agency's records of a person's node.
+  /// Agency's records of a person's node, which its access read judges a node's owners by.
   pub person_nodes: Arc<Mutex<Vec<Value>>>,
   /// The nodes' targets by name.
   pub targets: Arc<Mutex<HashMap<String, Target>>>,
@@ -109,6 +109,22 @@ async fn role_agents(State(world): State<World>) -> Response {
 
 async fn person_nodes(State(world): State<World>) -> Response {
   axum::Json(json!({ "items": world.person_nodes.lock().unwrap().clone(), "more": false })).into_response()
+}
+
+/// Agency's access read with no caller named: the accounts whose record names the node, as text. The node is
+/// matched as its path segment was written, undecoded, as agency matches it.
+async fn access(State(world): State<World>, uri: axum::http::Uri) -> Response {
+  let name = uri.path().trim_start_matches("/nodes/").trim_end_matches("/access").to_owned();
+  let owners: Vec<String> = world
+    .person_nodes
+    .lock()
+    .unwrap()
+    .iter()
+    .filter(|record| record["node"] == json!(name))
+    .filter_map(|record| node_exec_tool::caller::account(record.get("ownerAccount")))
+    .collect();
+
+  axum::Json(json!({ "node": name, "owners": owners, "agent": "", "account": null })).into_response()
 }
 
 async fn target(State(world): State<World>, Path(name): Path<String>) -> Response {
@@ -257,6 +273,7 @@ pub async fn serve_at(world: &World, addr: SocketAddr) -> (SocketAddr, JoinHandl
     .route("/supervisors/{name}", get(supervisor))
     .route("/role-agents", get(role_agents))
     .route("/person-nodes", get(person_nodes))
+    .route("/nodes/{name}/access", get(access))
     .route("/nodes/{name}/target", get(target))
     .route("/exec", post(exec))
     .route("/questions", post(ask))
