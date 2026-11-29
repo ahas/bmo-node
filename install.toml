@@ -7,10 +7,12 @@ install = 1
 restart = "systemctl --user restart bmo-node.service"
 
 [[needs]]
+build = true
 program = "cargo"
 what = "Builds the service, the node check, the tunnel door and the hosted tool; the Rust toolchain from https://rustup.rs."
 
 [[needs]]
+build = true
 program = "bun"
 what = "Runs the TypeScript client's check; the Bun runtime from https://bun.sh."
 

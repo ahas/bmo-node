@@ -91,3 +91,9 @@ brain="$HOME/.local/share/bmo-brain/deploy/bin/bmo-brain"
 [ -x "$brain" ] || exit 0
 "$brain" holder withdraw node
 '''
+
+# The release a person's machine runs, packed as an artifact (bmo-testbed's docs/artifacts.md): the binaries, the
+# units and the brain holder, and the hosted tool's manifest, schemas and manual without its crate's sources. The
+# probes, the policy files and the store's baseline are compiled into the binaries, so nothing else is read.
+[artifact]
+drop = ["tools/node-exec/src", "tools/node-exec/Cargo.toml"]
