@@ -65,15 +65,29 @@
   (`docs/nodes.md`, 「What a row holds」). `secrets` names saved secrets the command is handed without their values
   passing through the call (「Secrets handed by name」).
 - **A call that names the node by its account** has the node read first from agency's records of a person's node,
-  `GET /person-nodes` (agency's `docs/person-nodes.md`, 「Which node is a person's」): the node the record for that
-  account names, an account's id compared as it is written out, so `4` and `"4"` name the same
-  account. An account no record names is refused as one with no node, naming the account; where agency cannot
+  `GET /person-nodes` (agency's `docs/person-nodes.md`, 「Which node is a person's」): of the records naming that
+  account, the one marked `default`, the account's default node, else the one marked `own`, its own machine, else
+  the one set last by its `setAt`; an account's id is compared as it is written out, so `4` and `"4"` name the
+  same account. An account no record names is refused as one with no node, naming the account; where agency cannot
   be asked, or answers something that does not read, the call is refused saying so. A call naming both `node`
   and `account`, or neither, is refused saying the tool takes one of them. The node so read then stands for the
   rest of the call exactly as a node named by `node` does, and the answer's `node` names it.
 - **The caller is checked next,** for the node named or read, before the node service or the hub is asked anything
   (「Who may run a command on which node」): naming a node by its account reaches no node the caller could not
   reach by its name.
+- **A co-owner's command runs inside its own workplace root.** Where agency's access read answers a `root`, the
+  node path of the workplace root of the caller's account, which agency names where that account's record names
+  the node co-owned (agency's `docs/person-nodes.md`, 「Several accounts on one node」), the command starts in it:
+  a call naming no `cwd` runs in the root, and a call's `cwd` names a folder under the root, relative to it,
+  which the tool joins onto the root with `/`. A `cwd` that is absolute, that starts with `~` or a drive letter,
+  or that holds a `..` part is refused, naming it and the root. Where the answer carries no root, the
+  administrator's call and an owner's run in the call's `cwd` as it names it, or the agent's own folder where it
+  names none.
+- **The folder a command starts in within a root is looked for first,** by a command of its own on the node
+  before the call's command, in the shell the call names: `test -d` in bash, `Test-Path` with `-PathType
+  Container` in PowerShell. The tool makes no folder: where the folder does not stand, the call is refused
+  naming it and the node, and nothing else runs; where the look cannot be had, the call is refused saying what
+  the hub answered.
 - **The node is read through the node service,** as `GET /nodes/{nodeName}/target` answers it, at the address and
   with the token of the service's configuration under the data root, `env/node.toml`. A node no row holds is
   refused naming it, and an ssh node is refused as one this tool does not reach: it is reached over its own login
@@ -108,27 +122,42 @@
 
 ## Who may run a command on which node
 
-- **A caller reaches the nodes its own account owns, and an administrator reaches every node.** Anything else is
-  refused before the node is reached, with a reason naming the node and its owner.
-- **The administrator** is a session whose record's `grants` hold the resource `node.admin`, the administrator's
-  grant. The record's issuer writes it; the tool reads it and asks nobody else.
-- **The caller's account** is read from agency, the issuer of the session records, since a record carries no
-  account of its own:
-  - the caller is the agent the record is held by, `holderName`;
-  - a supervisor's account is its `ownerAccount` on agency's `GET /supervisors/{supervisorName}`, and a role
-    agent's its `ownerAccount` among agency's `GET /role-agents`;
-  - an agent agency knows as neither, or one with no `ownerAccount`, belongs to no account and owns no node.
-- **The node's owners** are the accounts agency's access read answers for it, `GET /nodes/{nodeName}/access` asked
-  with no caller named, whose `owners` list every account whose record of a person's node names the node, each
-  account sharing it among them, and the account an isolation node is named for (agency's `docs/api.md`,
-  「person-nodes」). A node whose list is empty is no person's node and is reached by the administrator alone.
-- **A caller is let through where its account is among the node's owners,** compared as the account's id written
-  out, and a refusal names every owner.
+- **A caller reaches the nodes its account owns, and the administrator's supervisors the platform's shared nodes
+  besides.** Nothing else reaches a node, the super-administrator included: a node another company or person owns
+  is never reached by default (agency's `docs/person-nodes.md`, 「Shared nodes and owned nodes」 and 「Who reaches
+  a node」). Agency, the issuer of the session records, judges it; the tool asks for each call and runs nothing
+  agency does not let through.
+- **The judgement is agency's access read,** `GET /nodes/{nodeName}/access` (agency's `docs/api.md`,
+  「person-nodes」), asked for every call before the node service or the hub is asked anything, with the caller
+  named as its session record names it: `agent`, the record's holder, `holderName`, and `role` and `checkout`,
+  the record's `labels` of those names, where the record holds them. Its answer names the node's `owners`,
+  whether it is `shared`, the `units` holding it, the caller's `account`, whether the caller holds the
+  administrator's grant, `administrator`, the administrator's account, `administratorAccount`, whether it reaches
+  the node, `reaches`, and the caller's workplace root there, `root`.
+- **A call is let through where `reaches` is true, and on nothing else.** Agency answers `reaches` true where the
+  caller's account is among the node's owners, and where the caller holds the administrator's grant and the node
+  is shared or the administrator's account is among its owners. How it is let through decides whose secrets it
+  reads (「Secrets handed by name」):
+  - **as the administrator,** where `administrator` is true and the node is shared or the administrator's
+    account is its one owner, so no other account's programs run there;
+  - **as the owner of the administrator's account,** where `administrator` is true and the node is owned by that
+    account together with other accounts, whose programs run on it as the same user. The account is the answer's
+    `administratorAccount`, since a supervisor of no account is answered no `account`; where the answer names
+    none on such a node, or names one that is not among the owners, the call is refused saying so;
+  - **as the owner,** the account the answer names, where `administrator` is false.
+- **The administrator's grant on the record reaches nothing by itself.** The record's `grants` may hold
+  `node.admin`; the tool does not read it, and a caller holding it is judged by the access read as every other
+  caller is. An owned node takes the administrator only where the administrator's account is designated onto it.
+- **A caller the read does not let through is refused before the node is reached,** with a reason naming the
+  node's owners, or the units holding it where no account is designated onto it, or that it is a shared node,
+  which only the administrator's grant reaches; naming the caller's account or that it belongs to none, and
+  whether it holds the grant; and, for an owned node, that the administrator holds nothing on it unless its
+  account is designated onto it.
 - **Agency is reached on its control port** with its control token, both read from the data root's
   `env/agency.env` (`AGENCY_CONTROL_PORT`, and `AGENCY_CONTROL_TOKEN` or the file `AGENCY_CONTROL_TOKEN_FILE`
   names), a variable the tool's own environment holds standing first. Where agency cannot be asked, or answers
-  something that does not read, the call is refused saying so, naming the status and what agency's answer said,
-  and never as a node of no person: owners that cannot be read let nobody through but the administrator.
+  something that does not read as the access read's answer, the call is refused saying so, naming the status and
+  what agency's answer said, and nobody is let through, the administrator included: no reach is guessed.
 - **Where the data root stands** is the record's `BMO_DATA_DIR` variable, handed to the call's environment; a
   call whose environment names none is refused.
 
@@ -139,8 +168,10 @@
   to the command as variables, as a file on the node, or both, so a value passes through neither the caller's
   text, the hub's record of the command, nor the answer.
 - **Whose secrets a call reads follows how its caller was let through** (「Who may run a command on which
-  node」): the administrator reads the platform's space, the data root's `env/`, and a caller let through as the
-  node's owner reads its own account's space, `env/users/<account>/`, and never the platform's (bmo-web's
+  node」): the administrator reads the platform's space, the data root's `env/`, which reaches only a shared node
+  or a node the administrator's account owns alone, and a caller let through as the node's owner, the
+  administrator on a node its account co-owns with others among them, reads its own account's space,
+  `env/users/<account>/`, and never the platform's (bmo-web's
   `docs/accounts.md`, 「The secret store」). The secrets are read after the caller is judged and before the node
   service or the hub is asked, so a caller the node refuses learns nothing of which names stand.
 - **A name is a plain file name:** no slash or backslash, no leading dot and no `.previous` ending; any other is

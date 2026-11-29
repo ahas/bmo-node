@@ -1,7 +1,8 @@
 //! The handing script a command is wrapped in where a secret is handed as a file (docs/tools.md, 「Secrets handed
 //! by name」): it writes each file out of the variable carrying it into a folder of the call's own in the user's
 //! temporary folder, runs the command, and removes the folder however the command ends; and the command the tool
-//! sends after the command's end, removing the folder where a kill skipped the script's own removal. A script
+//! sends after the command's end, removing the folder where a kill skipped the script's own removal; and the
+//! command looking for the folder a command starts in within a workplace root (docs/tools.md, 「A call」). A script
 //! names variables alone and holds no value. Every command of the `wsl` road is sent encoded, whatever it holds
 //! (docs/tools.md, 「A call」).
 
@@ -62,6 +63,17 @@ impl Script {
     match self {
       Self::Bash | Self::Wsl => bash_wrap(id, files, command),
       Self::PowerShell => powershell_wrap(id, files, command),
+    }
+  }
+
+  /// The command ending with 0 where `folder` stands on the node as a folder, and with 1 otherwise.
+  pub fn folder_check(self, folder: &str) -> String {
+    match self {
+      Self::Bash | Self::Wsl => format!("test -d '{}'", folder.replace('\'', "'\\''")),
+      Self::PowerShell => format!(
+        "if (Test-Path -LiteralPath '{}' -PathType Container) {{ exit 0 }} else {{ exit 1 }}",
+        folder.replace('\'', "''")
+      ),
     }
   }
 

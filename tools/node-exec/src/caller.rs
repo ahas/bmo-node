@@ -1,7 +1,6 @@
-//! Who may run a command on which node (docs/tools.md, 「Who may run a command on which node」): a caller
-//! reaches the nodes its own account owns, and a session holding the administrator's grant reaches every
-//! node. The caller's account and the node's owners are read from agency, the issuer of the session records,
-//! and so is the node a call names by its account (docs/tools.md, 「A call」).
+//! Who may run a command on which node (docs/tools.md, 「Who may run a command on which node」): agency's access
+//! read judges every call, and a caller reaches a node where it answers that the caller does, the administrator
+//! included. The node a call names by its account is read from agency as well (docs/tools.md, 「A call」).
 
 use std::path::{Path, PathBuf};
 
@@ -9,17 +8,17 @@ use node_server::owners::{encoded, said};
 use serde::Deserialize;
 use serde_json::Value;
 
-/// The resource a session's grants hold where it is the administrator's.
-pub const ADMIN_GRANT: &str = "node.admin";
-
 // Agency's control port where nothing names another (agency's docs/api.md, 「The control port」).
 const AGENCY_PORT: &str = "3220";
 
-/// One grant of a session record.
+/// The issuer's labels of a session record that name its caller beside its holder: the role and the folder
+/// a run works at, by which agency reads the seat a run holds.
 #[derive(Debug, Clone, Default, Deserialize)]
-pub struct Grant {
+pub struct Labels {
   #[serde(default)]
-  pub resource: String,
+  pub role: Option<String>,
+  #[serde(default)]
+  pub checkout: Option<String>,
 }
 
 /// The parts of the session record the call is made under that the tool reads.
@@ -29,19 +28,48 @@ pub struct Session {
   #[serde(default)]
   pub holder_name: String,
   #[serde(default)]
-  pub grants: Vec<Grant>,
+  pub labels: Labels,
 }
 
 impl Session {
-  /// Whether the record holds the administrator's grant.
-  pub fn is_administrator(&self) -> bool {
-    self.grants.iter().any(|grant| grant.resource == ADMIN_GRANT)
-  }
-
   /// The agent the call is made for: the record's holder.
   pub fn agent(&self) -> &str {
     &self.holder_name
   }
+
+  /// The caller as agency's access read takes it: the record's holder, and its role and folder where the
+  /// record names them.
+  fn named(&self) -> Vec<(&'static str, &str)> {
+    let labels = [("role", &self.labels.role), ("checkout", &self.labels.checkout)];
+
+    std::iter::once(("agent", Some(self.holder_name.as_str())))
+      .chain(labels.into_iter().map(|(key, value)| (key, value.as_deref())))
+      .filter_map(|(key, value)| value.filter(|value| !value.is_empty()).map(|value| (key, value)))
+      .collect()
+  }
+}
+
+/// Agency's judgement of a caller on a node, as its access read answers it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Access {
+  pub owners: Vec<String>,
+  pub shared: bool,
+  pub units: Vec<i64>,
+  pub account: Option<String>,
+  pub administrator: bool,
+  /// The administrator's account, which a supervisor of no account acts for on a node that account owns.
+  pub administrator_account: Option<String>,
+  pub reaches: bool,
+  /// The node path of the caller's account's workplace root, where its record names the node co-owned.
+  pub root: Option<String>,
+}
+
+/// How a caller was let through to a node, and the workplace root its command runs inside, where it has one
+/// (docs/tools.md, 「A call」).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reached {
+  pub caller: Caller,
+  pub root: Option<String>,
 }
 
 /// Agency's control port, asked who owns an agent and a node.
@@ -103,10 +131,11 @@ impl Agency {
     Ok(Self::new(format!("http://127.0.0.1:{port}"), token))
   }
 
-  async fn get(&self, path: &str) -> Result<(u16, String), String> {
+  async fn get(&self, path: &str, query: &[(&str, &str)]) -> Result<(u16, String), String> {
     let answer = self
       .http
       .get(format!("{}{path}", self.base))
+      .query(query)
       .bearer_auth(&self.token)
       .send()
       .await
@@ -117,65 +146,64 @@ impl Agency {
     Ok((status, text))
   }
 
-  async fn read_ok(&self, path: &str) -> Result<Value, String> {
-    match self.get(path).await? {
+  async fn read_ok(&self, path: &str, query: &[(&str, &str)]) -> Result<Value, String> {
+    match self.get(path, query).await? {
       (200, text) => Ok(serde_json::from_str(&text).unwrap_or(Value::Null)),
       (status, text) => Err(format!("agency answered {status} to {path}: {}", said(&text))),
     }
   }
 
-  /// The account an agent belongs to: a supervisor's owner, else a role agent's; none where agency knows it
-  /// as neither or it names no owner.
-  pub async fn account_of(&self, agent: &str) -> Result<Option<String>, String> {
-    if agent.is_empty() {
-      return Ok(None);
-    }
-
-    let path = format!("/supervisors/{}", encoded(agent));
-
-    match self.get(&path).await? {
-      (200, text) => {
-        let body = serde_json::from_str::<Value>(&text).unwrap_or(Value::Null);
-
-        return Ok(account(body.get("ownerAccount")));
-      }
-      (404, _) => {}
-      (status, text) => return Err(format!("agency answered {status} to {path}: {}", said(&text))),
-    }
-
-    let agents = self.read_ok("/role-agents").await?;
-    let named = items(&agents).iter().find(|one| one.get("name").and_then(Value::as_str) == Some(agent));
-
-    Ok(named.and_then(|one| account(one.get("ownerAccount"))))
-  }
-
-  /// The accounts that own `node` as agency's access read judges them, every account whose record names it
-  /// and the account an isolation node is named for; none where it is no person's node.
-  pub async fn owners_of(&self, node: &str) -> Result<Vec<String>, String> {
+  /// Agency's judgement of `session`'s caller on `node`, or what agency answered where it is no access read's
+  /// answer.
+  pub async fn access(&self, node: &str, session: &Session) -> Result<Access, String> {
     let path = format!("/nodes/{}/access", encoded(node));
-    let body = self.read_ok(&path).await?;
-    let listed = body
-      .get("owners")
-      .and_then(Value::as_array)
-      .ok_or_else(|| format!("agency answered no owners list to {path}: {}", said(&body.to_string())))?;
-
-    listed
+    let body = self.read_ok(&path, &session.named()).await?;
+    let unread = |what: &str| format!("agency answered {what} to {path}: {}", said(&body.to_string()));
+    let flag =
+      |key: &str| body.get(key).and_then(Value::as_bool).ok_or_else(|| unread(&format!("no {key}")));
+    let list =
+      |key: &str| body.get(key).and_then(Value::as_array).ok_or_else(|| unread(&format!("no {key} list")));
+    let owners = list("owners")?
       .iter()
-      .map(|one| {
-        account(Some(one))
-          .ok_or_else(|| format!("agency answered an owner that is no account to {path}: {one}"))
-      })
-      .collect()
+      .map(|one| account(Some(one)).ok_or_else(|| unread(&format!("an owner that is no account, {one},"))))
+      .collect::<Result<_, _>>()?;
+    let units = list("units")?
+      .iter()
+      .map(|one| one.as_i64().ok_or_else(|| unread(&format!("a unit that is no unit's id, {one},"))))
+      .collect::<Result<_, _>>()?;
+
+    Ok(Access {
+      owners,
+      shared: flag("shared")?,
+      units,
+      account: account(body.get("account")),
+      administrator: flag("administrator")?,
+      administrator_account: account(body.get("administratorAccount")),
+      reaches: flag("reaches")?,
+      root: body
+        .get("root")
+        .and_then(Value::as_str)
+        .filter(|root| !root.is_empty())
+        .map(str::to_owned),
+    })
   }
 
-  /// The node agency's record of a person's node names for `account`, or none where no record names one.
+  /// The node agency's records of a person's node name for `account`: the one marked its default, else the
+  /// one marked its own machine, else the one set last; none where no record names the account.
   pub async fn node_of(&self, account_id: &str) -> Result<Option<String>, String> {
-    let records = self.read_ok("/person-nodes").await?;
+    let records = self.read_ok("/person-nodes", &[]).await?;
+    let marked = |one: &Value, key: &str| one.get(key).and_then(Value::as_bool) == Some(true);
     let record = items(&records)
       .iter()
-      .find(|one| account(one.get("ownerAccount")).as_deref() == Some(account_id));
+      .filter(|one| account(one.get("ownerAccount")).as_deref() == Some(account_id))
+      .filter_map(|one| Some((one, one.get("node").and_then(Value::as_str)?)))
+      .max_by_key(|(one, node)| {
+        let set_at = one.get("setAt").and_then(Value::as_i64).unwrap_or(i64::MIN);
 
-    Ok(record.and_then(|one| one.get("node").and_then(Value::as_str)).map(str::to_owned))
+        (marked(one, "default"), marked(one, "own"), set_at, std::cmp::Reverse(*node))
+      });
+
+    Ok(record.map(|(_, node)| node.to_owned()))
   }
 }
 
@@ -225,39 +253,98 @@ impl Caller {
   }
 }
 
-/// How the session may run a command on `node`, or the reason it may not, naming the node and its owners. Owners
-/// or an account that cannot be read let nobody through but the administrator.
+/// How the session may run a command on `node`, as agency's access read judges it, with the workplace root it
+/// answers, or the reason it may not, naming whose the node is. Where agency cannot be read nobody is let
+/// through, the administrator included.
 pub async fn judge(
   session: &Session,
   node: &str,
   agency: Result<&Agency, &String>,
-) -> Result<Caller, String> {
-  if session.is_administrator() {
+) -> Result<Reached, String> {
+  let unread = |why: &str| {
+    format!("Whether this session reaches node {node} could not be read, so nobody is let through: {why}")
+  };
+  let agency = agency.map_err(|why| unread(why))?;
+  let access = agency.access(node, session).await.map_err(|why| unread(&why))?;
+
+  let reached = |caller| {
+    Ok(Reached {
+      caller,
+      root: access.root.clone(),
+    })
+  };
+
+  match (access.reaches, access.administrator, &access.account) {
+    (true, true, _) => return administrator(&access, node).and_then(reached),
+    (true, false, Some(account)) => return reached(Caller::Owner(account.clone())),
+    (true, false, None) => {
+      return Err(unread("agency answered that the caller reaches the node yet names no account of it"));
+    }
+    (false, ..) => {}
+  }
+
+  let agent = session.agent();
+  let who = match &access.account {
+    Some(account) => format!("this session's agent {agent} is account {account}'s"),
+    None => format!("this session's agent {agent} belongs to no account"),
+  };
+  let grant = if access.administrator { "holds" } else { "does not hold" };
+
+  if access.shared {
+    return Err(format!(
+      "The node {node} is a shared node, the platform's own, which only the administrator's grant reaches; \
+       {who} and {grant} that grant."
+    ));
+  }
+
+  let whose = match (access.owners.as_slice(), access.units.as_slice()) {
+    ([], units) => {
+      format!("is held by {} and no account is designated onto it", listed("unit ", "", units))
+    }
+    (owners, []) => format!("is {}", listed("account ", "'s", owners)),
+    (owners, units) => {
+      format!("is {}, held by {}", listed("account ", "'s", owners), listed("unit ", "", units))
+    }
+  };
+
+  Err(format!(
+    "The node {node} {whose}; {who} and {grant} the administrator's grant, and the administrator holds nothing \
+     on an owned node unless its account is designated onto it."
+  ))
+}
+
+/// How the administrator reaching `node` is let through: as the administrator, reading the platform's secrets,
+/// where the node is shared or its account owns it alone; as the owner of its account where that account owns it
+/// with other accounts, whose programs run on it as the same user (docs/tools.md, 「Who may run a command on
+/// which node」).
+fn administrator(access: &Access, node: &str) -> Result<Caller, String> {
+  if access.shared {
     return Ok(Caller::Administrator);
   }
 
-  let unread = |why: &str| {
-    format!(
-      "Whose node {node} is could not be read, and the session holds no administrator's grant ({ADMIN_GRANT}): {why}"
-    )
+  let Some(own) = &access.administrator_account else {
+    return Err(format!(
+      "The node {node} is owned, and agency named no administrator's account (administratorAccount), so whose \
+       secrets the administrator's call reads there cannot be told and nothing ran."
+    ));
   };
-  let agency = agency.map_err(|why| unread(why))?;
-  let owners = agency.owners_of(node).await.map_err(|why| unread(&why))?;
-  let agent = session.agent();
-  let caller = agency.account_of(agent).await.map_err(|why| unread(&why))?;
 
-  if let Some(owner) = owners.iter().find(|owner| caller.as_ref() == Some(*owner)) {
-    return Ok(Caller::Owner(owner.clone()));
+  match access.owners.as_slice() {
+    [only] if only == own => Ok(Caller::Administrator),
+    owners if owners.contains(own) => Ok(Caller::Owner(own.clone())),
+    owners => Err(format!(
+      "Agency answered that the administrator reaches node {node}, yet its account {own} is not among the \
+       owners, {}, so nothing ran.",
+      listed("account ", "", owners)
+    )),
   }
+}
 
-  let whose = match owners.as_slice() {
-    [] => format!("The node {node} is no person's node and is the administrator's alone"),
-    owners => format!("The node {node} is account {}'s", owners.join("'s and account ")),
-  };
-  let who = match &caller {
-    Some(caller) => format!("this session's agent {agent} is account {caller}'s"),
-    None => format!("this session's agent {agent} belongs to no account"),
-  };
-
-  Err(format!("{whose}; {who} and holds no administrator's grant ({ADMIN_GRANT})."))
+/// Each of `items` written between `before` and `after`, joined by "and".
+fn listed(before: &str, after: &str, items: &[impl std::fmt::Display]) -> String {
+  items
+    .iter()
+    .map(|item| format!("{before}{item}{after}"))
+    .collect::<Vec<_>>()
+    .join(" and ")
 }

@@ -8,7 +8,7 @@ use node_exec_tool::script::Script;
 use node_exec_tool::{Answer, ENTRY, answer};
 use serde_json::{Value, json};
 
-use super::{HUB_TOKEN, frame, handed, held_hub, hub_target, out, owned};
+use super::{HUB_TOKEN, administrators_own, frame, handed, held_hub, hub_target, out, owned};
 use crate::support::binary::built;
 
 fn holds_to_the_output_schema(answer: &Answer) {
@@ -150,8 +150,8 @@ async fn a_call_naming_both_the_node_and_the_account_or_neither_is_refused() {
 }
 
 #[tokio::test]
-async fn the_administrator_names_the_shell_and_the_distribution_on_any_node() {
-  let stood = owned().await;
+async fn the_administrator_names_the_shell_and_the_distribution_on_a_node_its_account_owns() {
+  let stood = administrators_own().await;
 
   *stood.world.frames.lock().unwrap() = vec![frame("exit", json!({ "code": 0 }))];
 
@@ -167,7 +167,7 @@ async fn the_administrator_names_the_shell_and_the_distribution_on_any_node() {
 
 #[tokio::test]
 async fn a_shell_the_node_s_host_does_not_run_is_refused_before_the_hub_is_asked() {
-  let stood = owned().await;
+  let stood = administrators_own().await;
   let arguments = json!({ "node": "pc-four", "command": "pwd", "shell": "linux", "cwd": "~" });
   let refused = answer(&handed("house", &["node.admin"], arguments), &stood.ground).await;
 
@@ -181,7 +181,7 @@ async fn a_shell_the_node_s_host_does_not_run_is_refused_before_the_hub_is_asked
 
 #[tokio::test]
 async fn an_ssh_node_and_a_node_not_listed_are_refused_by_name() {
-  let stood = owned().await;
+  let stood = administrators_own().await;
   let mut ssh = hub_target("box", &stood.url, "none", LoginShell::Posix);
 
   ssh.kind = NodeKind::Ssh;
@@ -257,6 +257,72 @@ async fn a_long_output_keeps_its_last_part_and_says_it_was_cut() {
   assert!(stdout.ends_with("the end\n"));
 }
 
+/// The stand-in of `owned` with account 4's record co-owned and the node's workplace root set, so account 4
+/// works in a root of its own there.
+async fn co_owned() -> super::Stood {
+  let stood = owned().await;
+
+  stood.world.person_nodes.lock().unwrap()[0]["coOwned"] = json!(true);
+  stood.world.node_roots.lock().unwrap().insert("pc-four".into(), "/srv/bmo".into());
+  stood
+}
+
+#[tokio::test]
+async fn a_co_owner_s_command_starts_in_its_own_root_once_the_folder_is_found_standing() {
+  let stood = co_owned().await;
+
+  *stood.world.frames.lock().unwrap() = vec![frame("exit", json!({ "code": 0 }))];
+
+  let arguments = json!({ "node": "pc-four", "command": "Get-ChildItem", "cwd": "./notes" });
+  let answered = answer(&handed("pc-agent", &[], arguments), &stood.ground).await;
+  let execs = stood.world.execs.lock().unwrap().clone();
+
+  assert!(!answered.is_error, "{}", answered.text());
+  assert_eq!(
+    execs.iter().map(|(_, _, body)| body.clone()).collect::<Vec<_>>(),
+    [
+      json!({
+        "shell": "powershell",
+        "command": "if (Test-Path -LiteralPath '/srv/bmo/accounts/4/notes' -PathType Container) { exit 0 } else { exit 1 }",
+        "env": {},
+      }),
+      json!({ "shell": "powershell", "command": "Get-ChildItem", "cwd": "/srv/bmo/accounts/4/notes", "env": {} }),
+    ]
+  );
+}
+
+#[tokio::test]
+async fn a_co_owner_s_folder_not_standing_or_a_cwd_leaving_its_root_runs_nothing() {
+  let stood = co_owned().await;
+
+  *stood.world.frames.lock().unwrap() = vec![frame("exit", json!({ "code": 1 }))];
+
+  let missing =
+    answer(&handed("pc-agent", &[], json!({ "node": "pc-four", "command": "dir" })), &stood.ground).await;
+
+  assert_eq!(
+    missing.text(),
+    "The folder /srv/bmo/accounts/4 does not stand on pc-four, so nothing ran: this session's command runs \
+     inside its account's workplace root there, and the tool makes no folder."
+  );
+  assert_eq!(stood.world.execs.lock().unwrap().len(), 1);
+
+  for cwd in ["C:\\work", "/tmp", "~", "notes/../../other"] {
+    let arguments = json!({ "node": "pc-four", "command": "dir", "cwd": cwd });
+    let leaving = answer(&handed("pc-agent", &[], arguments), &stood.ground).await;
+
+    assert_eq!(
+      leaving.text(),
+      format!(
+        "The cwd {cwd} leaves /srv/bmo/accounts/4, the workplace root this session's account works in on the \
+         node: name a folder under it, relative to it."
+      )
+    );
+  }
+
+  assert_eq!(stood.world.execs.lock().unwrap().len(), 1);
+}
+
 // The executable as the tool host starts it: the call on its standard input, one tool result on its standard
 // output, and a clean exit; a call whose environment names no data root is answered why.
 #[test]
@@ -287,6 +353,9 @@ fn the_executable_answers_one_call_on_its_standard_output() {
   assert_eq!(answered["isError"], json!(true));
   assert_eq!(
     answered["content"][0]["text"],
-    json!("the node service cannot be reached: the call's environment names no BMO_DATA_DIR")
+    json!(
+      "Whether this session reaches node pc-four could not be read, so nobody is let through: the call's \
+       environment names no BMO_DATA_DIR"
+    )
   );
 }

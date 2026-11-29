@@ -109,14 +109,17 @@ service's API (`docs/api.md`); nothing else keeps a list of its own.
 ## A person's node
 
 - **A run and a file transfer are made for one person,** named by the account they are for, and only on that
-  person's own node: a node whose owners hold the account. A node another person owns, or no one owns, is
-  refused.
+  person's own node: a node whose owners hold the account. A node another person owns, a shared node, which no
+  one owns, and a node an organisation unit holds with no account designated onto it are refused, and no caller
+  passes by being the administrator: the super-administrator holds nothing on a node its account is not
+  designated onto (agency's `docs/person-nodes.md`, 「Shared nodes and owned nodes」).
 - **Whose node it is, is read and not kept here.** The service asks the owners' read its configuration names
   (`docs/api.md`, 「Calls the node service makes」) for each run and each file transfer, and holds nothing of
   what it answers.
 - **Deployed, the owners are agency's:** its access read answers the accounts whose record of a person's node
   names the node, and for an isolation node the account it is named for (agency's `docs/person-nodes.md`,
-  「Which node is a person's」). A person's PC is their node once agency's record binds their account to it,
+  「Which node is a person's」). The service takes the `owners` alone from the answer, and so judges a run by
+  them, never by agency's `reaches`, which judges a tool session. A person's PC is their node once agency's record binds their account to it,
   set by the service that binds an account to its machine, or by the owner with `bmo node person <account>
   <node>`.
 - **Where no owners' read is configured,** no node is anyone's and no run and no file transfer is let through.

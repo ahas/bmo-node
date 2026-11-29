@@ -87,8 +87,8 @@ its own.
   name, and `body` for a route that takes one; a refusal comes back as a tool error whose text is the
   status, `code` and `error`.
 - **The hosted tool, `node-exec`** (`tools/node-exec`, `docs/tools.md`): the tool host's entry `bmo/node_exec`,
-  which runs one command on a hub node through its hub for a caller whose account owns the node, or that holds
-  the administrator's grant, handing it the caller's saved secrets by name where the call names them, and answers
+  which runs one command on a hub node through its hub for a caller agency's access read lets through, a caller
+  whose account owns the node or, on a shared node, the administrator's supervisors, handing it the caller's saved secrets by name where the call names them, and answers
   its exit code and output. It is not among the plugin's tools, which know
   no caller, and neither is a run (「Runs」) or a file transfer (「File transfer」), each of which a caller
   makes as itself with a token of its own.
@@ -408,14 +408,15 @@ gives:
   `POST /upload?agent=<agent>` and `POST /download?agent=<agent>` to move one file's bytes on it, a file
   transfer's among them;
 - **the owners' read,** for a run or a file transfer alone: a `GET` of the address `[owners]` names, with its token, answered by a
-  JSON object whose `owners` lists the accounts that own the node, each a number or a string, none for a node
-  no one owns (`docs/nodes.md`, 「A person's node」). Deployed, it is agency's
-  `GET /nodes/{nodeName}/access?agent={caller}` on its control port, with its control token.
+  JSON object whose `owners` lists the accounts that own the node, each a number or a string, none for a shared
+  node or one a unit holds with no account designated onto it (`docs/nodes.md`, 「A person's node」). Deployed, it
+  is agency's `GET /nodes/{nodeName}/access?agent={caller}` on its control port, with its control token, and the
+  service reads `owners` alone of the answer.
 
 The hosted tool is no part of the service and makes calls of its own (`docs/tools.md`): the service's
-`GET /nodes/{nodeName}/target`, a hub's `POST /exec?agent=<agent>`, and agency's `GET /supervisors/{supervisorName}`,
-`GET /role-agents` to know whose the caller is, `GET /nodes/{nodeName}/access` to know whose node it is, and
-`GET /person-nodes` for the node a call names by its account.
+`GET /nodes/{nodeName}/target`, a hub's `POST /exec?agent=<agent>`, and agency's
+`GET /nodes/{nodeName}/access?agent=<holder>&role=<role>&checkout=<checkout>` to know whether the caller reaches
+the node, and `GET /person-nodes` for the node a call names by its account.
 
 ## The command
 

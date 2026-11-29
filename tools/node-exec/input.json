@@ -21,7 +21,7 @@
     },
     "cwd": {
       "type": "string",
-      "description": "The folder the command runs in; the agent's own where none is named."
+      "description": "The folder the command runs in; the agent's own where none is named. Where the caller's account co-owns the node, a folder under the account's own workplace root there, relative to it, the root itself where none is named; a folder that does not stand is refused."
     },
     "env": {
       "type": "object",

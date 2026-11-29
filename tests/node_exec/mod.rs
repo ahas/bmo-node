@@ -39,15 +39,23 @@ pub type Exec = (Option<String>, Option<String>, Value);
 /// One question the job service was asked, and the replies it holds.
 pub type Asked = (Value, Vec<Value>);
 
+/// The administrator's account in the stand-in of agency.
+pub const ADMINISTRATOR_ACCOUNT: &str = "1";
+
 /// What the stand-in holds and what it was asked.
 #[derive(Clone, Default)]
 pub struct World {
-  /// Supervisors by name, each with its `ownerAccount`.
+  /// Supervisors by name, each with its `ownerAccount`; one of no account or of the administrator's account
+  /// holds the administrator's grant.
   pub supervisors: Arc<Mutex<HashMap<String, Value>>>,
-  /// Role agents as agency lists them.
-  pub role_agents: Arc<Mutex<Vec<Value>>>,
   /// Agency's records of a person's node, which its access read judges a node's owners by.
   pub person_nodes: Arc<Mutex<Vec<Value>>>,
+  /// Agency's records of a unit's node, each `unit` and `node`.
+  pub unit_nodes: Arc<Mutex<Vec<Value>>>,
+  /// The nodes' workplace roots by node, under which a co-owned record's account has a root of its own.
+  pub node_roots: Arc<Mutex<HashMap<String, String>>>,
+  /// The query of every access read agency was asked.
+  pub accessed: Arc<Mutex<Vec<HashMap<String, String>>>>,
   /// The nodes' targets by name.
   pub targets: Arc<Mutex<HashMap<String, Target>>>,
   /// The frames the hub's exec answers with.
@@ -92,39 +100,74 @@ pub fn out(stream: &str, bytes: &[u8], seq: i64) -> String {
   frame(stream, json!({ "seq": seq, "chunk": { "base64": STANDARD.encode(bytes) } }))
 }
 
-async fn supervisor(State(world): State<World>, Path(name): Path<String>) -> Response {
-  match world.supervisors.lock().unwrap().get(&name) {
-    Some(owner) => axum::Json(json!({ "name": name, "ownerAccount": owner })).into_response(),
-    None => (
-      StatusCode::NOT_FOUND,
-      axum::Json(json!({ "code": "not-found", "error": "no supervisor" })),
-    )
-      .into_response(),
-  }
-}
-
-async fn role_agents(State(world): State<World>) -> Response {
-  axum::Json(json!({ "items": world.role_agents.lock().unwrap().clone() })).into_response()
-}
-
 async fn person_nodes(State(world): State<World>) -> Response {
   axum::Json(json!({ "items": world.person_nodes.lock().unwrap().clone(), "more": false })).into_response()
 }
 
-/// Agency's access read with no caller named: the accounts whose record names the node, as text. The node is
+/// Agency's access read as agency judges it (agency's docs/api.md, 「person-nodes」): the node's owners, whether it
+/// is shared, the units holding it, the caller named as `agent`, its account a supervisor's, and that account's
+/// workplace root where its record names the node co-owned and the node's root is set. The node is
 /// matched as its path segment was written, undecoded, as agency matches it.
-async fn access(State(world): State<World>, uri: axum::http::Uri) -> Response {
+async fn access(
+  State(world): State<World>,
+  uri: axum::http::Uri,
+  Query(query): Query<HashMap<String, String>>,
+) -> Response {
   let name = uri.path().trim_start_matches("/nodes/").trim_end_matches("/access").to_owned();
+  let on_node = |record: &&Value| record["node"] == json!(name);
   let owners: Vec<String> = world
     .person_nodes
     .lock()
     .unwrap()
     .iter()
-    .filter(|record| record["node"] == json!(name))
+    .filter(on_node)
     .filter_map(|record| node_exec_tool::caller::account(record.get("ownerAccount")))
     .collect();
+  let units: Vec<i64> = world
+    .unit_nodes
+    .lock()
+    .unwrap()
+    .iter()
+    .filter(on_node)
+    .filter_map(|one| one["unit"].as_i64())
+    .collect();
+  let shared = owners.is_empty() && units.is_empty();
+  let agent = query.get("agent").cloned().unwrap_or_default();
+  let supervisor = world.supervisors.lock().unwrap().get(&agent).cloned();
+  let account = supervisor.as_ref().and_then(|owner| node_exec_tool::caller::account(Some(owner)));
+  let administrator =
+    supervisor.is_some() && account.as_deref().is_none_or(|one| one == ADMINISTRATOR_ACCOUNT);
+  let owns = |one: &str| owners.iter().any(|owner| owner == one);
+  let reaches =
+    account.as_deref().is_some_and(owns) || administrator && (shared || owns(ADMINISTRATOR_ACCOUNT));
+  let co_owned = world.person_nodes.lock().unwrap().iter().any(|record| {
+    record["node"] == json!(name)
+      && record["coOwned"] == json!(true)
+      && node_exec_tool::caller::account(record.get("ownerAccount")) == account
+  });
+  let root = world
+    .node_roots
+    .lock()
+    .unwrap()
+    .get(&name)
+    .filter(|_| co_owned)
+    .and_then(|node_root| Some(format!("{node_root}/accounts/{}", account.as_ref()?)));
 
-  axum::Json(json!({ "node": name, "owners": owners, "agent": "", "account": null })).into_response()
+  world.accessed.lock().unwrap().push(query);
+
+  axum::Json(json!({
+    "node": name,
+    "owners": owners,
+    "shared": shared,
+    "units": units,
+    "agent": agent,
+    "account": account,
+    "administrator": administrator,
+    "administratorAccount": ADMINISTRATOR_ACCOUNT,
+    "reaches": reaches,
+    "root": root,
+  }))
+  .into_response()
 }
 
 async fn target(State(world): State<World>, Path(name): Path<String>) -> Response {
@@ -270,8 +313,6 @@ async fn bind(addr: SocketAddr) -> tokio::net::TcpListener {
 /// a free one; the address it listens at, and its task, whose abort stops it and closes its port.
 pub async fn serve_at(world: &World, addr: SocketAddr) -> (SocketAddr, JoinHandle<()>) {
   let app = Router::new()
-    .route("/supervisors/{name}", get(supervisor))
-    .route("/role-agents", get(role_agents))
     .route("/person-nodes", get(person_nodes))
     .route("/nodes/{name}/access", get(access))
     .route("/nodes/{name}/target", get(target))
@@ -347,5 +388,35 @@ pub async fn owned() -> Stood {
     .lock()
     .unwrap()
     .push(json!({ "ownerAccount": "4", "node": "pc-four", "setAt": 1 }));
+  stood
+}
+
+/// The stand-in of `owned`, with the administrator's supervisor `house` and the administrator's account
+/// designated onto `pc-four` beside account 4, so the administrator reaches it.
+pub async fn administered() -> Stood {
+  let stood = owned().await;
+
+  stood
+    .world
+    .supervisors
+    .lock()
+    .unwrap()
+    .insert("house".into(), json!(ADMINISTRATOR_ACCOUNT));
+  stood.world.person_nodes.lock().unwrap().push(json!({
+    "ownerAccount": ADMINISTRATOR_ACCOUNT,
+    "node": "pc-four",
+    "coOwned": true,
+    "setAt": 2,
+  }));
+  stood
+}
+
+/// The stand-in of `owned` with `pc-four` the administrator's account's alone and the administrator's supervisor
+/// `house`, so the administrator reaches it as the administrator.
+pub async fn administrators_own() -> Stood {
+  let stood = owned().await;
+
+  stood.world.supervisors.lock().unwrap().insert("house".into(), json!(null));
+  stood.world.person_nodes.lock().unwrap()[0]["ownerAccount"] = json!(ADMINISTRATOR_ACCOUNT);
   stood
 }

@@ -1,6 +1,6 @@
 //! The hosted tool `node-exec` (docs/tools.md): one entry, `bmo/node_exec`, which runs a command on a hub
-//! node through its hub for a caller whose account owns the node or that holds the administrator's grant,
-//! and answers the command's exit code and output. One call is handed on standard input and answered on
+//! node through its hub for a caller agency's access read lets through (docs/tools.md, 「Who may run a
+//! command on which node」), and answers the command's exit code and output. One call is handed on standard input and answered on
 //! standard output (bmo-pocket's `docs/api.md`, 「The call protocol」).
 
 pub mod approval;
@@ -304,15 +304,19 @@ pub async fn answer(handed: &Handed, ground: &Ground) -> Answer {
     Err(why) => return Answer::refusal(why),
   };
 
-  let caller = match judge(&handed.session, &node, ground.agency.as_ref()).await {
-    Ok(caller) => caller,
+  let reached = match judge(&handed.session, &node, ground.agency.as_ref()).await {
+    Ok(reached) => reached,
+    Err(why) => return Answer::refusal(why),
+  };
+  let cwd = match started_in(reached.root.as_deref(), ask.cwd.as_deref()) {
+    Ok(cwd) => cwd,
     Err(why) => return Answer::refusal(why),
   };
   if let Some(refused) = unapproved(&ask, &node, handed.session.agent(), ground).await {
     return Answer::refusal(refused);
   }
 
-  let handing = match handing(&ask, &caller, ground) {
+  let handing = match handing(&ask, &reached.caller, ground) {
     Ok(handing) => handing,
     Err(why) => return Answer::refusal(why),
   };
@@ -346,6 +350,24 @@ pub async fn answer(handed: &Handed, ground: &Ground) -> Answer {
       shell.name()
     ));
   };
+  let hub = Hub { url, token_file };
+
+  if reached.root.is_some()
+    && let Some(cwd) = &cwd
+  {
+    let look = ExecBody {
+      shell: shell.name().to_owned(),
+      command: script.sent(script.folder_check(cwd)),
+      cwd: None,
+      env: BTreeMap::new(),
+      distro: ask.distro.clone(),
+    };
+
+    if let Some(why) = absent(&ground.machine, &hub, &agent, &node, &look, cwd).await {
+      return Answer::refusal(why);
+    }
+  }
+
   let folder = if handing.files.is_empty() {
     None
   } else {
@@ -364,11 +386,10 @@ pub async fn answer(handed: &Handed, ground: &Ground) -> Answer {
       Some(id) => script.wrap(id, &handing.files, &ask.command),
       None => ask.command.clone(),
     }),
-    cwd: ask.cwd.clone(),
+    cwd,
     env,
     distro: ask.distro.clone(),
   };
-  let hub = Hub { url, token_file };
   let answered = match run(&ground.machine, &hub, &agent, &node, &body).await {
     Ok(ran) => Answer::ran(&masked_run(ran, &handing)),
     Err(broke) => Answer::broke(&node, &masked_broke(broke, &handing)),
@@ -393,6 +414,53 @@ pub async fn answer(handed: &Handed, ground: &Ground) -> Answer {
       handing.masked(&why)
     )),
     None => answered,
+  }
+}
+
+/// The folder a command starts in: the call's `cwd` as it names it where the caller has no workplace root; the
+/// root, or the call's `cwd` under it, relative to it, where it has one; the reason where that `cwd` would leave
+/// the root (docs/tools.md, 「A call」).
+fn started_in(root: Option<&str>, cwd: Option<&str>) -> Result<Option<String>, String> {
+  let Some(root) = root else {
+    return Ok(cwd.map(str::to_owned));
+  };
+  let Some(cwd) = cwd.map(|cwd| cwd.trim_start_matches("./")).filter(|cwd| !cwd.is_empty() && *cwd != ".")
+  else {
+    return Ok(Some(root.to_owned()));
+  };
+  let parts = cwd.split(['/', '\\']);
+  let absolute = cwd.starts_with(['/', '\\', '~']) || cwd.as_bytes().get(1) == Some(&b':');
+
+  if absolute || parts.into_iter().any(|part| part == "..") {
+    return Err(format!(
+      "The cwd {cwd} leaves {root}, the workplace root this session's account works in on the node: name a \
+       folder under it, relative to it."
+    ));
+  }
+
+  Ok(Some(format!("{}/{cwd}", root.trim_end_matches('/'))))
+}
+
+/// Why a command may not start in `folder` within a workplace root, as `look`, its folder check, answers: the
+/// folder not standing on the node, which the tool does not make, or the look failing; none where it stands.
+async fn absent(
+  machine: &Machine,
+  hub: &Hub,
+  agent: &str,
+  node: &str,
+  look: &ExecBody,
+  folder: &str,
+) -> Option<String> {
+  match run(machine, hub, agent, node, look).await {
+    Ok(ran) if ran.exit_code == Some(0) => None,
+    Ok(_) => Some(format!(
+      "The folder {folder} does not stand on {node}, so nothing ran: this session's command runs inside its \
+       account's workplace root there, and the tool makes no folder."
+    )),
+    Err(broke) => Some(format!(
+      "Whether the folder {folder} stands on {node} could not be read, so nothing ran: {}.",
+      broke.why
+    )),
   }
 }
 

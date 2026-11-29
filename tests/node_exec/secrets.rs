@@ -11,7 +11,9 @@ use bmo_node_client::nodes::LoginShell;
 use node_exec_tool::answer;
 use serde_json::{Value, json};
 
-use super::{Stood, frame, handed, hub_target, out, owned};
+use super::{
+  ADMINISTRATOR_ACCOUNT, Stood, administered, administrators_own, frame, handed, hub_target, out,
+};
 
 const USER: &str = "tester";
 const PASSWORD: &str = "throwaway-pass-7731";
@@ -22,14 +24,18 @@ fn write(folder: &Path, name: &str, text: &str) {
   std::fs::write(folder.join(name), text).unwrap();
 }
 
-/// The stand-in with account 4's node, a login of fields and a token of one value in the platform's space, and
-/// a token of account 4's own; the hub answering every exec with `said` on its output and `code` as its end.
-async fn stocked(said: &str, code: i64) -> Stood {
-  let stood = owned().await;
-
+/// `stood` with a login of fields and a token of one value in the platform's space, a token of account 4's own and
+/// one of the administrator's account's own; the hub answering every exec with `said` on its output and `code` as
+/// its end.
+async fn stocked(stood: Stood, said: &str, code: i64) -> Stood {
   write(&stood.env, "site-login", &format!("USERNAME={USER}\nPASSWORD={PASSWORD}\n"));
   write(&stood.env, "site-token", TOKEN);
   write(&stood.env.join("users/4"), "own-token", "throwaway-own-5150");
+  write(
+    &stood.env.join("users").join(ADMINISTRATOR_ACCOUNT),
+    "admin-token",
+    "throwaway-admin-6262",
+  );
   *stood.world.frames.lock().unwrap() = vec![
     frame("started", json!({ "id": "c1" })),
     out("stdout", said.as_bytes(), 0),
@@ -44,7 +50,8 @@ fn bodies(stood: &Stood) -> Vec<Value> {
 
 #[tokio::test]
 async fn a_login_is_handed_as_variables_and_its_values_are_masked_in_the_answer() {
-  let stood = stocked(&format!("signed in as {USER} with {PASSWORD}\n"), 0).await;
+  let stood =
+    stocked(administrators_own().await, &format!("signed in as {USER} with {PASSWORD}\n"), 0).await;
   let arguments = json!({
     "node": "pc-four",
     "command": "Get-Content sign-in.log",
@@ -74,7 +81,7 @@ async fn a_login_is_handed_as_variables_and_its_values_are_masked_in_the_answer(
 
 #[tokio::test]
 async fn a_token_is_carried_for_a_file_its_folder_removed_again_after_the_command_s_end() {
-  let stood = stocked(&format!("{TOKEN}\n"), 0).await;
+  let stood = stocked(administrators_own().await, &format!("{TOKEN}\n"), 0).await;
   let arguments = json!({ "node": "pc-four", "command": "Get-Content $env:BMO_SECRET_SITE_TOKEN_FILE", "secrets": ["site-token"] });
   let answered = answer(&handed("house", &["node.admin"], arguments), &stood.ground).await;
 
@@ -99,7 +106,7 @@ async fn a_token_is_carried_for_a_file_its_folder_removed_again_after_the_comman
 
 #[tokio::test]
 async fn a_removal_that_does_not_end_with_0_is_said_with_the_answer() {
-  let stood = stocked("done\n", 3).await;
+  let stood = stocked(administrators_own().await, "done\n", 3).await;
   let target = hub_target("pc-four", &stood.url, "agent_w", LoginShell::Posix);
 
   stood.world.targets.lock().unwrap().insert("pc-four".into(), target);
@@ -123,7 +130,7 @@ async fn a_removal_that_does_not_end_with_0_is_said_with_the_answer() {
 
 #[tokio::test]
 async fn the_owner_reads_its_own_account_s_secrets_and_never_the_platform_s() {
-  let stood = stocked("ok\n", 0).await;
+  let stood = stocked(administered().await, "ok\n", 0).await;
   let own =
     json!({ "node": "pc-four", "command": "hostname", "secrets": [{ "name": "own-token", "as": "env" }] });
   let answered = answer(&handed("pc-agent", &[], own), &stood.ground).await;
@@ -140,8 +147,28 @@ async fn the_owner_reads_its_own_account_s_secrets_and_never_the_platform_s() {
 }
 
 #[tokio::test]
+async fn the_administrator_on_a_node_its_account_co_owns_reads_that_account_s_secrets_and_never_the_platform_s()
+ {
+  let stood = stocked(administered().await, "ok\n", 0).await;
+  let own = json!({ "node": "pc-four", "command": "hostname", "secrets": [{ "name": "admin-token", "as": "env" }] });
+  let answered = answer(&handed("house", &["node.admin"], own), &stood.ground).await;
+
+  assert!(!answered.is_error, "{}", answered.text());
+  assert_eq!(bodies(&stood)[0]["env"], json!({ "BMO_SECRET_ADMIN_TOKEN": "throwaway-admin-6262" }));
+
+  let platform = json!({ "node": "pc-four", "command": "hostname", "secrets": ["site-login"] });
+  let refused = answer(&handed("house", &["node.admin"], platform), &stood.ground).await;
+
+  assert_eq!(
+    refused.text(),
+    format!("No secret named site-login stands among account {ADMINISTRATOR_ACCOUNT}'s secrets.")
+  );
+  assert_eq!(bodies(&stood).len(), 1);
+}
+
+#[tokio::test]
 async fn a_name_that_is_not_plain_or_names_nothing_and_a_variable_named_twice_are_refused_before_the_hub() {
-  let stood = stocked("ok\n", 0).await;
+  let stood = stocked(administrators_own().await, "ok\n", 0).await;
   let asked = async |secrets: Value, env: Value| {
     let arguments = json!({ "node": "pc-four", "command": "hostname", "env": env, "secrets": secrets });
 
@@ -173,7 +200,7 @@ async fn a_name_that_is_not_plain_or_names_nothing_and_a_variable_named_twice_ar
 
 #[tokio::test]
 async fn a_stranger_learns_nothing_of_which_secrets_stand() {
-  let stood = stocked("ok\n", 0).await;
+  let stood = stocked(administrators_own().await, "ok\n", 0).await;
   let arguments = json!({ "node": "pc-four", "command": "hostname", "secrets": ["nothing-here"] });
   let refused = answer(&handed("stranger", &[], arguments), &stood.ground).await;
 

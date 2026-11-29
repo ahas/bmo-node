@@ -5,10 +5,15 @@ command's exit code and its output.
 
 ## Who may call it
 
-- A session reaches the node its own account owns: the node agency's record of a person's node names for the
-  account of the agent the session is held by.
-- A session holding the administrator's grant, `node.admin`, reaches every node.
-- Any other call is refused before the node is reached, and the refusal names the node and its owner.
+- Agency judges every call, by its access read, before the node is reached; the tool runs nothing it does not
+  let through, and refuses everyone, the administrator included, where agency cannot be asked.
+- A session reaches the nodes its own account owns: the nodes agency's records name for the account of the
+  agent the session is held by.
+- A session of the administrator's supervisors reaches the platform's shared nodes besides, the ones no account
+  and no organisation unit holds, and an owned node only where the administrator's account is designated onto
+  it. The grant `node.admin` on the record reaches nothing by itself.
+- Any other call is refused before the node is reached, and the refusal names the node and its owners, the
+  units holding it, or that it is a shared node.
 
 ## How a call answers
 
@@ -21,14 +26,18 @@ script that reads its token.
 
 - `node`: the node's name, as the node service lists it.
 - `account`: the account whose node it is, by its id, a number or a string, in place of `node`. The node is
-  the one agency's record of a person's node names for the account; an account with no node is refused, and
+  the account's default node among agency's records of a person's node, else its own machine, else the one set
+  last; an account with no node is refused, and
   the caller is judged on that node as on one named. Name the node by `node` or by `account`, never both.
 - `command`: the command's text.
 - `shell`: `powershell`, `wsl` or `linux`. Where none is named the node's own is taken: `powershell` on a
   Windows host, `linux` otherwise. A Windows host runs `powershell` and `wsl`, any other host `linux`; a shell the
   host does not run is refused. A `wsl` command reaches bash as written: write `$`, quotes and backticks as you
   would on a Linux host, without escaping them again.
-- `cwd`: the folder the command runs in.
+- `cwd`: the folder the command runs in. Where your account co-owns the node with other accounts, you work in
+  a workplace root of your own there: the command runs inside it, `cwd` names a folder under it, relative to
+  it, and an absolute `cwd` or one leaving it is refused. The tool makes no folder: a folder that does not
+  stand on the node is refused, and nothing runs.
 - `env`: variables laid over the agent's environment, each a string.
 - `distro`: the WSL distribution a `wsl` command runs in.
 - `secrets`: saved secrets the command is handed by name (below).
@@ -39,7 +48,8 @@ Never write a key, a token or a password into `command` or `env`. Name the saved
 reads it on the main machine and hands it to the command, so its value passes through nothing you write or
 read.
 
-- Which secrets you reach: with the administrator's grant, the platform's, the data root's `env/`; otherwise
+- Which secrets you reach: with the administrator's grant, the platform's, the data root's `env/`, on a shared
+  node or one the administrator's account owns alone; on a node it co-owns with other accounts, and otherwise,
   your own account's alone.
 - Each item of `secrets` is a name, or an object `{"name": …, "prefix": …, "as": "env" | "file" | "both"}`.
   A name is a plain file name; one that names no secret is refused, naming it.

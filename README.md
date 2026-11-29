@@ -11,8 +11,8 @@ The node service of bmo: the machines reachable from here and what is known of t
 - **The machine:** this machine's standing read every minute, with memory or disk pressure that stands told
   as an event (`docs/machine.md`). Whether a launch may start is the caller's own policy.
 - **The tunnel door:** `llm-bridge`, which a node's tunnel dials in by over HTTPS (`docs/llm-bridge.md`).
-- **The hosted tool:** `bmo/node_exec`, a command run on a hub node for a caller whose account owns the node or
-  that holds the administrator's grant (`docs/tools.md`).
+- **The hosted tool:** `bmo/node_exec`, a command run on a hub node for a caller agency's access read lets
+  through: one whose account owns the node, or the administrator's supervisors on a shared node (`docs/tools.md`).
 - **A run:** a command a unit that is not a session runs on a hub node as itself, where the node's own setting
   lets it and the node is the person's it acts for (`docs/api.md`, 「Runs」).
 
