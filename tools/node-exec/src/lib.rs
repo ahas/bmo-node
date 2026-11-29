@@ -60,7 +60,7 @@ pub struct Ask {
   pub distro: Option<String>,
   #[serde(default)]
   pub secrets: Vec<Named>,
-  /// The question that approved a command that changes the machine (docs/tools.md, 「A command that changes a
+  /// The question that approved a command that is not plainly read-only (docs/tools.md, 「A command that changes a
   /// machine」).
   #[serde(default)]
   pub approval: Option<i64>,
@@ -251,8 +251,8 @@ fn handing(ask: &Ask, caller: &Caller, ground: &Ground) -> Result<Handing, Strin
   Handing::of(&secrets, &ask.env)
 }
 
-/// Why a command that changes the machine may not run yet, or nothing: it runs only on the owner's choice to run
-/// it, asked as a question the first time, and once the call names that question answered so (docs/tools.md,
+/// Why a command that is not plainly read-only may not run yet, or nothing: it runs only on the owner's choice to
+/// run it, asked as a question the first time, and once the call names that question answered so (docs/tools.md,
 /// 「A command that changes a machine」).
 async fn unapproved(ask: &Ask, node: &str, asker: &str, ground: &Ground) -> Option<String> {
   let word = approval::changes_machine(&ask.command)?;
@@ -260,7 +260,7 @@ async fn unapproved(ask: &Ask, node: &str, asker: &str, ground: &Ground) -> Opti
     Ok(questions) => questions,
     Err(why) => {
       return Some(format!(
-        "This command changes the machine ({word}), so it runs only on the owner's approval, which cannot be asked: {why}"
+        "This command is not plainly read-only ({word}), so it runs only on the owner's approval, which cannot be asked: {why}"
       ));
     }
   };
@@ -268,11 +268,11 @@ async fn unapproved(ask: &Ask, node: &str, asker: &str, ground: &Ground) -> Opti
   match ask.approval {
     None => Some(match questions.ask(asker, node, &ask.command).await {
       Ok(id) => format!(
-        "This command changes the machine ({word}), so it runs only on the owner's approval: question #{id} asks him now. Once he chose \"{}\", call again with the same node and command and approval {id}.",
+        "This command is not plainly read-only ({word}), so it runs only on the owner's approval: question #{id} asks him now. Once he chose \"{}\", call again with the same node and command and approval {id}.",
         approval::RUN
       ),
       Err(why) => format!(
-        "This command changes the machine ({word}), so it runs only on the owner's approval, which could not be asked: {why}"
+        "This command is not plainly read-only ({word}), so it runs only on the owner's approval, which could not be asked: {why}"
       ),
     }),
     Some(id) => match questions.approves(id, node, &ask.command).await {

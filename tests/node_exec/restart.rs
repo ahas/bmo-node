@@ -21,7 +21,7 @@ async fn a_hub_stopped_in_the_middle_of_a_command_and_started_again_runs_the_nex
 
   stood.world.targets.lock().unwrap().insert("pc-four".into(), target);
 
-  let asked = handed("pc-agent", &[], json!({ "node": "pc-four", "command": "long-step" }));
+  let asked = handed("pc-agent", &[], json!({ "node": "pc-four", "command": "uptime" }));
   let (stop, streaming) = (held.stop, held.streaming);
   let stopping = async move {
     streaming.await.unwrap();

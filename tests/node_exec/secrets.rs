@@ -47,7 +47,7 @@ async fn a_login_is_handed_as_variables_and_its_values_are_masked_in_the_answer(
   let stood = stocked(&format!("signed in as {USER} with {PASSWORD}\n"), 0).await;
   let arguments = json!({
     "node": "pc-four",
-    "command": "./sign-in.ps1",
+    "command": "Get-Content sign-in.log",
     "env": { "MODE": "quiet" },
     "secrets": [{ "name": "site-login", "prefix": "SITE_" }],
   });
@@ -58,7 +58,7 @@ async fn a_login_is_handed_as_variables_and_its_values_are_masked_in_the_answer(
     bodies(&stood),
     [json!({
       "shell": "powershell",
-      "command": "./sign-in.ps1",
+      "command": "Get-Content sign-in.log",
       "env": { "MODE": "quiet", "SITE_USERNAME": USER, "SITE_PASSWORD": PASSWORD },
     })]
   );
@@ -124,13 +124,14 @@ async fn a_removal_that_does_not_end_with_0_is_said_with_the_answer() {
 #[tokio::test]
 async fn the_owner_reads_its_own_account_s_secrets_and_never_the_platform_s() {
   let stood = stocked("ok\n", 0).await;
-  let own = json!({ "node": "pc-four", "command": "x", "secrets": [{ "name": "own-token", "as": "env" }] });
+  let own =
+    json!({ "node": "pc-four", "command": "hostname", "secrets": [{ "name": "own-token", "as": "env" }] });
   let answered = answer(&handed("pc-agent", &[], own), &stood.ground).await;
 
   assert!(!answered.is_error, "{}", answered.text());
   assert_eq!(bodies(&stood)[0]["env"], json!({ "BMO_SECRET_OWN_TOKEN": "throwaway-own-5150" }));
 
-  let platform = json!({ "node": "pc-four", "command": "x", "secrets": ["site-login"] });
+  let platform = json!({ "node": "pc-four", "command": "hostname", "secrets": ["site-login"] });
   let refused = answer(&handed("pc-agent", &[], platform), &stood.ground).await;
 
   assert!(refused.is_error);
@@ -142,7 +143,7 @@ async fn the_owner_reads_its_own_account_s_secrets_and_never_the_platform_s() {
 async fn a_name_that_is_not_plain_or_names_nothing_and_a_variable_named_twice_are_refused_before_the_hub() {
   let stood = stocked("ok\n", 0).await;
   let asked = async |secrets: Value, env: Value| {
-    let arguments = json!({ "node": "pc-four", "command": "x", "env": env, "secrets": secrets });
+    let arguments = json!({ "node": "pc-four", "command": "hostname", "env": env, "secrets": secrets });
 
     answer(&handed("house", &["node.admin"], arguments), &stood.ground).await
   };
@@ -173,7 +174,7 @@ async fn a_name_that_is_not_plain_or_names_nothing_and_a_variable_named_twice_ar
 #[tokio::test]
 async fn a_stranger_learns_nothing_of_which_secrets_stand() {
   let stood = stocked("ok\n", 0).await;
-  let arguments = json!({ "node": "pc-four", "command": "x", "secrets": ["nothing-here"] });
+  let arguments = json!({ "node": "pc-four", "command": "hostname", "secrets": ["nothing-here"] });
   let refused = answer(&handed("stranger", &[], arguments), &stood.ground).await;
 
   assert!(refused.is_error);

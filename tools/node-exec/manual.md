@@ -74,10 +74,13 @@ own and read it back with later commands.
 
 ## A command that changes the machine
 
-An install, a stop of a process or a service, a restart or a shutdown runs only on the owner's approval. The first
-call puts the question to him and is refused naming it, `question #N`. Tell him what you are about to run and
-why, wait for his answer, then call again with the same node and command and `approval: N`. Only his own choice
-of "Run it" on that very command runs it.
+Every command but a plainly read-only one runs only on the owner's approval: an install, a stop of a process, a
+restart, a script, a write of a file, anything the tool cannot read as only looking. Reading commands run at once:
+`ls`, `cat`, `Get-*`, `Test-Path`, `systemctl status`, `git status`, `nvidia-smi -q` and their kin, chained with
+`|`, `;` or `&&`, with no redirect, substitution or script block. For anything else the first call puts the
+question to him and is refused naming it, `question #N`. Tell him what you are about to run and why, wait for his
+answer, then call again with the same node and command and `approval: N`. Only his own choice of "Run it" on that
+very command runs it.
 
 ## Host work and the machines
 

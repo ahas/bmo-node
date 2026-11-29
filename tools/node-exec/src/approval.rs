@@ -1,7 +1,7 @@
-//! The owner's approval of a command that changes a machine (docs/tools.md, 「A command that changes a machine」):
-//! an install, a stop of a process or a service, a restart or a shutdown runs only once the owner chose to run it,
-//! asked as a question of the job service. The tool asks, refuses the call naming the question, and runs the same
-//! command once the call names that question answered by a person's choice to run it.
+//! The owner's approval of a command that may change a machine (docs/tools.md, 「A command that changes a
+//! machine」): every command but a plainly read-only one runs only once the owner chose to run it, asked as a
+//! question of the job service. The tool asks, refuses the call naming the question, and runs the same command
+//! once the call names that question answered by a person's choice to run it.
 
 use std::path::Path;
 use std::time::Duration;
@@ -12,50 +12,252 @@ use serde_json::{Value, json};
 pub const RUN: &str = "Run it";
 pub const SKIP: &str = "Do not run it";
 
-// The words a command that changes a machine is read by: the tool runs PowerShell, WSL's bash and a Linux host's
-// shell alike, and no reading of a command line serves all three, so the command's text is searched for the words
-// rather than read as one shell's line. The words are each a program or a verb standing as a word of its own:
-// a package manager's install or removal, a stop of a process or a service, a restart or a shutdown. Matched as
-// whole words in the command's text, whatever shell it is in.
-const CHANGES: [&str; 26] = [
-  "apt",
-  "apt-get",
-  "dnf",
-  "yum",
-  "pacman",
-  "snap",
-  "brew",
-  "winget",
-  "choco",
-  "scoop",
-  "msiexec",
-  "dpkg",
-  "kill",
-  "pkill",
-  "killall",
-  "taskkill",
-  "Stop-Process",
-  "Stop-Service",
-  "Restart-Service",
-  "Restart-Computer",
-  "Stop-Computer",
-  "shutdown",
-  "reboot",
-  "poweroff",
-  "systemctl",
-  "sc.exe",
+// The tool runs PowerShell, cmd, WSL's bash and a Linux host's shell alike, and no library reads one command line
+// the same way in all of them, so the reading here is a cautious one of its own: it finds what is plainly read-only
+// in every one of them and holds everything else. A line holding a character that in one of those shells opens a
+// redirect, a substitution, a script block, a call or a background run is held whole, whatever its quoting; what
+// is left is split into commands at every separator, and each must be one of the read-only forms below.
+const HELD_CHARACTERS: [char; 7] = ['>', '<', '`', '(', ')', '{', '}'];
+
+// The commands that only read, each with what its arguments must not ask of it. A program is named in lower case
+// and without `.exe`; PowerShell's reading verbs stand as the prefixes after the list.
+enum Reads {
+  /// Reads whatever its arguments are.
+  Always,
+  /// Reads where no argument is one of these, or opens with one followed by `=`.
+  Unless(&'static [&'static str]),
+  /// Reads where its first argument past the leading options below is one of these, and none after asks it to
+  /// write a file or run another program.
+  Verbs(&'static [&'static str]),
+  /// Reads only where every argument is one of these, or opens with one followed by `=`.
+  Only(&'static [&'static str]),
+  /// Reads only where every argument is one of these, or a format opening with `+`.
+  Formats(&'static [&'static str]),
+}
+
+const READ_ONLY: &[(&str, Reads)] = &[
+  ("ls", Reads::Always),
+  ("dir", Reads::Always),
+  ("cat", Reads::Always),
+  ("head", Reads::Always),
+  ("tail", Reads::Always),
+  ("wc", Reads::Always),
+  ("grep", Reads::Always),
+  ("egrep", Reads::Always),
+  ("fgrep", Reads::Always),
+  ("rg", Reads::Unless(&["--pre"])),
+  ("findstr", Reads::Always),
+  ("echo", Reads::Always),
+  ("pwd", Reads::Always),
+  ("cd", Reads::Always),
+  ("whoami", Reads::Always),
+  ("id", Reads::Always),
+  ("groups", Reads::Always),
+  ("uname", Reads::Always),
+  ("uptime", Reads::Always),
+  ("df", Reads::Always),
+  ("du", Reads::Always),
+  ("free", Reads::Always),
+  ("ps", Reads::Always),
+  ("printenv", Reads::Always),
+  ("which", Reads::Always),
+  ("whereis", Reads::Always),
+  ("where", Reads::Always),
+  ("stat", Reads::Always),
+  ("file", Reads::Always),
+  ("lscpu", Reads::Always),
+  ("lsblk", Reads::Always),
+  ("lsusb", Reads::Always),
+  ("lspci", Reads::Always),
+  ("nproc", Reads::Always),
+  ("ss", Reads::Always),
+  ("netstat", Reads::Always),
+  ("tasklist", Reads::Always),
+  ("systeminfo", Reads::Always),
+  ("ver", Reads::Always),
+  ("true", Reads::Always),
+  ("hostname", Reads::Only(&[])),
+  ("date", Reads::Formats(&["-u", "--utc", "-R", "--rfc-email", "-I", "--iso-8601"])),
+  ("env", Reads::Only(&[])),
+  ("ipconfig", Reads::Only(&["/all"])),
+  ("sort", Reads::Unless(&["-o", "--output"])),
+  (
+    "find",
+    Reads::Unless(&[
+      "-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls",
+    ]),
+  ),
+  (
+    "journalctl",
+    Reads::Unless(&[
+      "--vacuum-size",
+      "--vacuum-time",
+      "--vacuum-files",
+      "--rotate",
+      "--flush",
+      "--sync",
+      "--relinquish-var",
+      "--setup-keys",
+      "--update-catalog",
+    ]),
+  ),
+  (
+    "ip",
+    Reads::Unless(&[
+      "add", "del", "delete", "set", "flush", "change", "replace", "append", "save", "restore",
+    ]),
+  ),
+  (
+    "systemctl",
+    Reads::Verbs(&[
+      "status",
+      "show",
+      "cat",
+      "is-active",
+      "is-enabled",
+      "is-failed",
+      "list-units",
+      "list-unit-files",
+      "list-timers",
+      "list-sockets",
+    ]),
+  ),
+  (
+    "git",
+    Reads::Verbs(&["status", "log", "diff", "show", "rev-parse", "ls-files", "describe", "blame"]),
+  ),
+  ("docker", Reads::Verbs(&["ps", "images", "logs", "inspect", "version", "info"])),
+  ("podman", Reads::Verbs(&["ps", "images", "logs", "inspect", "version", "info"])),
+  (
+    "wsl",
+    Reads::Only(&["-l", "--list", "-v", "--verbose", "-q", "--quiet", "--status", "--running"]),
+  ),
+  (
+    "nvidia-smi",
+    Reads::Only(&[
+      "-q",
+      "--query",
+      "-L",
+      "--list-gpus",
+      "-i",
+      "--id",
+      "-d",
+      "--display",
+      "-x",
+      "--xml-format",
+      "--format",
+      "--query-gpu",
+      "--query-compute-apps",
+      "-l",
+      "--loop",
+      "-lms",
+      "--loop-ms",
+      "-u",
+      "--unit",
+    ]),
+  ),
+  ("set-location", Reads::Always),
+  ("where-object", Reads::Always),
+  ("sort-object", Reads::Always),
+  ("measure-object", Reads::Always),
+  ("out-string", Reads::Always),
+  ("out-host", Reads::Always),
+  ("write-output", Reads::Always),
+  ("write-host", Reads::Always),
+  ("resolve-path", Reads::Always),
+  ("split-path", Reads::Always),
+  ("join-path", Reads::Always),
+  ("gci", Reads::Always),
+  ("gc", Reads::Always),
+  ("gps", Reads::Always),
+  ("gsv", Reads::Always),
+  ("sl", Reads::Always),
+  ("select", Reads::Always),
+  ("measure", Reads::Always),
+  ("ft", Reads::Always),
+  ("fl", Reads::Always),
 ];
 
-/// The word that makes a command one that changes a machine, none for any other.
-pub fn changes_machine(command: &str) -> Option<&'static str> {
-  let words: Vec<&str> = command
-    .split(|ch: char| ch.is_whitespace() || matches!(ch, ';' | '&' | '|' | '(' | ')' | '`' | '"' | '\''))
-    .filter(|word| !word.is_empty())
-    .collect();
+// The options that may stand before a reading verb: whom it asks (`--user`), how it prints, and the folder git reads
+// (`-C`, followed by the folder).
+const LEADING: [&str; 4] = ["--user", "--system", "--no-pager", "-C"];
 
-  CHANGES
-    .into_iter()
-    .find(|change| words.iter().any(|word| word.eq_ignore_ascii_case(change)))
+// The options that make a reading verb write a file or run a program of its own choosing.
+const WRITING: [&str; 4] = ["--output", "--ext-diff", "-o", "--pre"];
+
+// PowerShell's verbs that only read or shape what was read: `Get-Date`, `Test-Path`, `Select-String`,
+// `Format-Table`, `ConvertTo-Json` and their kin.
+const READING_VERBS: [&str; 5] = ["get-", "test-", "select-", "format-", "convertto-"];
+
+// What a word of the command is once its quotes are taken off.
+fn unquoted(word: &str) -> String {
+  word.chars().filter(|ch| !matches!(ch, '"' | '\'')).collect()
+}
+
+// Whether `arg` is `flag` or opens with it followed by `=`.
+fn names(arg: &str, flag: &str) -> bool {
+  arg == flag || arg.strip_prefix(flag).is_some_and(|rest| rest.starts_with('='))
+}
+
+// Whether one command, split into its words, plainly only reads.
+fn reads(words: &[String]) -> bool {
+  let Some((first, args)) = words.split_first() else {
+    return true;
+  };
+  let lowered = first.to_ascii_lowercase();
+  let name = lowered.rsplit(['/', '\\']).next().unwrap_or(&lowered);
+  let program = name.strip_suffix(".exe").unwrap_or(name);
+
+  if READING_VERBS.iter().any(|verb| program.starts_with(verb)) {
+    return true;
+  }
+
+  let Some((_, rule)) = READ_ONLY.iter().find(|(known, _)| *known == program) else {
+    return false;
+  };
+
+  let flagged = |flags: &[&str], arg: &String| flags.iter().any(|flag| names(arg, flag));
+
+  match rule {
+    Reads::Always => true,
+    Reads::Unless(flags) => !args.iter().any(|arg| flagged(flags, arg)),
+    Reads::Only(flags) => args.iter().all(|arg| flagged(flags, arg)),
+    Reads::Formats(flags) => args.iter().all(|arg| flagged(flags, arg) || arg.starts_with('+')),
+    Reads::Verbs(verbs) => {
+      let mut rest = args.iter();
+      let verb = loop {
+        match rest.next() {
+          Some(arg) if arg == "-C" => {
+            rest.next();
+          }
+          Some(arg) if LEADING.contains(&arg.as_str()) => {}
+          other => break other,
+        }
+      };
+
+      verb.is_some_and(|verb| verbs.contains(&verb.as_str())) && !rest.any(|arg| flagged(&WRITING, arg))
+    }
+  }
+}
+
+/// The part of a command that makes it more than plainly read-only, none where all of it only reads: such a command
+/// runs only on the owner's approval.
+pub fn changes_machine(command: &str) -> Option<String> {
+  if let Some(held) = command.chars().find(|ch| HELD_CHARACTERS.contains(ch)) {
+    return Some(format!("the character {held}"));
+  }
+
+  let lines = command.replace("&&", "\n").replace("||", "\n");
+
+  if lines.contains('&') {
+    return Some("the character &".to_owned());
+  }
+
+  lines
+    .split(['\n', ';', '|'])
+    .map(|part| part.split_whitespace().map(unquoted).collect::<Vec<_>>())
+    .find(|words| !reads(words))
+    .map(|words| words.join(" "))
 }
 
 /// The question's words for a command on a node, which an approval must still read as it did.

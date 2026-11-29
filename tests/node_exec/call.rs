@@ -219,8 +219,11 @@ async fn a_hub_that_drops_the_run_midway_is_said_with_the_output_before_it() {
     .unwrap()
     .insert("pc-four".into(), hub_target("pc-four", &hub.url, "agent_w", LoginShell::Powershell));
 
-  let answered =
-    answer(&handed("pc-agent", &[], json!({ "node": "pc-four", "command": "long" })), &stood.ground).await;
+  let answered = answer(
+    &handed("pc-agent", &[], json!({ "node": "pc-four", "command": "uptime" })),
+    &stood.ground,
+  )
+  .await;
 
   assert!(answered.is_error);
   assert_eq!(
@@ -242,7 +245,7 @@ async fn a_long_output_keeps_its_last_part_and_says_it_was_cut() {
   ];
 
   let answered = answer(
-    &handed("pc-agent", &[], json!({ "node": "pc-four", "command": "spill" })),
+    &handed("pc-agent", &[], json!({ "node": "pc-four", "command": "cat big.log" })),
     &stood.ground,
   )
   .await;

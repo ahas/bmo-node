@@ -27,13 +27,24 @@
 
 ## A command that changes a machine
 
-- **An install, a stop of a process or a service, a restart or a shutdown runs only on the owner's approval.** A
-  command whose text holds the word of a package manager (`apt`, `apt-get`, `dnf`, `yum`, `pacman`, `snap`,
-  `brew`, `winget`, `choco`, `scoop`, `msiexec`, `dpkg`), of a stop (`kill`, `pkill`, `killall`, `taskkill`,
-  `Stop-Process`, `Stop-Service`, `Restart-Service`, `systemctl`, `sc.exe`) or of a restart or shutdown
-  (`Restart-Computer`, `Stop-Computer`, `shutdown`, `reboot`, `poweroff`) is read as one, in whatever shell it is
-  given: the tool runs PowerShell and bash alike, and no reading of a command line serves both, so the words are
-  looked for in its text.
+- **Every command but a plainly read-only one runs only on the owner's approval,** on a person's PC and an
+  operations machine alike: an install, a stop of a process or a service, a restart or a shutdown, a script, a
+  write of a file, and anything else the tool cannot read as only looking. The tool runs PowerShell, cmd and bash
+  alike, and no library reads one line the same way in all of them, so it reads cautiously for itself and holds
+  what it cannot read as plainly read-only:
+  - a line holding a character that opens a redirect, a substitution, a script block, a call or a background run
+    in one of those shells (`>`, `<`, a backtick, a parenthesis, a brace, a lone `&`) is held whole, whatever its
+    quoting;
+  - the rest is split into commands at `|`, `;`, `&&`, `||` and line ends, and every one of them must be a
+    reading form: a program that only reads whatever it is given (`ls`, `cat`, `head`, `tail`, `grep`, `ps`,
+    `df`, `uname`, `tasklist` and their kin), one that only reads short of a named option that writes or runs
+    (`find` short of `-delete` or `-exec`, `sort` short of `-o`, `journalctl` short of a vacuum or a rotation,
+    `ip` short of `add`, `del` or `set`, `rg` short of `--pre`), one whose verb is a reading one
+    (`systemctl status`, `git log`, `docker ps`), one whose every option is a reading one (`wsl -l -v`,
+    `nvidia-smi -q`, `hostname` and `env` bare), or a PowerShell reading verb (`Get-`, `Test-`, `Select-`,
+    `Format-`, `ConvertTo-`) and the cmdlets that only filter or print what was read.
+- **The list of reading forms is an allow list:** a command off it is held, never let through, and a reading
+  command it lacks is added to it.
 - **The first call asks.** It puts a question to the owner through the job service (`POST /questions` at the
   address and with the token agency's `env/agency.env` names, `BMO_JOB_URL` and `BMO_JOB_TOKEN`), asked in the
   caller's name, its words the node and the command, its choices "Run it" and "Do not run it", the second its
