@@ -503,6 +503,33 @@ fn a_node_s_ownership_is_changed_and_a_shared_node_holds_no_account() {
   assert_eq!(owned(&store.node("u60").unwrap().unwrap()), (Ownership::Personal, Some("61")));
 }
 
+#[test]
+fn the_monitor_reads_a_shared_node_and_a_personal_one_only_once_its_row_names_whose_it_is() {
+  let scratch = scratch();
+  let store = &scratch.store;
+  let watched = |name: &str| store.node(name).unwrap().unwrap().monitored();
+  let account = |account: Option<&str>| NodeChanges {
+    account: Some(account.map(str::to_owned)),
+    ..NodeChanges::default()
+  };
+
+  store.add_agent("http://hub.example", "lab").unwrap();
+  store.add_agent("http://hub.example", "u60").unwrap();
+
+  assert!(watched("lab"), "a machine of the platform is read");
+  assert!(
+    watched("u60"),
+    "a person's PC is read where the row names its account, whichever account it is"
+  );
+
+  store.update_node("u60", account(None)).unwrap();
+
+  assert!(
+    !watched("u60"),
+    "a personal node naming no account says whose machine it is to nobody, so nothing reads it"
+  );
+}
+
 // Every object of a file as SQLite keeps it, and its version.
 fn shape(path: &std::path::Path) -> (i64, Vec<(String, String)>) {
   let connection = rusqlite::Connection::open(path).unwrap();

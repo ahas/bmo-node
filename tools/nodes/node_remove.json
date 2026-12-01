@@ -6,7 +6,7 @@
     "name": { "type": "string", "description": "The node's name, its key." },
     "approval": {
       "type": "integer",
-      "description": "The number of the question the first call put to the owner, once he answered it choosing to remove the node; left out on the first call."
+      "description": "The number of the question the first call put, once the person it reached answered it choosing to remove the node; left out on the first call."
     },
     "leave": {
       "type": "boolean",

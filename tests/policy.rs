@@ -4,7 +4,7 @@
 //! which nodes the hardware monitor reads, and the callers a person's machine joins with.
 
 use policy::node_states::{NODE_STATES, NodeState, Ownership, StateTone, Tone};
-use policy::nodes::{MonitoredAccounts, NodeKind, PersonalCallers, is_node_name};
+use policy::nodes::{NodeKind, PersonalCallers, is_monitored, is_node_name};
 use policy::ssh::SSH;
 use policy::windows_sensors::WINDOWS_SENSORS;
 
@@ -34,23 +34,15 @@ fn a_person_s_pc_switched_off_reads_unknown_and_a_failed_login_still_reads_bad()
 }
 
 #[test]
-fn the_monitor_reads_every_shared_node_and_the_personal_nodes_of_the_accounts_named_alone() {
-  let monitored = MonitoredAccounts::try_from(vec!["1".to_owned()]).unwrap();
-
+fn the_monitor_reads_every_shared_node_and_the_personal_node_that_names_the_account_it_belongs_to() {
   assert_eq!(
     [
-      monitored.read(Ownership::Shared, None),
-      monitored.read(Ownership::Personal, Some("1")),
-      monitored.read(Ownership::Personal, Some("60")),
-      monitored.read(Ownership::Personal, None),
-      MonitoredAccounts::default().read(Ownership::Personal, Some("1")),
-      MonitoredAccounts::default().read(Ownership::Shared, None),
+      is_monitored(Ownership::Shared, None),
+      is_monitored(Ownership::Personal, Some("1")),
+      is_monitored(Ownership::Personal, Some("60")),
+      is_monitored(Ownership::Personal, None),
     ],
-    [true, true, false, false, false, true]
-  );
-  assert_eq!(
-    MonitoredAccounts::try_from(vec!["1".to_owned(), "01".to_owned()]),
-    Err("a monitored account is an account's id as a decimal number, not \"01\"".to_owned())
+    [true, true, true, false]
   );
 }
 

@@ -1,7 +1,9 @@
-//! The hosted tool `nodes` (docs/tools.md, 「The node tools」): the node list read and changed for the owner's
-//! supervisors alone, in the verbs every noun takes, `list`, `show`, `add`, `set` and `remove`. Each call is one
-//! route of the node service's, asked with its token; a removal runs only once the owner approved it. One call is
-//! handed on standard input and answered on standard output (bmo-pocket's `docs/api.md`, 「The call protocol」).
+//! The hosted tool `nodes` (docs/tools.md, 「The node tools」): the node list read and changed in the verbs
+//! every noun takes, `list`, `show`, `add`, `set` and `remove`, every call judged by node ownership the way a
+//! command run on a node is (`docs/tools.md`, 「Who may run a command on which node」). Each call is one route
+//! of the node service's, asked with its token; a removal runs only once the person the caller acts for
+//! approved it. One call is handed on standard input and answered on standard output (bmo-pocket's
+//! `docs/api.md`, 「The call protocol」).
 
 use std::collections::BTreeSet;
 use std::io::{Read as _, Write as _};
@@ -11,6 +13,7 @@ use std::process::ExitCode;
 use bmo_node_client::nodes::{NewNode, Node, NodeChanges, NodeKind, NodeRemoveQuery, NodesQuery};
 use bmo_node_client::{CallError, NodeClient};
 use node_exec_tool::approval::Questions;
+use node_exec_tool::caller::{self, Agency, judge};
 use node_server::config::Config;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -19,12 +22,16 @@ use serde_json::{Map, Value, json};
 /// The namespace the entries are shown under.
 pub const NAMESPACE: &str = "bmo";
 
-/// The capability a session must hold to be shown them, which the records of the owner's supervisors alone hold
-/// (agency's docs/person-nodes.md, 「Who reaches a node」).
+/// The capability a session must hold for the tool host to let it reach these entries at all, which says
+/// nothing of whose nodes a call changes (agency's docs/person-nodes.md, 「Who reaches a node」).
 pub const CAPABILITY: &str = "nodes.manage";
 
-/// What a session that is none of the owner's supervisors is answered, before the node service is asked.
-pub const NOT_THE_OWNERS: &str = "only the owner's supervisors change the node list, and this session is none of them: ask the owner or your supervisor to make the change";
+/// What a record that does not hold the capability is answered, before the node service is asked.
+pub const NO_CAPABILITY: &str = "these entries stand behind the nodes.manage capability, which this session's record does not hold: ask for a session whose record holds it";
+
+/// What a record held by nobody is answered, before the node service is asked. Every call is judged by the
+/// account the record names its holder with, so a record naming none reaches nothing.
+pub const NO_HOLDER: &str = "this session's record is held by nobody, so no call here reaches any node: every call is judged by the account the record names its holder with";
 
 /// The choice that removes the node, and the one that keeps it.
 pub const REMOVE: &str = "Remove it";
@@ -32,7 +39,8 @@ pub const KEEP: &str = "Keep it";
 
 // Why the tool would keep the node by itself: the answer that loses nothing is the one it can stand on while
 // nobody has said the node may go, and it is what settles the question once its wait runs out.
-const KEEP_WHY: &str = "Removing a node cannot be undone, so it is kept until the owner says it may go.";
+const KEEP_WHY: &str =
+  "Removing a node cannot be undone, so it is kept while nobody has said the node may go.";
 
 /// The fields a change may name, by their names in the route's body. The name is the key and the callers are the
 /// command's alone, so neither is among them.
@@ -50,12 +58,13 @@ pub struct Handed {
   pub session: Session,
 }
 
-/// The parts of the session record the tool reads: its holder and its capabilities.
+/// The parts of the session record the tool reads: the caller as `node-exec` reads it, which is what agency's
+/// access read judges, and the capabilities, which only say whether the tool host lets the call reach here.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Session {
-  #[serde(default)]
-  pub holder_name: String,
+  #[serde(flatten)]
+  pub caller: caller::Session,
   #[serde(default)]
   pub capabilities: BTreeSet<String>,
 }
@@ -130,19 +139,22 @@ impl Answer {
   }
 }
 
-/// What a call reaches: the node service, and the job service the owner is asked through. A part that could not be
-/// read is the reason a call needing it is refused.
+/// What a call reaches: agency, whose access read judges the caller on the node, the node service, and the job
+/// service the approval is asked through. A part that could not be read is the reason a call needing it is
+/// refused, and where agency cannot be read no call goes through, the grant included.
 pub struct Ground {
   pub nodes: Result<NodeClient, String>,
+  pub agency: Result<Agency, String>,
   pub questions: Result<Questions, String>,
 }
 
 impl Ground {
-  /// The node service and the job service as the data root's configuration names them.
+  /// The node service, agency and the job service as the data root's configuration names them.
   pub fn read(data_root: &Path) -> Self {
     Self {
       nodes: Config::read(&data_root.join("env/node.toml"))
         .and_then(|config| NodeClient::new(&config.local_address(), config.token)),
+      agency: Agency::read(data_root),
       questions: Questions::read(data_root),
     }
   }
@@ -152,6 +164,7 @@ impl Ground {
 
     Self {
       nodes: Err(why.clone()),
+      agency: Err(why.clone()),
       questions: Err(why),
     }
   }
@@ -229,13 +242,18 @@ fn shown(node: &Node) -> Answer {
   Answer::said(line(node), serde_json::to_value(node).unwrap_or(Value::Null))
 }
 
-/// The entry asked for, answered over `ground`: the session's capability judged first, then the arguments read,
-/// then the route asked.
+/// The entry asked for, answered over `ground`: the record read, then the caller judged on the node the call
+/// names, then the route asked.
 pub async fn answer(handed: &Handed, ground: &Ground) -> Answer {
-  // The tool host shows the entries to a record holding the capability alone; a session that reaches the
-  // executable without it, or a record held by nobody, is refused before the service is asked.
-  if handed.session.holder_name.trim().is_empty() || !handed.session.capabilities.contains(CAPABILITY) {
-    return Answer::refusal(NOT_THE_OWNERS);
+  // The capability is the tool host's admission, and a record held by nobody names no account for agency to
+  // judge; both are refused in their own words before the service is asked. Whose nodes a call touches is the
+  // access read's, answered for the node each call names (docs/tools.md, 「The node tools」).
+  if !handed.session.capabilities.contains(CAPABILITY) {
+    return Answer::refusal(NO_CAPABILITY);
+  }
+
+  if handed.session.caller.holder_name.trim().is_empty() {
+    return Answer::refusal(NO_HOLDER);
   }
 
   let Some(entry) = handed.entry.strip_prefix(&format!("{NAMESPACE}/")) else {
@@ -245,26 +263,47 @@ pub async fn answer(handed: &Handed, ground: &Ground) -> Answer {
     Ok(nodes) => nodes,
     Err(why) => return Answer::refusal(format!("the node service cannot be named: {why}")),
   };
+  let caller = &handed.session.caller;
   let arguments = &handed.arguments;
   let answered = match entry {
     "node_list" => match read::<Nothing>(arguments) {
-      Ok(Nothing {}) => list(nodes).await,
+      Ok(Nothing {}) => return list(nodes, ground, caller).await,
       Err(refusal) => return refusal,
     },
     "node_show" => match read::<Named>(arguments) {
-      Ok(show) => nodes.node(&show.name).await.map(|node| shown(&node)),
+      Ok(show) => {
+        if let Err(why) = judge(caller, &show.name, ground.agency.as_ref()).await {
+          return Answer::refusal(why);
+        }
+
+        nodes.node(&show.name).await.map(|node| shown(&node))
+      }
       Err(refusal) => return refusal,
     },
     "node_add" => match read::<NewNode>(arguments) {
-      Ok(add) => nodes.create_node(&add).await.map(|node| shown(&node)),
+      Ok(add) => {
+        // The name is one the list does not keep, which no record names, so it stands for a caller holding
+        // the administrator's grant alone: registering a new machine is the platform's act.
+        if let Err(why) = judge(caller, &add.name, ground.agency.as_ref()).await {
+          return Answer::refusal(why);
+        }
+
+        nodes.create_node(&add).await.map(|node| shown(&node))
+      }
       Err(refusal) => return refusal,
     },
     "node_set" => match read::<SetNode>(arguments) {
-      Ok(set) => return change(nodes, set).await,
+      Ok(set) => return change(nodes, ground, caller, set).await,
       Err(refusal) => return refusal,
     },
     "node_remove" => match read::<RemoveNode>(arguments) {
-      Ok(remove) => return removal(nodes, ground, &handed.session, remove).await,
+      Ok(remove) => {
+        if let Err(why) = judge(caller, &remove.name, ground.agency.as_ref()).await {
+          return Answer::refusal(why);
+        }
+
+        return removal(nodes, ground, caller, remove).await;
+      }
       Err(refusal) => return refusal,
     },
     _ => return Answer::refusal(format!("this executable holds no entry {}", handed.entry)),
@@ -273,18 +312,40 @@ pub async fn answer(handed: &Handed, ground: &Ground) -> Answer {
   answered.unwrap_or_else(|error| refused(&error))
 }
 
-/// Every node, every page of the list read.
-async fn list(nodes: &NodeClient) -> Result<Answer, CallError> {
+/// Whether the caller reaches `node`, as agency's access read answers it for a listing, which answers only the
+/// nodes it does. Where the read cannot be had the node is refused naming it: a listing says nothing of what
+/// the caller reaches and is never answered short of it (docs/tools.md, 「The node tools」).
+async fn reaches(caller: &caller::Session, node: &str, ground: &Ground) -> Result<bool, String> {
+  let unread = |why: &str| {
+    format!("Whether this session reaches node {node} could not be read, so nobody is let through: {why}")
+  };
+
+  ground
+    .agency
+    .as_ref()
+    .map_err(|why| unread(why))?
+    .access(node, caller)
+    .await
+    .map(|access| access.reaches)
+    .map_err(|why| unread(&why))
+}
+
+/// Every node the caller reaches, every page of the list read, each node the list holds judged by the read.
+async fn list(nodes: &NodeClient, ground: &Ground, caller: &caller::Session) -> Answer {
   let mut items: Vec<Node> = Vec::new();
   let mut after = None;
 
   loop {
-    let page = nodes
+    let page = match nodes
       .nodes(&NodesQuery {
         after: after.clone(),
         limit: None,
       })
-      .await?;
+      .await
+    {
+      Ok(page) => page,
+      Err(error) => return refused(&error),
+    };
     let more = page.more;
 
     items.extend(page.items);
@@ -296,16 +357,30 @@ async fn list(nodes: &NodeClient) -> Result<Answer, CallError> {
     after = items.last().map(|node| node.name.clone());
   }
 
-  let text = if items.is_empty() {
+  let mut reached = Vec::new();
+
+  for node in items {
+    match reaches(caller, &node.name, ground).await {
+      Ok(true) => reached.push(node),
+      Ok(false) => {}
+      Err(why) => return Answer::refusal(why),
+    }
+  }
+
+  let text = if reached.is_empty() {
     "no nodes are listed".to_owned()
   } else {
-    items.iter().map(line).collect::<Vec<_>>().join("\n")
+    reached.iter().map(line).collect::<Vec<_>>().join("\n")
   };
 
-  Ok(Answer::said(text, json!({ "items": items })))
+  Answer::said(text, json!({ "items": reached }))
 }
 
-async fn change(nodes: &NodeClient, set: SetNode) -> Answer {
+async fn change(nodes: &NodeClient, ground: &Ground, caller: &caller::Session, set: SetNode) -> Answer {
+  if let Err(why) = judge(caller, &set.name, ground.agency.as_ref()).await {
+    return Answer::refusal(why);
+  }
+
   if set.fields.contains_key("name") {
     return Answer::refusal(format!(
       "a node's name is its key, which every reference names it by, and it never changes: rename {} by setting its \
@@ -348,10 +423,15 @@ async fn change(nodes: &NodeClient, set: SetNode) -> Answer {
   }
 }
 
-/// A node removed once the owner approved it: the first call asks him and is refused naming the question, a call
-/// naming that question answered by his choice to remove it removes the node, a hub node's agent sent a leave
-/// first unless the call says otherwise.
-async fn removal(nodes: &NodeClient, ground: &Ground, session: &Session, remove: RemoveNode) -> Answer {
+/// A node removed once the person the caller acts for approved it: the first call asks and is refused naming
+/// the question, a call naming that question answered by a person's choice to remove it removes the node, a hub
+/// node's agent sent a leave first unless the call says otherwise.
+async fn removal(
+  nodes: &NodeClient,
+  ground: &Ground,
+  caller: &caller::Session,
+  remove: RemoveNode,
+) -> Answer {
   let node = match nodes.node(&remove.name).await {
     Ok(node) => node,
     Err(error) => return refused(&error),
@@ -369,7 +449,7 @@ async fn removal(nodes: &NodeClient, ground: &Ground, session: &Session, remove:
     Ok(questions) => questions,
     Err(why) => {
       return Answer::refusal(format!(
-        "removing a node runs only on the owner's approval, which cannot be asked: {why}"
+        "removing a node runs only once the person the caller acts for approves it, which cannot be asked: {why}"
       ));
     }
   };
@@ -377,17 +457,16 @@ async fn removal(nodes: &NodeClient, ground: &Ground, session: &Session, remove:
 
   match remove.approval {
     None => {
-      return match questions
-        .ask_choosing(&session.holder_name, &text, [REMOVE, KEEP], KEEP, KEEP_WHY)
-        .await
-      {
+      return match questions.ask_choosing(caller.agent(), &text, [REMOVE, KEEP], KEEP, KEEP_WHY).await {
         Ok(id) => Answer::refusal(format!(
-          "removing {} cannot be undone, so it runs only on the owner's approval: question #{id} asks him now. Once he \
-           chose \"{REMOVE}\", call again with the same name and approval {id}.",
+          "removing {} cannot be undone, so it runs only once the person the caller acts for approves it: \
+           question #{id} asks them now. Once they chose \"{REMOVE}\", call again with the same name and \
+           approval {id}.",
           node.name
         )),
         Err(why) => Answer::refusal(format!(
-          "removing a node runs only on the owner's approval, which could not be asked: {why}"
+          "removing a node runs only once the person the caller acts for approves it, which could not be asked: \
+           {why}"
         )),
       };
     }
@@ -395,8 +474,8 @@ async fn removal(nodes: &NodeClient, ground: &Ground, session: &Session, remove:
       Ok(true) => {}
       Ok(false) => {
         return Answer::refusal(format!(
-          "question #{id} has not approved removing {}: it is removed once the owner himself answered that very \
-           question \"{REMOVE}\"",
+          "question #{id} has not approved removing {}: it is removed once a person settled that very question \
+           \"{REMOVE}\"",
           node.name
         ));
       }

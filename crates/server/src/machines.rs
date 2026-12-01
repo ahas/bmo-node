@@ -48,8 +48,8 @@ fn of_node(node: store::nodes::Node) -> Known {
   }
 }
 
-/// This machine, or a listed monitored node; any other name, a personal node's the monitor does not read
-/// among them, is refused rather than kept as a setting nothing reads (docs/hardware.md, 「Which machines」).
+/// This machine, or a listed monitored node; any other name, a personal node naming no account among them,
+/// is refused rather than kept as a setting nothing reads (docs/hardware.md, 「Which machines」).
 pub fn known(service: &Service, name: &str) -> Result<Known, Reply> {
   if name == LOCAL_MACHINE {
     return Ok(here(service));
@@ -58,7 +58,7 @@ pub fn known(service: &Service, name: &str) -> Result<Known, Reply> {
   let node = service
     .store
     .node(name)?
-    .filter(|node| node.monitored(&service.monitored))
+    .filter(|node| node.monitored())
     .ok_or_else(|| Reply::not_found(format!("no machine named {name}")))?;
 
   Ok(of_node(node))
@@ -68,14 +68,7 @@ pub fn known(service: &Service, name: &str) -> Result<Known, Reply> {
 pub fn every(service: &Service) -> Result<Vec<Known>, Reply> {
   let mut machines = vec![here(service)];
 
-  machines.extend(
-    service
-      .store
-      .nodes()?
-      .into_iter()
-      .filter(|node| node.monitored(&service.monitored))
-      .map(of_node),
-  );
+  machines.extend(service.store.nodes()?.into_iter().filter(|node| node.monitored()).map(of_node));
 
   Ok(machines)
 }

@@ -1,93 +1,145 @@
-//! The hosted tool `nodes` (docs/tools.md, 「The node tools」): the node list read and changed for the owner's
-//! supervisors alone, against the node service stood up and a stand-in of the job service the owner is asked
-//! through, a removal running only once the owner chose it.
+//! The hosted tool `nodes` (docs/tools.md, 「The node tools」): the node list read and changed against the
+//! node service stood up, agency stood in beside it the way `node_exec` stands it in (its access read
+//! judging every call by node ownership), and the job service stood in for, a removal running only once a
+//! person settled the question it asks.
 
 use std::net::{Ipv4Addr, SocketAddr};
-use std::sync::{Arc, Mutex};
 
-use axum::Router;
-use axum::extract::{Path, State};
-use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
 use bmo_node_client::NodeClient;
 use node_exec_tool::approval::Questions;
+use node_exec_tool::caller::Agency;
 use nodes_tool::{
-  Answer, CAPABILITY, Ground, Handed, KEEP, NOT_THE_OWNERS, REMOVE, Session, answer, removal_text,
+  Answer, CAPABILITY, Ground, Handed, KEEP, NO_CAPABILITY, NO_HOLDER, REMOVE, Session, answer, removal_text,
 };
+use policy::nodes::Ownership;
 use serde_json::{Value, json};
-use store::nodes::SshLogin;
+use store::Store;
+use store::nodes::{NodeChanges, SshLogin};
 
+use crate::node_exec::{ADMINISTRATOR_ACCOUNT, World, serve_at};
 use crate::server::support::{Stand, Stood, TOKEN};
 
-/// The job service's questions as asked, by number from 1, and the replies each holds.
-type Asked = Arc<Mutex<Vec<(Value, Vec<Value>)>>>;
+/// The account the PC `desk` belongs to in the stand-in of agency.
+const OWNER_ACCOUNT: &str = "4";
 
-async fn ask(State(asked): State<Asked>, axum::Json(body): axum::Json<Value>) -> Response {
-  let mut questions = asked.lock().unwrap();
-  let mut question = body;
+/// An account that owns no node here.
+const OTHER_ACCOUNT: &str = "9";
 
-  question["id"] = json!(questions.len() + 1);
-  question["state"] = json!("open");
-  questions.push((question.clone(), vec![]));
-
-  (StatusCode::CREATED, axum::Json(question)).into_response()
-}
-
-async fn question(State(asked): State<Asked>, Path(id): Path<usize>) -> Response {
-  match asked.lock().unwrap().get(id - 1) {
-    Some((question, _)) => axum::Json(question.clone()).into_response(),
-    None => StatusCode::NOT_FOUND.into_response(),
-  }
-}
-
-async fn replies(State(asked): State<Asked>, Path(id): Path<usize>) -> Response {
-  match asked.lock().unwrap().get(id - 1) {
-    Some((_, replies)) => axum::Json(json!({ "items": replies, "more": false })).into_response(),
-    None => StatusCode::NOT_FOUND.into_response(),
-  }
-}
-
-/// The node service stood up, the job service stood in for, and the ground a call reaches them over.
-struct World {
+/// The node service stood up, agency and the job service stood in for, and the ground a call reaches them
+/// over.
+struct Stage {
   stood: Stood,
-  asked: Asked,
+  /// What the stand-in of agency holds: whose node is whose, and every access read it was asked.
+  agency: World,
   ground: Ground,
+  /// The stand-in's task, aborted with the test so its port is held no further.
+  served: tokio::task::JoinHandle<()>,
 }
 
-impl World {
+impl Drop for Stage {
+  /// Every stand-in the stage started taken down with the test: agency and the job service closing their
+  /// port, and the node service draining.
+  fn drop(&mut self) {
+    self.served.abort();
+    self.stood.stop();
+  }
+}
+
+impl Stage {
   async fn new() -> Self {
     let stood = Stand::default().up().await;
-    let asked: Asked = Arc::default();
-    let app = Router::new()
-      .route("/questions", post(ask))
-      .route("/questions/{id}", get(question))
-      .route("/questions/{id}/replies", get(replies))
-      .with_state(asked.clone());
-    let listener = tokio::net::TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))).await.unwrap();
-    let jobs = format!("http://{}", listener.local_addr().unwrap());
-
-    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-
+    let agency = World::default();
+    let (addr, served) = serve_at(&agency, SocketAddr::from((Ipv4Addr::LOCALHOST, 0))).await;
+    let url = format!("http://{addr}");
     let ground = Ground {
       nodes: NodeClient::new(&stood.base, TOKEN),
-      questions: Ok(Questions::new(&jobs, "job-token")),
+      agency: Ok(Agency::new(&url, "agency-token")),
+      questions: Ok(Questions::new(&url, "job-token")),
     };
 
     Self {
       stood,
-      asked,
+      agency,
       ground,
+      served,
     }
   }
 
-  async fn call(&self, entry: &str, arguments: Value) -> Answer {
-    answer(&owners(entry, arguments), &self.ground).await
+  fn store(&self) -> &Store {
+    self.stood.store()
   }
 
-  /// The owner's own reply to question `id`, settling it with `choice`.
+  /// The ground with agency past reading, as it stands where the data root names no agency control token:
+  /// what the stand-in holds is kept, so only the judgement's own refusal answers a call.
+  fn unreadable_agency(mut self) -> Self {
+    self.ground.agency = Err("the data root's env/agency.env names no agency control token".to_owned());
+
+    self
+  }
+
+  /// Agency's record of the caller `holder` acts for `account`; of no account, or of the administrator's, it
+  /// holds the administrator's grant.
+  fn supervisor(&self, holder: &str, account: Value) {
+    self.agency.supervisors.lock().unwrap().insert(holder.into(), account);
+  }
+
+  /// A node the list holds as `account`'s own PC, with agency's record that it is.
+  fn pc(&self, name: &str, account: &str) {
+    self.store().add_node(name, None, None, SshLogin::new("192.0.2.20", "someone")).unwrap();
+    self
+      .store()
+      .update_node(
+        name,
+        NodeChanges {
+          ownership: Some(Ownership::Personal),
+          account: Some(Some(account.to_owned())),
+          ..NodeChanges::default()
+        },
+      )
+      .unwrap();
+    self
+      .agency
+      .person_nodes
+      .lock()
+      .unwrap()
+      .push(json!({ "ownerAccount": account, "node": name, "setAt": 1 }));
+  }
+
+  /// A machine of the platform: the list holds it shared, and no record names it.
+  fn machine(&self, name: &str) {
+    self.store().add_node(name, None, None, SshLogin::new("192.0.2.21", "someone")).unwrap();
+  }
+
+  /// Agency's record that the administrator's account is designated onto `node` beside its other owners.
+  fn designated(&self, node: &str) {
+    self.agency.person_nodes.lock().unwrap().push(json!({
+      "ownerAccount": ADMINISTRATOR_ACCOUNT,
+      "node": node,
+      "coOwned": true,
+      "setAt": 2,
+    }));
+  }
+
+  /// One entry, called under `holder`'s record.
+  async fn call(&self, holder: &str, entry: &str, arguments: Value) -> Answer {
+    answer(&handed(holder, entry, arguments), &self.ground).await
+  }
+
+  /// The questions the job service was asked, in order.
+  fn questions(&self) -> Vec<Value> {
+    self
+      .agency
+      .questions
+      .lock()
+      .unwrap()
+      .iter()
+      .map(|(question, _)| question.clone())
+      .collect()
+  }
+
+  /// The person's own reply settling question `id` with `choice`.
   fn reply(&self, id: usize, choice: &str) {
-    let mut asked = self.asked.lock().unwrap();
+    let mut asked = self.agency.questions.lock().unwrap();
     let (question, replies) = &mut asked[id - 1];
 
     question["state"] = json!("answered");
@@ -95,80 +147,300 @@ impl World {
   }
 }
 
-/// A call of the owner's supervisor, whose record holds the capability.
-fn owners(entry: &str, arguments: Value) -> Handed {
+/// The session record a call is made under, as the tool host hands it: its holder, and the capabilities.
+fn record(holder: &str, capabilities: &[&str]) -> Session {
+  serde_json::from_value(json!({
+    "holderName": holder,
+    "capabilities": capabilities,
+  }))
+  .unwrap()
+}
+
+/// A call of `entry` by a session held by `holder` whose record holds the capability the entries stand
+/// behind.
+fn handed(holder: &str, entry: &str, arguments: Value) -> Handed {
   Handed {
     entry: format!("bmo/{entry}"),
     arguments,
-    session: Session {
-      holder_name: "bmo".into(),
-      capabilities: [CAPABILITY.to_owned()].into(),
-    },
+    session: record(holder, &[CAPABILITY]),
   }
 }
 
-#[tokio::test]
-async fn a_session_that_is_none_of_the_owner_s_supervisors_is_refused_before_the_service_is_asked() {
-  let world = World::new().await;
+/// The nodes a listing answered, in the order it answered them.
+fn names(answer: &Answer) -> Vec<String> {
+  answer
+    .structured
+    .as_ref()
+    .and_then(|said| said["items"].as_array())
+    .map(|items| items.iter().filter_map(|one| one["name"].as_str().map(str::to_owned)).collect())
+    .unwrap_or_default()
+}
 
-  for session in [
-    Session::default(),
-    Session {
-      holder_name: "coder-01".into(),
-      capabilities: ["room.tools".to_owned()].into(),
-    },
+#[tokio::test]
+async fn a_caller_whose_account_owns_a_node_lists_shows_changes_and_removes_it() {
+  let stage = Stage::new().await;
+
+  stage.pc("desk", OWNER_ACCOUNT);
+  stage.machine("lab");
+  stage.pc("other-pc", OTHER_ACCOUNT);
+  stage.supervisor("pc-agent", json!(OWNER_ACCOUNT));
+
+  // The listing answers the node they own, and nothing of anyone else's or of the platform's.
+  let listed = stage.call("pc-agent", "node_list", json!({})).await;
+
+  assert!(!listed.is_error, "{}", listed.text());
+  assert_eq!(names(&listed), ["desk"]);
+
+  let shown = stage.call("pc-agent", "node_show", json!({ "name": "desk" })).await;
+
+  assert!(!shown.is_error, "{}", shown.text());
+  assert_eq!(shown.text().split('"').nth(1), Some("desk"));
+
+  let renamed = stage
+    .call("pc-agent", "node_set", json!({ "name": "desk", "fields": { "label": "Home desk" } }))
+    .await;
+
+  assert!(!renamed.is_error, "{}", renamed.text());
+  assert_eq!(stage.store().node("desk").unwrap().unwrap().label, "Home desk");
+
+  // Their own node is removed once they settled the question it asks.
+  let asked = stage.call("pc-agent", "node_remove", json!({ "name": "desk" })).await;
+
+  assert!(asked.is_error && asked.text().contains("question #1"), "{}", asked.text());
+  assert_eq!(stage.questions()[0]["askerName"], "pc-agent");
+  stage.reply(1, REMOVE);
+
+  let removed = stage.call("pc-agent", "node_remove", json!({ "name": "desk", "approval": 1 })).await;
+
+  assert!(!removed.is_error, "{}", removed.text());
+  assert!(stage.store().node("desk").unwrap().is_none());
+
+  // What is nobody else's to touch: refused naming whose the node is, and the node service is never asked.
+  for (entry, arguments) in [
+    ("node_show", json!({ "name": "other-pc" })),
+    ("node_set", json!({ "name": "other-pc", "fields": { "label": "Mine now" } })),
+    ("node_remove", json!({ "name": "other-pc" })),
   ] {
-    let handed = Handed {
-      session,
-      ..owners("node_list", json!({}))
-    };
-    let refused = answer(&handed, &world.ground).await;
+    let refused = stage.call("pc-agent", entry, arguments).await;
 
-    assert!(refused.is_error);
-    assert_eq!(refused.text(), NOT_THE_OWNERS);
+    assert!(
+      refused.is_error && refused.text().contains(&format!("account {OTHER_ACCOUNT}'s")),
+      "{entry}: {}",
+      refused.text()
+    );
   }
+
+  let shared = stage.call("pc-agent", "node_remove", json!({ "name": "lab" })).await;
+
+  assert!(
+    shared.is_error && shared.text().contains("only the administrator's grant reaches"),
+    "{}",
+    shared.text()
+  );
+  assert!(stage.store().node("lab").unwrap().is_some(), "a shared node stands untouched");
+  assert_eq!(stage.questions().len(), 1, "a call the judgement refuses asks no question");
 }
 
 #[tokio::test]
-async fn the_owner_s_supervisor_lists_shows_adds_and_renames_a_node_by_its_label_keeping_its_name() {
-  let world = World::new().await;
+async fn a_caller_that_owns_nothing_sees_no_nodes_and_is_refused_every_node_it_names() {
+  let stage = Stage::new().await;
 
-  let added = world
-    .call("node_add", json!({ "name": "desk", "host": "192.0.2.5", "user": "someone" }))
+  stage.pc("desk", OWNER_ACCOUNT);
+  stage.supervisor("stranger", json!(OTHER_ACCOUNT));
+
+  let listed = stage.call("stranger", "node_list", json!({})).await;
+
+  assert!(!listed.is_error, "{}", listed.text());
+  assert_eq!((names(&listed), listed.text().as_str()), (Vec::new(), "no nodes are listed"));
+
+  for (entry, arguments) in [
+    ("node_show", json!({ "name": "desk" })),
+    ("node_set", json!({ "name": "desk", "fields": { "label": "Mine now" } })),
+    ("node_remove", json!({ "name": "desk" })),
+  ] {
+    let refused = stage.call("stranger", entry, arguments).await;
+
+    assert!(
+      refused.is_error && refused.text().contains(&format!("account {OWNER_ACCOUNT}'s")),
+      "{entry}: {}",
+      refused.text()
+    );
+  }
+
+  // A name no record holds yet is a machine of the platform, which only the grant reaches.
+  let added = stage
+    .call(
+      "stranger",
+      "node_add",
+      json!({ "name": "my-box", "host": "192.0.2.30", "user": "someone" }),
+    )
+    .await;
+
+  assert!(
+    added.is_error && added.text().contains("only the administrator's grant reaches"),
+    "{}",
+    added.text()
+  );
+
+  let desk = stage.store().node("desk").unwrap().unwrap();
+
+  assert_eq!(desk.label, "desk", "nothing of the node was changed");
+  assert!(
+    stage.store().node("my-box").unwrap().is_none(),
+    "a name no record names reaches nothing"
+  );
+  assert!(stage.questions().is_empty(), "no question is asked for a call that reaches nothing");
+  assert!(!stage.agency.accessed.lock().unwrap().is_empty(), "every call was judged by agency");
+}
+
+#[tokio::test]
+async fn the_administrator_s_grant_reaches_the_shared_nodes_and_an_owned_one_only_once_designated() {
+  let stage = Stage::new().await;
+
+  stage.machine("lab");
+  stage.pc("desk", OWNER_ACCOUNT);
+  stage.supervisor("house", json!(ADMINISTRATOR_ACCOUNT));
+
+  let listed = stage.call("house", "node_list", json!({})).await;
+
+  assert!(!listed.is_error, "{}", listed.text());
+  assert_eq!(names(&listed), ["lab"], "the platform's own, and nobody's PC");
+
+  // Registering a machine of the platform is the act the grant stands for.
+  let added = stage
+    .call("house", "node_add", json!({ "name": "bench", "host": "192.0.2.31", "user": "someone" }))
+    .await;
+
+  assert!(!added.is_error, "{}", added.text());
+  assert!(stage.store().node("bench").unwrap().is_some());
+
+  for entry in ["node_show", "node_set", "node_remove"] {
+    let arguments = match entry {
+      "node_set" => json!({ "name": "desk", "fields": { "label": "Platform's" } }),
+      _ => json!({ "name": "desk" }),
+    };
+    let refused = stage.call("house", entry, arguments).await;
+
+    assert!(
+      refused.is_error && refused.text().contains("the administrator holds nothing on an owned node"),
+      "{entry}: {}",
+      refused.text()
+    );
+  }
+  assert_eq!(stage.store().node("desk").unwrap().unwrap().label, "desk");
+
+  // The account designated onto the node is the one way through, and then the node answers as any other.
+  stage.designated("desk");
+
+  let shown = stage.call("house", "node_show", json!({ "name": "desk" })).await;
+
+  assert!(!shown.is_error, "{}", shown.text());
+  // The listing keeps the list's own order, each node the caller reaches answering in it.
+  assert_eq!(names(&stage.call("house", "node_list", json!({})).await), ["lab", "desk", "bench"]);
+}
+
+#[tokio::test]
+async fn where_agency_cannot_be_read_no_call_goes_through_the_grant_included() {
+  let stage = Stage::new().await.unreadable_agency();
+
+  stage.pc("desk", OWNER_ACCOUNT);
+  stage.machine("lab");
+  stage.supervisor("pc-agent", json!(OWNER_ACCOUNT));
+  stage.supervisor("house", json!(ADMINISTRATOR_ACCOUNT));
+
+  for holder in ["pc-agent", "house"] {
+    for (entry, arguments) in [
+      ("node_list", json!({})),
+      ("node_show", json!({ "name": "desk" })),
+      ("node_set", json!({ "name": "desk", "fields": { "label": "Renamed" } })),
+      ("node_add", json!({ "name": "bench", "host": "192.0.2.31", "user": "someone" })),
+      ("node_remove", json!({ "name": "lab" })),
+    ] {
+      let refused = stage.call(holder, entry, arguments).await;
+
+      assert!(
+        refused.is_error
+          && refused.text().contains("could not be read")
+          && refused.text().contains("nobody is let through"),
+        "{holder} {entry}: {}",
+        refused.text()
+      );
+    }
+  }
+
+  assert_eq!(stage.store().node("desk").unwrap().unwrap().label, "desk");
+  assert!(stage.store().node("lab").unwrap().is_some() && stage.store().node("bench").unwrap().is_none());
+  assert!(stage.questions().is_empty(), "no approval is asked for a call that goes nowhere");
+}
+
+#[tokio::test]
+async fn a_record_that_holds_no_capability_or_is_held_by_nobody_is_refused_in_the_tool_s_own_words() {
+  let stage = Stage::new().await;
+
+  stage.machine("lab");
+  stage.supervisor("house", json!(ADMINISTRATOR_ACCOUNT));
+
+  for (session, said) in [
+    (record("", &[CAPABILITY]), NO_HOLDER),
+    (record("house", &["room.tools"]), NO_CAPABILITY),
+  ] {
+    for entry in ["node_list", "node_show", "node_remove"] {
+      let handed = Handed {
+        session: session.clone(),
+        ..handed("house", entry, json!({ "name": "lab" }))
+      };
+      let refused = answer(&handed, &stage.ground).await;
+
+      assert!(refused.is_error, "{entry} answered {}", refused.text());
+      assert_eq!(refused.text(), said);
+    }
+  }
+
+  assert!(
+    stage.agency.accessed.lock().unwrap().is_empty(),
+    "a record the tool refuses itself reaches no judgement"
+  );
+}
+
+#[tokio::test]
+async fn a_registration_lists_shows_and_renames_a_node_by_its_label_keeping_its_name() {
+  let stage = Stage::new().await;
+
+  stage.supervisor("house", json!(ADMINISTRATOR_ACCOUNT));
+
+  let added = stage
+    .call("house", "node_add", json!({ "name": "desk", "host": "192.0.2.5", "user": "someone" }))
     .await;
 
   assert!(!added.is_error, "{}", added.text());
 
-  let renamed = world
-    .call("node_set", json!({ "name": "desk", "fields": { "label": "Front desk" } }))
+  let renamed = stage
+    .call("house", "node_set", json!({ "name": "desk", "fields": { "label": "Front desk" } }))
     .await;
 
   assert!(!renamed.is_error, "{}", renamed.text());
   assert_eq!(renamed.structured.as_ref().unwrap()["name"], "desk");
-  assert_eq!(world.stood.store().node("desk").unwrap().unwrap().label, "Front desk");
+  assert_eq!(stage.store().node("desk").unwrap().unwrap().label, "Front desk");
 
-  let shown = world.call("node_show", json!({ "name": "desk" })).await;
+  let shown = stage.call("house", "node_show", json!({ "name": "desk" })).await;
 
   assert!(shown.text().starts_with("desk \"Front desk\" [ssh]"), "{}", shown.text());
 
-  let listed = world.call("node_list", json!({})).await;
+  let listed = stage.call("house", "node_list", json!({})).await;
 
-  assert_eq!(listed.structured.as_ref().unwrap()["items"].as_array().unwrap().len(), 1);
+  assert_eq!(names(&listed), ["desk"]);
   assert!(listed.text().contains("desk \"Front desk\""), "{}", listed.text());
 }
 
 #[tokio::test]
 async fn a_change_naming_the_key_the_callers_or_nothing_and_a_refusal_of_the_service_say_the_step_past_them()
  {
-  let world = World::new().await;
+  let stage = Stage::new().await;
 
-  world
-    .stood
-    .store()
-    .add_node("lab", Some("Lab"), None, SshLogin::new("192.0.2.4", "someone"))
-    .unwrap();
-  world
-    .stood
+  stage.supervisor("house", json!(ADMINISTRATOR_ACCOUNT));
+  stage.machine("lab");
+
+  stage
     .store()
     .add_node("desk", None, None, SshLogin::new("192.0.2.5", "someone"))
     .unwrap();
@@ -179,17 +451,20 @@ async fn a_change_naming_the_key_the_callers_or_nothing_and_a_refusal_of_the_ser
     (json!({}), "at least one field"),
     (json!({ "colour": "red" }), "colour is not a field"),
   ] {
-    let refused = world.call("node_set", json!({ "name": "desk", "fields": fields })).await;
+    let refused = stage.call("house", "node_set", json!({ "name": "desk", "fields": fields })).await;
 
     assert!(refused.is_error && refused.text().contains(said), "{}", refused.text());
   }
 
-  let taken = world.call("node_set", json!({ "name": "desk", "fields": { "label": "lab" } })).await;
+  let taken = stage
+    .call("house", "node_set", json!({ "name": "desk", "fields": { "label": "lab" } }))
+    .await;
 
   assert!(taken.is_error && taken.text().contains("label-taken"), "{}", taken.text());
   assert!(taken.text().contains("node set lab --label"), "{}", taken.text());
 
-  let missing = world.call("node_show", json!({ "name": "gone" })).await;
+  // A node no record names, which the grant reaches, is the service's to say it has no row.
+  let missing = stage.call("house", "node_show", json!({ "name": "gone" })).await;
 
   assert!(
     missing.is_error && missing.text().contains("shows the nodes there are"),
@@ -199,67 +474,76 @@ async fn a_change_naming_the_key_the_callers_or_nothing_and_a_refusal_of_the_ser
 }
 
 #[tokio::test]
-async fn a_node_is_removed_only_once_the_owner_himself_chose_to_remove_that_very_node() {
-  let world = World::new().await;
-  let store = world.stood.store();
+async fn a_node_is_removed_only_once_a_person_settled_that_very_question_to_remove_it() {
+  let stage = Stage::new().await;
 
-  store.add_node("desk", None, None, SshLogin::new("192.0.2.5", "someone")).unwrap();
-  store.add_node("lab", None, None, SshLogin::new("192.0.2.4", "someone")).unwrap();
+  stage.supervisor("house", json!(ADMINISTRATOR_ACCOUNT));
+  stage.machine("desk");
+  stage.machine("lab");
 
-  let first = world.call("node_remove", json!({ "name": "desk" })).await;
+  let first = stage.call("house", "node_remove", json!({ "name": "desk" })).await;
 
   assert!(first.is_error && first.text().contains("question #1") && first.text().contains("approval 1"));
   {
-    let asked = world.asked.lock().unwrap();
+    let asked = stage.questions();
 
-    assert_eq!(asked[0].0["text"], removal_text("desk"));
-    assert_eq!(asked[0].0["choices"], json!([REMOVE, KEEP]));
-    assert_eq!(asked[0].0["recommendation"]["answer"], KEEP);
-    assert_eq!(asked[0].0["askerName"], "bmo");
+    assert_eq!(asked[0]["text"], removal_text("desk"));
+    assert_eq!(asked[0]["choices"], json!([REMOVE, KEEP]));
+    assert_eq!(asked[0]["recommendation"]["answer"], KEEP);
+    assert_eq!(asked[0]["askerName"], "house");
   }
 
-  let open = world.call("node_remove", json!({ "name": "desk", "approval": 1 })).await;
+  let open = stage.call("house", "node_remove", json!({ "name": "desk", "approval": 1 })).await;
 
   assert!(open.is_error && open.text().contains("has not approved"), "{}", open.text());
-  world.reply(1, KEEP);
-  assert!(world.call("node_remove", json!({ "name": "desk", "approval": 1 })).await.is_error);
+  stage.reply(1, KEEP);
+  assert!(
+    stage
+      .call("house", "node_remove", json!({ "name": "desk", "approval": 1 }))
+      .await
+      .is_error
+  );
 
-  world.call("node_remove", json!({ "name": "desk" })).await;
-  world.reply(2, REMOVE);
+  stage.call("house", "node_remove", json!({ "name": "desk" })).await;
+  stage.reply(2, REMOVE);
 
-  let other = world.call("node_remove", json!({ "name": "lab", "approval": 2 })).await;
+  let other = stage.call("house", "node_remove", json!({ "name": "lab", "approval": 2 })).await;
 
   assert!(other.is_error, "an approval of another node removes nothing");
-  assert!(store.node("lab").unwrap().is_some() && store.node("desk").unwrap().is_some());
+  assert!(stage.store().node("lab").unwrap().is_some() && stage.store().node("desk").unwrap().is_some());
 
-  let leave = world.call("node_remove", json!({ "name": "desk", "approval": 2, "leave": true })).await;
+  let leave = stage
+    .call("house", "node_remove", json!({ "name": "desk", "approval": 2, "leave": true }))
+    .await;
 
   assert!(leave.is_error && leave.text().contains("takes no leave"), "{}", leave.text());
 
-  let removed = world.call("node_remove", json!({ "name": "desk", "approval": 2 })).await;
+  let removed = stage.call("house", "node_remove", json!({ "name": "desk", "approval": 2 })).await;
 
   assert!(!removed.is_error, "{}", removed.text());
   assert_eq!(removed.structured.unwrap(), json!({ "name": "desk", "removed": true, "left": false }));
-  assert!(store.node("desk").unwrap().is_none());
+  assert!(stage.store().node("desk").unwrap().is_none());
 }
 
 #[tokio::test]
 async fn a_hub_node_is_removed_with_its_agent_sent_a_leave_unless_the_call_says_otherwise() {
-  let world = World::new().await;
-  let store = world.stood.store();
+  let stage = Stage::new().await;
 
-  store.add_agent(store::HUB_SEED.0, "box").unwrap();
-  world.call("node_remove", json!({ "name": "box" })).await;
-  world.reply(1, REMOVE);
+  stage.supervisor("house", json!(ADMINISTRATOR_ACCOUNT));
+  stage.store().add_agent(store::HUB_SEED.0, "box").unwrap();
+  stage.call("house", "node_remove", json!({ "name": "box" })).await;
+  stage.reply(1, REMOVE);
 
   // The seed hub has no hub behind it, so the leave cannot be sent and the node stays.
-  let unsent = world.call("node_remove", json!({ "name": "box", "approval": 1 })).await;
+  let unsent = stage.call("house", "node_remove", json!({ "name": "box", "approval": 1 })).await;
 
   assert!(unsent.is_error && unsent.text().contains("409"), "{}", unsent.text());
-  assert!(store.node("box").unwrap().is_some());
+  assert!(stage.store().node("box").unwrap().is_some());
 
-  let alone = world.call("node_remove", json!({ "name": "box", "approval": 1, "leave": false })).await;
+  let alone = stage
+    .call("house", "node_remove", json!({ "name": "box", "approval": 1, "leave": false }))
+    .await;
 
   assert!(alone.text().contains("stays attached to its hub unlisted"), "{}", alone.text());
-  assert!(store.node("box").unwrap().is_none());
+  assert!(stage.store().node("box").unwrap().is_none());
 }

@@ -3,7 +3,6 @@
 //! by, and the check made now.
 
 use policy::node_states::NodeState;
-use policy::nodes::MonitoredAccounts;
 use reqwest::{Method, StatusCode};
 use serde_json::json;
 use store::nodes::{Checked, SshLogin};
@@ -174,14 +173,9 @@ async fn a_route_removal_of_a_hub_node_records_its_agent_beside_its_hub() {
 }
 
 #[tokio::test]
-async fn a_node_s_ownership_and_account_round_trip_and_a_person_s_pc_is_monitored_by_its_account_and_reads_unknown_off()
+async fn a_node_s_ownership_and_account_round_trip_and_a_person_s_pc_is_monitored_where_its_row_names_its_account_and_reads_unknown_off()
  {
-  let stood = Stand {
-    monitored: MonitoredAccounts::try_from(vec!["1".to_owned()]).unwrap(),
-    ..Stand::default()
-  }
-  .up()
-  .await;
+  let stood = Stand::default().up().await;
   let off = Checked {
     state: NodeState::Disconnected,
     detail: None,
@@ -199,9 +193,10 @@ async fn a_node_s_ownership_and_account_round_trip_and_a_person_s_pc_is_monitore
   stood.store().add_agent(store::HUB_SEED.0, "u60").unwrap();
   stood.store().record_check("u60", &off).unwrap();
 
+  // A PC is read wherever its row says whose it is, and still reads unknown when off.
   assert_eq!(
     owned(&stood.get("/nodes/u60").await),
-    (json!("personal"), json!("60"), json!("unknown"), json!(false))
+    (json!("personal"), json!("60"), json!("unknown"), json!(true))
   );
   assert_eq!(
     owned(&stood.patch("/nodes/u60", json!({ "ownership": "shared" })).await),
@@ -213,16 +208,16 @@ async fn a_node_s_ownership_and_account_round_trip_and_a_person_s_pc_is_monitore
   );
   assert_eq!(
     owned(&stood.patch("/nodes/u60", json!({ "ownership": "personal", "account": "61" })).await),
-    (json!("personal"), json!("61"), json!("unknown"), json!(false))
+    (json!("personal"), json!("61"), json!("unknown"), json!(true))
   );
   assert_eq!(
     owned(&stood.get("/nodes").await["items"][0]),
-    (json!("personal"), json!("61"), json!("unknown"), json!(false))
+    (json!("personal"), json!("61"), json!("unknown"), json!(true))
   );
-  // A PC of an account the monitor is set to read is monitored, and still reads unknown when off.
+  // A personal node naming no account says whose machine it is to nobody, so the monitor lets it go.
   assert_eq!(
-    owned(&stood.patch("/nodes/u60", json!({ "account": "1" })).await),
-    (json!("personal"), json!("1"), json!("unknown"), json!(true))
+    owned(&stood.patch("/nodes/u60", json!({ "account": null })).await),
+    (json!("personal"), json!(null), json!("unknown"), json!(false))
   );
   assert_eq!(
     stood

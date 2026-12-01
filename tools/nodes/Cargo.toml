@@ -1,6 +1,6 @@
 [package]
 name = "nodes-tool"
-description = "The hosted tool that lists, shows, registers, changes and removes nodes for the owner's supervisors (docs/tools.md)."
+description = "The hosted tool that lists, shows, registers, changes and removes nodes, every call judged by node ownership (docs/tools.md)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

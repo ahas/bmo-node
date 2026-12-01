@@ -1,6 +1,6 @@
 //! The Windows sensor setup: done only where both the library and the driver answered, a machine with no
 //! Windows left alone, a Windows machine reached in its own PowerShell handed the setup script itself over
-//! the hardware monitor's road, and a person's own PC refused.
+//! the hardware monitor's road, and a machine whose owner is not named refused.
 
 use std::io::Read;
 use std::os::unix::fs::PermissionsExt;
@@ -12,7 +12,7 @@ use base64::engine::general_purpose::STANDARD;
 use node_server::cli::{WindowsSetup, read_setup, windows_setup_script, windows_shell_line};
 use policy::windows_sensors::WINDOWS_SENSORS;
 use store::Store;
-use store::nodes::SshLogin;
+use store::nodes::{NodeChanges, SshLogin};
 
 #[test]
 fn the_setup_is_done_only_where_both_the_library_and_the_driver_answered() {
@@ -101,10 +101,7 @@ fn a_windows_machine_reached_in_its_own_powershell_is_handed_the_setup_script_it
 
   std::fs::write(
     dir.path().join("node.toml"),
-    format!(
-      "listen = \"127.0.0.1:0\"\ntoken = \"t\"\ndata_root = \"{}\"\nmonitored_accounts = [\"1\"]\n",
-      data.display()
-    ),
+    format!("listen = \"127.0.0.1:0\"\ntoken = \"t\"\ndata_root = \"{}\"\n", data.display()),
   )
   .unwrap();
 
@@ -123,6 +120,16 @@ fn a_windows_machine_reached_in_its_own_powershell_is_handed_the_setup_script_it
     .unwrap();
   store.add_agent("http://hub.example", "u60").unwrap();
   store.add_agent("http://hub.example", "u1-desk").unwrap();
+  // A PC whose row names no account is a machine the monitor does not read.
+  store
+    .update_node(
+      "u60",
+      NodeChanges {
+        account: Some(None),
+        ..NodeChanges::default()
+      },
+    )
+    .unwrap();
   drop(store);
 
   let (code, out, err) = run(dir.path(), &path, &["hardware-setup", "win"]);
@@ -138,12 +145,19 @@ fn a_windows_machine_reached_in_its_own_powershell_is_handed_the_setup_script_it
 
   assert_eq!((code, err.as_str()), (1, "no such node: nowhere\n"));
 
-  // Nothing of the monitor's goes on a person's own PC.
+  // Nothing of the monitor's goes on a machine whose owner is not named.
   let (code, _, err) = run(dir.path(), &path, &["hardware-setup", "win", "u60"]);
 
-  assert_eq!((code, err.as_str()), (1, "a person's own PC is not set up for the monitor: u60\n"));
+  assert_eq!(
+    (code, err.as_str()),
+    (
+      1,
+      "the monitor reads no machine whose owner is not known: u60; name each one's account with bmo node set \
+       <name> --account <id>\n"
+    )
+  );
 
-  // A PC of an account the monitor is set to read is set up as any monitored node; this one's hub is unlisted.
+  // A PC whose row names its account is set up as any monitored node; this one's hub is unlisted.
   let (code, out, _) = run(dir.path(), &path, &["hardware-setup", "u1-desk"]);
 
   assert_eq!((code, out.as_str()), (1, "u1-desk: the row is missing a field its kind needs\n"));

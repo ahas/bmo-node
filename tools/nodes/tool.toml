@@ -1,6 +1,7 @@
 # The node service's node tools (docs/tools.md, 「The node tools」): the node list read and changed in the grammar every
-# noun takes, list, show, add, set and remove, for the owner's supervisors alone. Each call is one route of the node
-# service's, asked with its token; a removal runs only once the owner approved it.
+# noun takes, list, show, add, set and remove, every call judged by node ownership. Each call is one route of the node
+# service's, asked with its token; a removal runs only once the person the caller acts for approved it. The
+# capability below is where the tool host lets a session reach the tool, never whose nodes a call changes.
 
 [tool]
 name = "nodes"
@@ -14,7 +15,7 @@ run = ["nodes-tool"]
 namespace = "bmo"
 name = "node_list"
 title = "List nodes"
-description = "List every node with its name, its label, its connection type, its owner and its state."
+description = "List every node you reach, with its name, its label, its connection type, its owner and its state."
 manual = "manual.md"
 input = "node_list.json"
 hints = { read_only = true }
@@ -54,7 +55,7 @@ capabilities = ["nodes.manage"]
 namespace = "bmo"
 name = "node_remove"
 title = "Remove a node"
-description = "Remove a node from the list once the owner approved it; a hub node's agent is sent a leave first."
+description = "Remove a node you reach from the list, once the removal is approved; a hub node's agent is sent a leave first."
 manual = "manual.md"
 input = "node_remove.json"
 hints = { read_only = false, destructive = true }

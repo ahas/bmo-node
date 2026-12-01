@@ -94,16 +94,19 @@ service's API (`docs/api.md`); nothing else keeps a list of its own.
 - **A personal node stays in the list and is reached as any node is:** it is checked, its target is handed
   out, and runs, file transfers and the hosted tool reach it as before. A personal node that is merely off is
   not told as a failure (「The states」).
-- **Ownership is not monitoring.** The hardware monitor reads every shared node and the personal nodes of the
-  monitored accounts the configuration names, and never another person's PC (`docs/hardware.md`, 「Which
-  machines」); each node answers whether it is `monitored`.
+- **Monitoring follows ownership, one way for every account.** The hardware monitor reads every shared
+  node and every personal node whose row names the account it belongs to, and never a personal machine whose
+  owner it does not know (`docs/hardware.md`, 「Which machines」); each node answers whether it is
+  `monitored`. Whose machine a node is and who may reach it are still two readings: the account is what a
+  screen shows, and reach is the node's owners, read afresh each time (「A person's node」).
 - **A hub node takes its ownership from its agent's name when it joins the list.** A person's machine is named
   by the invitation or the pairing that binds it to their account as `u<user>`, the account's id as a decimal
   number, or `u<user>-<tail>`; an agent whose name has that shape is `personal`, its account the number. Every
   other hub node, and every ssh node, is `shared`. The stores made before ownership existed are given the same
   reading of their hub nodes once.
-- **The account is what a screen shows and filters by,** never who may reach the node: a run, a file transfer
-  and the hosted tool read the node's owners afresh each time (「A person's node」).
+- **The account is what a screen shows and filters by,** never who may reach the node: a run, a file
+  transfer and every call of the hosted tools read the node's owners afresh each time (「A person's node」,
+  `docs/tools.md`, 「Who may run a command on which node」).
 - **A PC several accounts were declared to share** (a binding the account service keeps as shared) is still a
   person's PC, and so `personal` here: `shared` means a machine of the platform, not one shared by people.
 - **A person changes it with the command or a route:** `bmo-node node set <name> --ownership
@@ -291,8 +294,8 @@ routes do the same (`docs/api.md`). Every noun of the command takes the same ver
 - A change made through a route publishes its event at once. The command writes the store itself, so it
   works whether or not the service runs, and anyone who can run it on the machine the service stands on may;
   the service's next pass, which holds the list to the one it last published, publishes it.
-- A session reaches the same verbs through the hosted tool's node entries, for the owner's supervisors alone
-  (`docs/tools.md`, 「The node tools」).
+- A session reaches the same verbs through the hosted tool's node entries, which judge each call by node
+  ownership (`docs/tools.md`, 「The node tools」).
 - The list prints each node's state by its code and each moment in UTC.
 
 ## Reaching a node

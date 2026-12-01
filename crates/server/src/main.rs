@@ -111,10 +111,7 @@ async fn main() -> ExitCode {
       .await;
     }
     Step::HardwareSetup { nodes } => {
-      let monitored = config.monitored_accounts.clone();
-
-      return command(&config, |store| async move { hardware_setup(&store, &monitored, &nodes).await })
-        .await;
+      return command(&config, |store| async move { hardware_setup(&store, &nodes).await }).await;
     }
     Step::Nouns => unreachable!("the nouns are printed above"),
     Step::Mcp { .. } => unreachable!("the MCP server is served above"),
@@ -208,8 +205,7 @@ async fn serve(config: Config) -> Result<(), String> {
   let service = Arc::new(
     Service::new(store, config.token.clone(), data_root, config.machine_label.clone())
       .with_scope_variable(config.scope_variable.clone())
-      .with_callers(callers, config.owners_read())
-      .with_monitored(config.monitored_accounts.clone()),
+      .with_callers(callers, config.owners_read()),
   );
   let listener = tokio::net::TcpListener::bind(&config.listen)
     .await

@@ -1,7 +1,7 @@
 # Hardware monitor
 
 Every machine of the platform's hardware: this one and every monitored node of the list, each shared node
-and each personal node of an account the configuration names (「Which machines」). Each machine is read by
+and each personal node that names the account it belongs to (「Which machines」). Each machine is read by
 the same probe over its own road, and every reading is described the same way: one group per piece of
 hardware (the CPU with its chip laid out as it physically stands, each GPU, memory, every storage device,
 the board), each carrying its own use, capacity, temperature and power, so the piece at fault is the one
@@ -12,19 +12,18 @@ what this service answers (`docs/api.md`, 「Machines」).
 
 - **This machine,** named `local`, read with a local shell.
 - **Every monitored node of the list,** in the list's order, and nothing else. The monitor keeps no list of
-  its own. Whether a node is monitored is read from its ownership and its account (`docs/nodes.md`, 「A
-  node's ownership」) against one setting, the monitored accounts (`docs/api.md`, 「Configuration」):
+  its own and reads no setting of its own: whether a node is monitored is the ownership and the account its
+  own row holds (`docs/nodes.md`, 「A node's ownership」), one way for every account.
   - A shared node is monitored.
-  - A personal node is monitored where its account is one of the monitored accounts, so the PCs the
-    deployment's own people run for the platform are read, set up and shown as any shared node; the node's own
-    answer carries its ownership and its account, by which a screen names its owner.
-  - Any other personal node, another person's own PC or one whose account is not known, is never read, shown or
-    set up by the monitor: it is no machine the monitor knows, so the machine routes answer it as no machine at
-    all. Its check and its runs go on as any node's. Where no account is configured, no personal node is
-    monitored.
-  - A node that stops being monitored, made personal or handed to an account that is not monitored, stops being
-    read at the recorder's next pass; what was recorded of it ages out as any machine's history does. The
-    monitored accounts are read at start, so a changed setting is taken up by a restart.
+  - A personal node is monitored where its row names the account it belongs to, so each person's own PC is
+    read, set up and shown as any shared node; the node's own answer carries its ownership and its account,
+    by which a screen names its owner.
+  - A personal node naming no account is never read, shown or set up by the monitor, since nothing says
+    whose machine it is: it is no machine the monitor knows, so the machine routes answer it as no machine at
+    all. Its check and its runs go on as any node's.
+  - A node made personal with no account named stops being read at the recorder's next pass, and one whose
+    account a change names is read from it; what was recorded of a machine the monitor lets go ages out as
+    any machine's history does. The judgement stands with the row, so a change of ownership needs no restart.
   - An ssh node is read by logging in the way its check does (batch mode, the node's key alone, the host
     key held to) and running the probe there, in the language the node's login answers in.
   - A hub node is read by handing the probe to its hub's `POST /exec?agent=<agent>`, with the control token

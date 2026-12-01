@@ -5,8 +5,6 @@
 
 use std::collections::BTreeSet;
 
-use serde::Deserialize;
-
 pub use bmo_node_client::nodes::{NodeKind, Ownership};
 
 /// The longest a node's name may be.
@@ -44,34 +42,12 @@ pub fn personal_account(agent: &str) -> Option<String> {
   (is_account(account) && tail.is_none_or(|tail| !tail.is_empty())).then(|| account.to_owned())
 }
 
-/// The accounts whose personal nodes the hardware monitor reads, as the configuration names them
-/// (docs/hardware.md, 「Which machines」); none by default, so no personal node is monitored.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
-#[serde(try_from = "Vec<String>")]
-pub struct MonitoredAccounts(BTreeSet<String>);
-
-impl MonitoredAccounts {
-  /// Whether the monitor reads a node of that ownership and account: every shared node, and a personal one
-  /// whose account is among these.
-  pub fn read(&self, ownership: Ownership, account: Option<&str>) -> bool {
-    match ownership {
-      Ownership::Shared => true,
-      Ownership::Personal => account.is_some_and(|account| self.0.contains(account)),
-    }
-  }
-}
-
-impl TryFrom<Vec<String>> for MonitoredAccounts {
-  type Error = String;
-
-  fn try_from(accounts: Vec<String>) -> Result<Self, String> {
-    match accounts.iter().find(|account| !is_account(account)) {
-      Some(wrong) => {
-        Err(format!("a monitored account is an account's id as a decimal number, not {wrong:?}"))
-      }
-      None => Ok(Self(accounts.into_iter().collect())),
-    }
-  }
+/// Whether the hardware monitor reads a node of that ownership and that account (docs/hardware.md, 「Which
+/// machines」): every shared node, and a personal one naming the account it belongs to. A personal node
+/// naming no account is not read, since nothing says whose machine it is; monitoring follows ownership, one
+/// way for every account.
+pub fn is_monitored(ownership: Ownership, account: Option<&str>) -> bool {
+  ownership == Ownership::Shared || account.is_some()
 }
 
 /// The callers a personal hub node is written with as it joins the list: every caller whose table in the

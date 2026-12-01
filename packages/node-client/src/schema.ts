@@ -725,7 +725,10 @@ export interface components {
              *     agent across a rename.
              */
             machine: string | null;
-            /** @description Whether the hardware monitor reads the node: a shared node, or a personal one of a monitored account. */
+            /**
+             * @description Whether the hardware monitor reads the node: a shared node, or a personal one naming the account it
+             *     belongs to.
+             */
             monitored: boolean;
             name: string;
             /** @description A machine of the platform, or a person's own PC. */

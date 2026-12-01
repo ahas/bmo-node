@@ -5,9 +5,17 @@ list: the machines the platform reaches, each an ssh node or a hub node, an agen
 
 ## Who may call them
 
-Only the owner's supervisors. A session of anyone else is refused before the node service is asked; ask the owner
-or your supervisor to make the change. A person's own node records, which nodes an account stands on and which is
-its default, are agency's, through its person-node entries.
+Every call is judged by node ownership, the one rule that reaches a node: agency's access read is asked for the
+node the call names, before the node service is asked, and the call goes through where it answers that the caller
+reaches it and on nothing else. A session lists, shows, changes and removes the nodes its own account owns and
+nothing of anyone else's; the administrator's grant reaches the platform's shared nodes besides, and no owned
+node whose account is not designated onto it. A registration names a node no record holds yet, which nobody owns,
+so it stands only for a caller holding that grant. Where agency cannot be read nothing goes through, the grant
+included.
+
+The entries stand behind the `nodes.manage` capability, which is only where the tool host lets a session reach
+this tool and says nothing of whose nodes a call changes. A person's own node records, which nodes an account
+stands on and which is its default, are agency's, through its person-node entries.
 
 ## A node's name and its label
 
@@ -19,7 +27,9 @@ its default, are agency's, through its person-node entries.
 
 ## The entries
 
-- `node_list` takes nothing and answers every node, one line each, with `items` beside it.
+- `node_list` takes nothing and answers every node the caller reaches, one line each, with `items` beside it. A
+  node the access read cannot answer is refused naming it, so the listing never comes back short of what the
+  caller reaches.
 - `node_show` takes `name` and answers that node.
 - `node_add` takes `name`, and `label` and `role` where wanted, with either an ssh node's `host` and `user`
   (`port`, `keyPath`, `shell` besides) or a hub node's `hubAddress` and `agentName`. A hub node is registered only
@@ -31,12 +41,14 @@ its default, are agency's, through its person-node entries.
   node takes `label`, `role`, `ownership` and `account` alone. `name` and `callers` are never fields: the name never
   changes, and the callers are the owner's command's alone.
 - `node_remove` takes `name`, and `approval` on the second call. Removing a node cannot be undone, so the first
-  call asks the owner and is refused naming the question; once he chose "Remove it", call again with the same name
-  and `approval` set to the question's number. A hub node's agent is sent a leave first unless `leave` is
-  false, which has it depart its machine. Either way the removal holds: the node stays off the list while its
-  agent keeps attaching, and only registering the agent again brings it back.
+  call puts the question and is refused naming it; it reaches the person the caller acts for, and once they chose
+  "Remove it", call again with the same name and `approval` set to the question's number. A hub node's agent is
+  sent a leave first unless `leave` is false, which has it depart its machine. Either way the removal holds: the
+  node stays off the list while its agent keeps attaching, and only registering the agent again brings it back.
 
 ## How a call answers
 
-A refused call comes back marked `isError` true with the node service's status, code and sentence, which says
-what is wrong and the step past it. Correct that one thing and call again.
+A call the node service refuses comes back marked `isError` true with its status, code and sentence, which says
+what is wrong and the step past it. Correct that one thing and call again. A call the ownership judgement
+refuses, or one the tool's own rules refuse, answers a sentence of its own naming whose the node is and what the
+call asked of it; nothing of the node is asked or changed by such a call.

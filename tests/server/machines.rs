@@ -2,10 +2,9 @@
 //! fresh, or none where its tracking is off; every machine as the recorder holds it; the tracking switch
 //! and the CPU limit changed; this machine's standing; and its past readings.
 
-use policy::nodes::MonitoredAccounts;
 use reqwest::Method;
 use serde_json::json;
-use store::nodes::SshLogin;
+use store::nodes::{NodeChanges, SshLogin};
 
 use crate::server::support::{SCOPE, Stand, failing_road};
 
@@ -112,7 +111,6 @@ async fn a_tracked_machine_with_nothing_fresh_is_read_once_over_its_road() {
 async fn every_machine_is_answered_as_the_recorder_holds_it_reading_none_again() {
   let stood = Stand {
     road: failing_road("no machine is read for the list"),
-    monitored: MonitoredAccounts::try_from(vec!["1".to_owned()]).unwrap(),
     ..Stand::default()
   }
   .up()
@@ -124,9 +122,19 @@ async fn every_machine_is_answered_as_the_recorder_holds_it_reading_none_again()
     .add_node("lab", None, None, SshLogin::new("192.0.2.4", "someone"))
     .unwrap();
   stood.store().add_agent(store::HUB_SEED.0, "box").unwrap();
-  // A person's own PC is no machine the monitor knows, but for a PC of an account the monitor is set to read.
+  // A person's PC is a machine once its row names the account it belongs to, and none while it names none.
   stood.store().add_agent(store::HUB_SEED.0, "u60").unwrap();
   stood.store().add_agent(store::HUB_SEED.0, "u1-desk").unwrap();
+  stood
+    .store()
+    .update_node(
+      "u60",
+      NodeChanges {
+        account: Some(None),
+        ..NodeChanges::default()
+      },
+    )
+    .unwrap();
   // A reading of long ago is still what the recorder holds.
   writer.reading("lab", 1_000, &view());
   writer.written();

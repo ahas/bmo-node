@@ -28,9 +28,9 @@ What the service adds to it:
 - **A node is keyed by its name:** lowercase letters, digits and hyphens, at most 32. A hub is keyed by its
   id, a signed 64-bit integer.
 - **A machine** is named as the hardware monitor knows it: `local` for this machine, a node's own name for
-  a monitored node, a shared one or a personal one of a monitored account. A personal node that is not
-  monitored is no machine: every machine route answers it `not-found` (`docs/hardware.md`, 「Which
-  machines」).
+  a monitored node, a shared one or a personal one whose row names the account it belongs to. A personal
+  node naming no account is no machine: every machine route answers it `not-found` (`docs/hardware.md`,
+  「Which machines」).
 - **A page** is `{"items": [...], "more": boolean}`; `more` says whether anything stands past the last item,
   and the next page is asked with that item's key or time as `after`.
 
@@ -95,8 +95,11 @@ its own.
   makes as itself with a token of its own.
 - **The node tools, `nodes`** (`tools/nodes`, `docs/tools.md`, 「The node tools」): the tool host's entries
   `bmo/node_list`, `bmo/node_show`, `bmo/node_add`, `bmo/node_set` and `bmo/node_remove`, which list, show,
-  register, change and remove nodes through the routes above for the owner's supervisors alone, a removal only
-  once the owner approved it.
+  register, change and remove nodes through the routes above. Every call is judged by node ownership the way
+  a run is (`docs/tools.md`, 「Who may run a command on which node」): the listing answers the nodes the caller
+  reaches, each call naming a node is judged on that node, and registering a new machine stands only for a
+  caller holding the administrator's grant. A removal runs only once the person the caller acts for approved
+  it.
 - This document is the canonical statement: where the document, the code and the clients disagree, the
   code is repaired and both clients generated again.
 
@@ -125,7 +128,7 @@ A node holds no credential, only where one is kept:
 | `credential?` | where the credential is kept: an ssh node's key path, or the token file of a hub node's hub |
 | `ownership` | `shared`, a machine of the platform, or `personal`, a person's own PC (`docs/nodes.md`, 「A node's ownership」) |
 | `account?` | the account a personal node belongs to, its id as a decimal number written out; none on a shared node |
-| `monitored` | whether the hardware monitor reads the node: a shared node, or a personal node of a monitored account (`docs/hardware.md`, 「Which machines」) |
+| `monitored` | whether the hardware monitor reads the node, which its own ownership and account answer: a shared node, or a personal node whose row names the account it belongs to (`docs/hardware.md`, 「Which machines」) |
 | `role?` | the services the node is reserved for, joined by `+` (`docs/nodes.md`, 「A node's role」) |
 | `callers` | the callers the node lets make a run or a file transfer on it, by name, none where it lets none (`docs/nodes.md`, 「A node's callers」) |
 | `state` | the last check's state: `connected`, `disconnected`, `auth`, `hostkey`, `unreachable`, `error` or `unknown` (`docs/nodes.md`, 「The states」) |
@@ -417,7 +420,6 @@ each release links to it as `node.toml`; the unit does not start where the data 
 | drain | `drain_ms` | how long a call under way is given to finish once the service is told to stop, in milliseconds (「Stopping」); where none is set, thirty seconds |
 | callers | `[callers.<name>]` | one table for each caller with a token of its own, keyed by its name, lowercase letters, digits and hyphens of at most 32: `token_file`, the file holding the caller's bearer token, its surrounding whitespace dropped; and `personal_nodes`, `true` where every personal hub node is written with the caller as it joins the list (`docs/nodes.md`, 「A node's callers」), `false` where not given; where none is set, no caller makes a run or moves a file |
 | callers' folder | `callers_dir` | the folder each caller declares itself in, one `<name>.toml` holding the same table as `[callers.<name>]`; where none is set, `env/node-callers` under the data root. A name both the folder and `[callers]` hold is the table's; a declaration that does not read stops the service from starting |
-| monitored accounts | `monitored_accounts` | the accounts whose personal nodes the hardware monitor reads, each an id written out as a decimal number (`docs/hardware.md`, 「Which machines」); where none is set, no personal node is monitored, and the service does not start where one is not an account's id |
 | owners' read | `[owners]` | where a node's owners are read for a run or a file transfer (`docs/nodes.md`, 「A person's node」): `url`, an address in which `{nodeName}` stands for the node's name and `{caller}` for the caller's, each written with every character but the ones RFC 3986 leaves unreserved escaped, so a node's name reaches agency, which matches a path segment as written, exactly as its records hold it; and `token_file`, the file holding the bearer token presented there; where none is set, no run and no file transfer is let through |
 
 - **The callers' tokens and declarations are read once, at start,** and the service does not start where a file cannot be read,
@@ -449,8 +451,9 @@ The hosted tool is no part of the service and makes calls of its own (`docs/tool
 `GET /nodes/{nodeName}/access?agent=<holder>&role=<role>&checkout=<checkout>` to know whether the caller reaches
 the node, and `GET /person-nodes` for the node a call names by its account. The node tools call the service's `GET /nodes`,
 `GET /nodes/{nodeName}`, `POST /nodes`, `PATCH /nodes/{nodeName}` and `DELETE /nodes/{nodeName}` with its
-token, and the job service's `POST /questions` and `GET /questions/{id}` with its replies for the owner's
-approval of a removal.
+token, the same access read for every node a call names or lists and for the name a registration would give,
+and the job service's `POST /questions` and `GET /questions/{id}` with its replies for the approval of a
+removal.
 
 ## The command
 
