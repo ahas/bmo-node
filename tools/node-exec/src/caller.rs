@@ -107,11 +107,19 @@ fn items(body: &Value) -> &[Value] {
 }
 
 impl Agency {
+  /// Agency at `base`, asked with `token`. The road is the base transport's (bmo-app-sdk's
+  /// `docs/transport.md`): agency's socket where one answers beside its port on this machine, the
+  /// address itself for an agency elsewhere.
   pub fn new(base: impl Into<String>, token: impl Into<String>) -> Self {
+    let base = base.into();
+    let http = bmo_app_transport::apply(reqwest::Client::builder(), &base)
+      .build()
+      .expect("a client with no TLS always builds");
+
     Self {
-      base: base.into().trim_end_matches('/').to_owned(),
+      base: base.trim_end_matches('/').to_owned(),
       token: token.into(),
-      http: reqwest::Client::new(),
+      http,
     }
   }
 

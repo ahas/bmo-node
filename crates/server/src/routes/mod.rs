@@ -258,7 +258,7 @@ async fn owned(
     )));
   };
   let owners = read
-    .owners(service.machine.http(), node, caller)
+    .owners(&service.machine.http_to(&read.address(node, caller)), node, caller)
     .await
     .map_err(|why| upstream(format!("Whose node {node} is could not be read: {why}.")))?;
 

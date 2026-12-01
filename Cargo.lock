@@ -242,9 +242,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "bmo-app-transport"
+version = "0.0.0"
+dependencies = [
+ "axum",
+ "reqwest",
+ "tokio",
+]
+
+[[package]]
 name = "bmo-node-client"
 version = "0.0.0"
 dependencies = [
+ "bmo-app-transport",
  "futures-util",
  "reqwest",
  "schemars",
@@ -1384,6 +1394,7 @@ name = "node-check"
 version = "0.0.0"
 dependencies = [
  "base64 0.22.1",
+ "bmo-app-transport",
  "bmo-node-client",
  "clap",
  "dotenvy",
@@ -1404,6 +1415,7 @@ version = "0.0.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
+ "bmo-app-transport",
  "bmo-node-client",
  "bmo-node-plugin",
  "clap",
@@ -1438,6 +1450,7 @@ name = "node-exec-tool"
 version = "0.0.0"
 dependencies = [
  "base64 0.22.1",
+ "bmo-app-transport",
  "bmo-node-client",
  "dotenvy",
  "getrandom 0.3.4",
@@ -1454,6 +1467,7 @@ name = "node-server"
 version = "0.0.0"
 dependencies = [
  "axum",
+ "bmo-app-transport",
  "bmo-node-client",
  "bmo-node-plugin",
  "chrono",

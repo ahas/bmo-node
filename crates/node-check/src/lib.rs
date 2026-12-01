@@ -67,15 +67,20 @@ pub struct NodeCheck {
 const KEEP_ALIVE: Duration = Duration::from_secs(15);
 const KEEP_ALIVE_MISSES: u32 = 3;
 
-/// A client for a hub, whose requests wait for the hub's answer and whose connections carry a keep-alive
-/// that tells a hub gone.
-fn hub_client() -> reqwest::Client {
-  reqwest::Client::builder()
-    .tcp_keepalive(KEEP_ALIVE)
-    .tcp_keepalive_interval(KEEP_ALIVE)
-    .tcp_keepalive_retries(KEEP_ALIVE_MISSES)
-    .build()
-    .unwrap_or_default()
+/// A client for a hub at `url`, whose requests wait for the hub's answer and whose connections
+/// carry a keep-alive that tells a hub gone. The road is the base's (bmo-app-sdk's
+/// `docs/transport.md`): the hub's socket where one answers beside the port of its address on this
+/// machine, the address itself for a hub elsewhere.
+fn hub_client(url: &str) -> reqwest::Client {
+  bmo_app_transport::apply(
+    reqwest::Client::builder()
+      .tcp_keepalive(KEEP_ALIVE)
+      .tcp_keepalive_interval(KEEP_ALIVE)
+      .tcp_keepalive_retries(KEEP_ALIVE_MISSES),
+    url,
+  )
+  .build()
+  .unwrap_or_default()
 }
 
 /// The checks still out on a machine, each by what it asks: a node, or a hub. A whole pass leaves to a
@@ -107,13 +112,12 @@ impl Drop for Asking {
   }
 }
 
-/// The machine a check runs on: the OpenSSH it starts, the home a row's `~/` stands for, the client it
-/// asks a hub with, and the checks it has out.
+/// The machine a check runs on: the OpenSSH it starts, the home a row's `~/` stands for, the
+/// client it asks a hub with, and the checks it has out.
 #[derive(Clone)]
 pub struct Machine {
   pub ssh: PathBuf,
   pub home: PathBuf,
-  http: reqwest::Client,
   pub out: Out,
 }
 
@@ -122,14 +126,14 @@ impl Machine {
     Self {
       ssh: ssh.into(),
       home: home.into(),
-      http: hub_client(),
       out: Out::default(),
     }
   }
 
-  /// The client a hub is asked with.
-  pub fn http(&self) -> &reqwest::Client {
-    &self.http
+  /// The client a hub at `url` is asked with: a fresh client for the hub's own road, cheap to
+  /// build and as current as the address the row names.
+  pub fn http_to(&self, url: &str) -> reqwest::Client {
+    hub_client(url)
   }
 
   /// This process's own: the PATH's OpenSSH and the home it runs under.

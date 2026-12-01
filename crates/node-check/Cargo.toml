@@ -13,6 +13,8 @@ test = false
 
 [dependencies]
 base64.workspace = true
+# The road a call takes within one machine: the hub's socket beside its port where one answers.
+bmo-app-transport.workspace = true
 bmo-node-client = { path = "../client" }
 clap.workspace = true
 dotenvy.workspace = true

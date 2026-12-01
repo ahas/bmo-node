@@ -13,10 +13,10 @@ which job a process serves, whether a launch goes ahead and what the chat agent 
   came from the old repository. Read the document covering a change first. A change that would make it wrong repairs the document first,
   stating what is true now, and the code is then written to match. A change to the boundary API changes
   `docs/api.md` in the same commit.
-- **No other service's code.** Among other repositories only the base libraries `bmo-chat`,
-  `bmo-chat-client` and `bmo-ui` may be depended on or imported; the testbed's `dependencies` check fails on any
-  other. Another unit reaches the service through its API, and the service tells a consumer something by
-  publishing an event, never by calling it.
+- **No other service's code.** Among other repositories only the base libraries `bmo-app-transport`,
+  `bmo-chat`, `bmo-chat-client` and `bmo-ui` may be depended on or imported; the testbed's `dependencies` check
+  fails on any other. Another unit reaches the service through its API, on the road the transport gives it,
+  and the service tells a consumer something by publishing an event, never by calling it.
 - **A variation belongs to its member.** A value that differs per connection type, road or machine is
   answered by that member, never by a central table in the layer below.
 - **No hand-written parser for a general format.** TOML, JSON, XML and command lines are read by a

@@ -128,7 +128,7 @@ pub async fn upload(
     encoded(checksum)
   );
   let answer = machine
-    .http()
+    .http_to(&hub.url)
     .post(url)
     .bearer_auth(&token)
     .body(body)
@@ -168,7 +168,7 @@ pub async fn download(machine: &Machine, hub: &Hub, agent: &str, path: &str) -> 
   let token = hub_token(machine, &hub.token_file).map_err(Failed::hub)?;
   let url = format!("{}/download?agent={}&path={}", hub.url, encoded(agent), encoded(path));
   let answer = machine
-    .http()
+    .http_to(&hub.url)
     .post(url)
     .bearer_auth(&token)
     .send()

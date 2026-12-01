@@ -24,6 +24,8 @@ license = "MIT"
 [workspace.dependencies]
 axum = { version = "0.8.9", features = ["macros", "multipart", "ws"] }
 base64 = "0.22.1"
+# The base library the road between units of one machine is taken by: the socket beside a port.
+bmo-app-transport = { path = "../../base/app-sdk/crates/transport" }
 chrono = { version = "0.4.41", default-features = false, features = ["std"] }
 clap = { version = "4.5.40", features = ["derive", "env", "string"] }
 dotenvy = "0.15.7"
@@ -69,6 +71,8 @@ autotests = false
 [dev-dependencies]
 axum.workspace = true
 base64.workspace = true
+# The road between units of one machine, and the roads their serving loops stand.
+bmo-app-transport = { workspace = true, features = ["serve"] }
 bmo-node-client = { path = "crates/client" }
 bmo-node-plugin = { path = "crates/plugin" }
 clap.workspace = true

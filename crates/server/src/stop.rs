@@ -38,8 +38,9 @@ pub fn told_to_stop() -> io::Result<impl Future<Output = ()> + Send + 'static> {
   })
 }
 
-/// The service's routes served on `listener` until `stop` ends, then drained: the listener closed, the
-/// event streams ended, an idle connection closed, and a call under way given `drain` to finish.
+/// The service's routes served on `listener` and on the machine's socket beside its port until
+/// `stop` ends, then drained: the roads closed to new callers, the event streams ended, an idle
+/// connection closed, and a call under way given `drain` to finish.
 pub async fn serve(
   listener: TcpListener,
   service: Arc<Service>,
@@ -48,8 +49,12 @@ pub async fn serve(
 ) -> io::Result<Drained> {
   let stopping = service.stopping.clone();
   let draining = stopping.clone();
-  let served = axum::serve(listener, app(service))
+  // Both roads answer this router: the listener's address, and the machine's socket beside its
+  // port. The span is the bound the drain below keeps as well, so a road ends its own answers even
+  // where this loop has already reported the cut.
+  let served = bmo_app_transport::serving(listener, app(service))
     .with_graceful_shutdown(async move { draining.cancelled().await })
+    .with_stop_grace(drain)
     .into_future();
   let mut served = pin!(served);
 

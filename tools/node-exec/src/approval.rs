@@ -284,12 +284,16 @@ pub struct Questions {
 }
 
 impl Questions {
-  /// The job service at `base`, asked with `token`.
+  /// The job service at `base`, asked with `token`, on the road the base transport gives it
+  /// (bmo-app-sdk's `docs/transport.md`): its socket where one answers beside its port on this
+  /// machine, the address itself for a job service elsewhere.
   pub fn new(base: &str, token: &str) -> Self {
     Self {
       base: base.trim_end_matches('/').to_owned(),
       token: token.to_owned(),
-      http: reqwest::Client::builder().timeout(Duration::from_secs(20)).build().unwrap_or_default(),
+      http: bmo_app_transport::apply(reqwest::Client::builder().timeout(Duration::from_secs(20)), base)
+        .build()
+        .unwrap_or_default(),
     }
   }
 
@@ -309,10 +313,15 @@ impl Questions {
     let token =
       named("BMO_JOB_TOKEN").ok_or_else(|| format!("{} names no job service token", file.display()))?;
 
+    let http =
+      bmo_app_transport::apply(reqwest::Client::builder().timeout(Duration::from_secs(20)), base.as_str())
+        .build()
+        .unwrap_or_default();
+
     Ok(Self {
       base: base.trim_end_matches('/').to_owned(),
       token,
-      http: reqwest::Client::builder().timeout(Duration::from_secs(20)).build().unwrap_or_default(),
+      http,
     })
   }
 

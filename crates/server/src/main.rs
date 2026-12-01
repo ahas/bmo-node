@@ -219,7 +219,9 @@ async fn serve(config: Config) -> Result<(), String> {
 }
 
 async fn health(config: Config) -> Result<(), String> {
-  let client = NodeClient::new(&config.local_address(), &config.token)?;
+  // The health verb asks the address the service documents: that address itself carries it, not
+  // the socket beside its port (bmo-app-sdk's `docs/transport.md`).
+  let client = NodeClient::with_http(&config.local_address(), &config.token, reqwest::Client::new())?;
   let health = client.health().await.map_err(|why| why.to_string())?;
 
   if health.ready { Ok(()) } else { Err("the service is not ready".into()) }

@@ -122,7 +122,7 @@ pub fn hub_token(machine: &Machine, token_file: &str) -> Result<String, String> 
 pub async fn leave(machine: &Machine, hub: &Hub, agent: &str) -> Result<(), String> {
   let token = hub_token(machine, &hub.token_file)?;
   let answer = machine
-    .http
+    .http_to(&hub.url)
     .post(format!("{}/leave", hub.url))
     .query(&[("agent", agent)])
     .bearer_auth(token)
@@ -154,7 +154,12 @@ pub async fn ask(machine: &Machine, hub: &Hub) -> HubAnswer {
     Ok(token) => token,
     Err(detail) => return failed(NodeState::Error, detail),
   };
-  let asked = machine.http.get(format!("{}/status", hub.url)).bearer_auth(token).send().await;
+  let asked = machine
+    .http_to(&hub.url)
+    .get(format!("{}/status", hub.url))
+    .bearer_auth(token)
+    .send()
+    .await;
   let answer = match asked {
     Ok(answer) => answer,
     Err(error) => {

@@ -107,7 +107,7 @@ pub fn refused(status: u16, agent: &str, body: &Value) -> Option<String> {
 pub async fn start(machine: &Machine, hub: &Hub, agent: &str, body: &ExecBody) -> Result<HubRun, String> {
   let token = hub_token(machine, &hub.token_file)?;
   let asked = machine
-    .http()
+    .http_to(&hub.url)
     .post(format!("{}/exec?agent={}", hub.url, encoded(agent)))
     .bearer_auth(&token)
     .json(body)
@@ -185,7 +185,7 @@ impl HubRun {
     };
     let _ = self
       .machine
-      .http()
+      .http_to(&self.url)
       .post(format!("{}/cancel", self.url))
       .bearer_auth(&self.token)
       .json(&json!({ "id": id }))

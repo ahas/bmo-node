@@ -14,5 +14,6 @@ mod node_exec;
 mod nodes_tool;
 mod openapi;
 mod policy;
+mod road;
 mod server;
 mod store;

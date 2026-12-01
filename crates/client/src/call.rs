@@ -81,9 +81,15 @@ pub struct NodeClient {
 }
 
 impl NodeClient {
-  /// A client of the service at `base`, an absolute HTTP address, with a client of its own.
+  /// A client of the service at `base`, an absolute HTTP address, with a client of its own. The
+  /// road is the base's (bmo-app-sdk's `docs/transport.md`): the node service's socket where one
+  /// answers beside the port of `base` on this machine, the address itself everywhere else.
   pub fn new(base: &str, token: impl Into<String>) -> Result<Self, String> {
-    Self::with_http(base, token, reqwest::Client::new())
+    let http = bmo_app_transport::apply(reqwest::Client::builder(), base)
+      .build()
+      .map_err(|why| format!("no client can be made: {why}"))?;
+
+    Self::with_http(base, token, http)
   }
 
   /// A client of the service at `base` over the HTTP client given, which sets how it connects.
