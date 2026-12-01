@@ -214,7 +214,7 @@ async fn a_node_is_removed_only_once_the_owner_himself_chose_to_remove_that_very
 
     assert_eq!(asked[0].0["text"], removal_text("desk"));
     assert_eq!(asked[0].0["choices"], json!([REMOVE, KEEP]));
-    assert_eq!(asked[0].0["recommendation"], KEEP);
+    assert_eq!(asked[0].0["recommendation"]["answer"], KEEP);
     assert_eq!(asked[0].0["askerName"], "bmo");
   }
 

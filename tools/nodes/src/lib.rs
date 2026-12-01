@@ -30,6 +30,10 @@ pub const NOT_THE_OWNERS: &str = "only the owner's supervisors change the node l
 pub const REMOVE: &str = "Remove it";
 pub const KEEP: &str = "Keep it";
 
+// Why the tool would keep the node by itself: the answer that loses nothing is the one it can stand on while
+// nobody has said the node may go, and it is what settles the question once its wait runs out.
+const KEEP_WHY: &str = "Removing a node cannot be undone, so it is kept until the owner says it may go.";
+
 /// The fields a change may name, by their names in the route's body. The name is the key and the callers are the
 /// command's alone, so neither is among them.
 const SET_KEYS: [&str; 9] =
@@ -373,7 +377,7 @@ async fn removal(nodes: &NodeClient, ground: &Ground, session: &Session, remove:
 
   match remove.approval {
     None => {
-      return match questions.ask_choosing(&session.holder_name, &text, [REMOVE, KEEP]).await {
+      return match questions.ask_choosing(&session.holder_name, &text, [REMOVE, KEEP], KEEP_WHY).await {
         Ok(id) => Answer::refusal(format!(
           "removing {} cannot be undone, so it runs only on the owner's approval: question #{id} asks him now. Once he \
            chose \"{REMOVE}\", call again with the same name and approval {id}.",

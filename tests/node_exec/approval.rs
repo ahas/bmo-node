@@ -53,6 +53,39 @@ fn a_command_off_the_old_word_list_is_held_unless_it_is_plainly_read_only() {
   }
 }
 
+/// The job service takes a question's recommendation as an answer and a reason: the answer one of the choices
+/// word for word, the reason a line saying why the asker would take it by itself, since that answer settles the
+/// question once nobody has answered. A bare choice where the object stands is refused, and the owner is never
+/// asked about the command at all.
+#[tokio::test]
+async fn the_approval_question_recommends_one_of_its_choices_with_the_reason_it_would_take_it() {
+  let stood = owned().await;
+  let questions = stood.ground.questions.as_ref().unwrap();
+
+  let id = questions.ask("pc-agent", "pc-four", "winget install Git.Git").await.unwrap();
+
+  let asked = stood.world.questions.lock().unwrap();
+  let asked = &asked[(id - 1) as usize].0;
+  let recommendation = &asked["recommendation"];
+  let held = recommendation
+    .as_object()
+    .expect("the recommendation is an answer and a reason, never the choice on its own");
+
+  assert_eq!(held.len(), 2);
+  assert!(held.contains_key("answer") && held.contains_key("why"));
+  assert!(
+    asked["choices"].as_array().unwrap().contains(&recommendation["answer"]),
+    "the answer names one of the choices word for word: {recommendation}"
+  );
+  assert_eq!(recommendation["answer"], SKIP);
+  assert!(
+    recommendation["why"]
+      .as_str()
+      .is_some_and(|why| !why.trim().is_empty() && !why.contains('\n')),
+    "the reason is a line of its own: {recommendation}"
+  );
+}
+
 #[tokio::test]
 async fn a_command_that_changes_the_machine_runs_only_once_the_owner_chose_to_run_it() {
   let stood = owned().await;

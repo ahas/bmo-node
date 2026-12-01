@@ -12,6 +12,10 @@ use serde_json::{Value, json};
 pub const RUN: &str = "Run it";
 pub const SKIP: &str = "Do not run it";
 
+// Why the tool would take `SKIP` by itself: the answer that changes nothing is the one it can stand on while
+// nobody has said a machine may be changed, and it is what settles the question once its wait runs out.
+const SKIP_WHY: &str = "Nothing on a machine is changed until the owner says it may be.";
+
 // The tool runs PowerShell, cmd, WSL's bash and a Linux host's shell alike, and no library reads one command line
 // the same way in all of them, so the reading here is a cautious one of its own: it finds what is plainly read-only
 // in every one of them and holds everything else. A line holding a character that in one of those shells opens a
@@ -307,7 +311,7 @@ impl Questions {
 
   /// The owner asked whether to run the command, the question's number answered.
   pub async fn ask(&self, asker: &str, node: &str, command: &str) -> Result<i64, String> {
-    self.ask_choosing(asker, &asked_text(node, command), [RUN, SKIP]).await
+    self.ask_choosing(asker, &asked_text(node, command), [RUN, SKIP], SKIP_WHY).await
   }
 
   /// Whether question `id` approves the command on the node: it asks of that very command, and a person settled it
@@ -317,15 +321,22 @@ impl Questions {
     self.chosen(id, &asked_text(node, command), RUN).await
   }
 
-  /// The owner asked `text` in the asker's name, with the two choices given, the second its recommendation; the
-  /// question's number answered.
-  pub async fn ask_choosing(&self, asker: &str, text: &str, choices: [&str; 2]) -> Result<i64, String> {
+  /// The owner asked `text` in the asker's name, with the two choices given; the second is the answer the asker
+  /// would take by itself, named word for word beside `recommended_why`, the one line saying why it would, which
+  /// is what settles the question once the owner's wait runs out. The question's number answered.
+  pub async fn ask_choosing(
+    &self,
+    asker: &str,
+    text: &str,
+    choices: [&str; 2],
+    recommended_why: &str,
+  ) -> Result<i64, String> {
     let body = json!({
       "askerName": asker,
       "text": text,
       "choices": choices,
       "addressee": "person",
-      "recommendation": choices[1],
+      "recommendation": { "answer": choices[1], "why": recommended_why },
     });
     let answer = self
       .http

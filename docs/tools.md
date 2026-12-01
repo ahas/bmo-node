@@ -49,8 +49,9 @@
   command it lacks is added to it.
 - **The first call asks.** It puts a question to the owner through the job service (`POST /questions` at the
   address and with the token agency's `env/agency.env` names, `BMO_JOB_URL` and `BMO_JOB_TOKEN`), asked in the
-  caller's name, its words the node and the command, its choices "Run it" and "Do not run it", the second its
-  recommendation; and it refuses the call naming the question.
+  caller's name, its words the node and the command, its choices "Run it" and "Do not run it", its recommendation
+  the second choice named word for word beside the one line saying why the tool would take it by itself; and it
+  refuses the call naming the question.
 - **A call naming that question as `approval` runs the command** where the question asks of that very node and
   command and stands answered by a person's settling reply choosing "Run it". A question still open, one settled
   by a supervisor or by its recommendation as its due time passed, one answered otherwise, and one asking of
@@ -246,10 +247,11 @@
   naming it is refused before the service is asked. A node's callers are the command's alone and no field here.
 - **A removal is confirmed by the owner,** as a command that changes a machine is (「A command that changes a
   machine」): the first call puts a question to the owner through the job service, in the caller's name, its words
-  the node and what removing it takes away, its choices "Remove it" and "Keep it", the second its recommendation,
-  and refuses the call naming the question. A call naming that question as `approval` removes the node where the
-  question asks of that very node and a person settled it choosing "Remove it"; any other answer, a question still
-  open, or one asking of another node removes nothing, and the call is refused saying so. A hub node is removed
+  the node and what removing it takes away, its choices "Remove it" and "Keep it", its recommendation the second
+  choice named word for word beside the one line saying why the tool would take it by itself, and refuses the call
+  naming the question. A call naming that question as `approval` removes the node where the question asks of that
+  very node and a person settled it choosing "Remove it"; any other answer, a question still open, or one asking
+  of another node removes nothing, and the call is refused saying so. A hub node is removed
   with `leave` true unless the call says otherwise, so its agent does not bring it back on the next pass; the
   answer says whether the agent was sent a leave. Its entry is marked destructive.
 - **It is placed and registered as `node-exec` is,** its own `.placed/` folder and its own `bmo pocket put …
