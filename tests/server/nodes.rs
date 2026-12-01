@@ -157,6 +157,22 @@ async fn an_ssh_node_is_added_changed_and_removed_and_what_the_list_does_not_tak
   assert_eq!(stood.refused(Method::DELETE, "/nodes/lab", None).await, "not-found");
 }
 
+// A removal through the route, which is the road a screen removes by, records the hub agent beside its hub
+// so the node stays off the list while the agent attaches (docs/nodes.md, 「What a node is」).
+#[tokio::test]
+async fn a_route_removal_of_a_hub_node_records_its_agent_beside_its_hub() {
+  let stood = Stand::default().up().await;
+  let store = stood.store();
+
+  store.add_hub("http://127.0.0.1:9999", "~/hub.env", None).unwrap();
+  store.add_agent("http://127.0.0.1:9999", "box").unwrap();
+
+  stood.delete("/nodes/box").await;
+
+  assert!(store.node("box").unwrap().is_none());
+  assert_eq!(store.removed_agent("http://127.0.0.1:9999", "box").unwrap(), Some(true));
+}
+
 #[tokio::test]
 async fn a_node_s_ownership_and_account_round_trip_and_a_person_s_pc_is_monitored_by_its_account_and_reads_unknown_off()
  {

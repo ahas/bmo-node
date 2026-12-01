@@ -14,7 +14,7 @@ version 5 in the file's own `user_version`, which makes every table below with t
 the last release before 1.0.0 already holds that version and that schema, and is read as it stands. Each step
 past the baseline is applied in order where the file's version is short of it, and moves the version on:
 version 6 gives `nodes` its `machine` column and version 7 its `agent_kind` column, which stands `installed`
-for every row already listed when it is added. A file of an older version than the baseline is refused, with its
+for every row already listed when it is added, and version 8 makes the `removed_hub_agents` table. A file of an older version than the baseline is refused, with its
 version named: the last release before 1.0.0 brings it up first. One of a later version than this build reads
 is refused too. A connection to either file that meets another's
 lock waits its turn until the lock is given back, however long it is held.
@@ -28,6 +28,10 @@ lock waits its turn until the lock is given back, however long it is held.
 - **`hubs`**: one row per hub: `id` (the key, never given again once used), `url` (each listed once),
   `token_file`, `label` and `created_at`. When the table is first made it holds the local hub, `http://127.0.0.1:8791`, whose token file is the hub's environment file; the
   seed is written once, so a hub removed stays removed.
+- **`removed_hub_agents`**: one row per hub agent a person removed by hand: `hub_url` and `agent` (the key
+  pair), `removed_at`, and `noticed_at` — the moment a pass first found the agent attaching since, or none
+  until it has been said; a hand registration of the agent takes the row away (`docs/nodes.md`, 「What a node
+  is」).
 - **`hardware_samples`**: one row per machine per minute, `machine`, `at` (the minute's start) and
   `sample`, each figure's lowest, highest, sum and count as JSON; keyed by machine and minute.
 - **`hardware_rollups`**: the same per half hour, `machine`, `at` and `tally`.

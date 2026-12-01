@@ -55,6 +55,15 @@ pub trait NodeRows {
   /// machine and of the same agent kind whose agent is not attached now follows it under its new name, else
   /// one is added; its shell, its agent kind and its machine the ones the hub says.
   fn add_agent(&self, joining: &Joining<'_>) -> impl Future<Output = Result<(), Self::Error>> + Send;
+  /// Where a person removed the agent's node, the pass leaves the agent out of the list and never calls
+  /// `add_agent` for it (docs/nodes.md, 「What a node is」): `Some(true)` the first time it is read since
+  /// the removal, which the pass says once, `Some(false)` after that, and `None` where nothing stands
+  /// recorded against the agent.
+  fn removed_agent(
+    &self,
+    hub: &str,
+    agent: &str,
+  ) -> impl Future<Output = Result<Option<bool>, Self::Error>> + Send;
   /// The jake node for an agent its hub says has departed, removed; whether there was one.
   fn remove_agent(&self, hub: &str, agent: &str) -> impl Future<Output = Result<bool, Self::Error>> + Send;
   fn exists(&self, name: &str) -> impl Future<Output = Result<bool, Self::Error>> + Send;
@@ -76,18 +85,21 @@ pub struct Joining<'a> {
   pub attached: &'a [String],
 }
 
-/// What a pass came to: whether the list or any node's state moved, and how many nodes it checked.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What a pass came to: whether the list or any node's state moved, how many nodes it checked, and the
+/// lines it has to say once — the first pass to find a removed agent attaching again.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Checked {
   pub changed: bool,
   pub checked: usize,
+  pub notices: Vec<String>,
 }
 
 /// Every node checked at once, or the one named, and each outcome written to its row as it lands. A whole
-/// pass asks every hub once, adds a node for each agent attached to a listed hub that none stands for yet,
-/// removes the node of each agent a hub says has departed, and reads every jake node's state off its
-/// hub's answer. It leaves to a check still out from another pass the hub or the node that check asks, and
-/// a jake node whose hub it so left.
+/// pass asks every hub once, adds a node for each agent attached to a listed hub that none stands for yet —
+/// past every agent a person removed, which stays out of the list and is said once — removes the node of
+/// each agent a hub says has departed, and reads every jake node's state off its hub's answer. It leaves to
+/// a check still out from another pass the hub or the node that check asks, and a jake node whose hub it so
+/// left.
 pub async fn check_nodes<S: NodeRows>(
   store: &S,
   machine: &Machine,
@@ -105,6 +117,7 @@ pub async fn check_nodes<S: NodeRows>(
     return Ok(Checked {
       changed,
       checked: checks.len(),
+      notices: Vec::new(),
     });
   }
 
@@ -127,10 +140,22 @@ pub async fn check_nodes<S: NodeRows>(
 
   let before = store.list().await?.len();
   let mut removed = false;
+  let mut notices = Vec::new();
 
   // In the hubs' order and each hub's own, which is the order the new nodes stand in.
   for (hub, answer) in &asked {
     for agent in answer.agents() {
+      if let Some(first) = store.removed_agent(hub, agent).await? {
+        if first {
+          notices.push(format!(
+            "the removed agent {agent} on the hub {hub} is attaching again and stays off the list: register \
+             it again to bring its node back"
+          ));
+        }
+
+        continue;
+      }
+
       let joining = Joining {
         hub,
         agent,
@@ -176,6 +201,7 @@ pub async fn check_nodes<S: NodeRows>(
   Ok(Checked {
     changed,
     checked: taken.len(),
+    notices,
   })
 }
 

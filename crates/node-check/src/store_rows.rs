@@ -66,6 +66,10 @@ impl NodeRows for Store {
     Store::set_agent_machine(self, hub, agent, machine)
   }
 
+  async fn removed_agent(&self, hub: &str, agent: &str) -> Result<Option<bool>, Self::Error> {
+    Store::removed_agent(self, hub, agent)
+  }
+
   async fn remove_agent(&self, hub: &str, agent: &str) -> Result<bool, Self::Error> {
     Store::remove_agent(self, hub, agent)
   }

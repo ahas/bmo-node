@@ -13,10 +13,16 @@ pub const BASELINE: i64 = 5;
 
 /// The steps past the baseline, each the version it brings the store to and what it runs, in order. A node
 /// listed before its hub told which kind of agent it stands for stands as an installed one
-/// (docs/nodes.md, 「What a node is」).
-const STEPS: [(i64, &str); 2] = [
+/// (docs/nodes.md, 「What a node is」); the last step makes the table of hub agents a person removed by hand,
+/// which is what keeps their nodes off the list.
+const STEPS: [(i64, &str); 3] = [
   (6, "ALTER TABLE nodes ADD COLUMN machine TEXT"),
   (7, "ALTER TABLE nodes ADD COLUMN agent_kind TEXT NOT NULL DEFAULT 'installed'"),
+  (
+    8,
+    "CREATE TABLE removed_hub_agents (hub_url TEXT NOT NULL, agent TEXT NOT NULL, removed_at INTEGER NOT \
+     NULL, noticed_at INTEGER, PRIMARY KEY (hub_url, agent))",
+  ),
 ];
 
 /// The version this build reads: the last step's.

@@ -413,7 +413,8 @@ async fn removal(nodes: &NodeClient, ground: &Ground, session: &Session, remove:
   let said = match (hub, leave) {
     (true, true) => format!("removed {}, its agent sent a leave through its hub first", node.name),
     (true, false) => format!(
-      "removed {}; its agent was sent no leave, so the node comes back on the next pass while the agent is attached",
+      "removed {}; its agent was sent no leave, so it stays attached to its hub unlisted: registering the \
+       agent again is the only way its node comes back",
       node.name
     ),
     (false, _) => format!("removed {}", node.name),

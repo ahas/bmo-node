@@ -723,9 +723,63 @@ impl Store {
     get_on(&connection, name)?.ok_or_else(|| no_node(name))
   }
 
-  /// A node taken off the list; whether there was one.
+  /// A node taken off the list; whether there was one. Removing a hub node records the agent it stood for
+  /// beside its hub, so the agent's node stays out of the list until the agent is registered again by hand
+  /// (docs/nodes.md, 「What a node is」). A second removal of a re-registered agent records afresh, and the
+  /// record may be told once again.
   pub fn remove_node(&self, name: &str) -> Result<bool> {
-    Ok(self.connection().execute("DELETE FROM nodes WHERE name = ?1", [name])? > 0)
+    let connection = self.connection();
+    let stood = connection
+      .query_row(
+        "SELECT hub_url, agent FROM nodes WHERE name = ?1 AND kind = 'hub' AND hub_url IS NOT NULL AND agent \
+         IS NOT NULL",
+        [name],
+        |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+      )
+      .optional()?;
+
+    if connection.execute("DELETE FROM nodes WHERE name = ?1", [name])? == 0 {
+      return Ok(false);
+    }
+
+    if let Some((hub, agent)) = stood {
+      connection.execute(
+        "INSERT INTO removed_hub_agents (hub_url, agent, removed_at) VALUES (?1, ?2, ?3)
+         ON CONFLICT (hub_url, agent) DO UPDATE SET removed_at = ?3, noticed_at = NULL",
+        params![hub, agent, now_seconds()],
+      )?;
+    }
+
+    Ok(true)
+  }
+
+  /// What a pass reading the list meets in an agent its hub says is attached, where a person may have
+  /// removed its node: `None` where no removal stands recorded and the agent may join; where one does,
+  /// `Some(true)` the first time it is read since the removal — the moment is kept then, so only one read
+  /// says so — and `Some(false)` every time after (docs/nodes.md, 「What a node is」).
+  pub fn removed_agent(&self, hub: &str, agent: &str) -> Result<Option<bool>> {
+    let connection = self.connection();
+    let Some(noticed): Option<Option<i64>> = connection
+      .query_row(
+        "SELECT noticed_at FROM removed_hub_agents WHERE hub_url = ?1 AND agent = ?2",
+        [hub, agent],
+        |row| row.get(0),
+      )
+      .optional()?
+    else {
+      return Ok(None);
+    };
+
+    if noticed.is_some() {
+      return Ok(Some(false));
+    }
+
+    Ok(Some(
+      connection.execute(
+        "UPDATE removed_hub_agents SET noticed_at = ?3 WHERE hub_url = ?1 AND agent = ?2 AND noticed_at IS NULL",
+        params![hub, agent, now_seconds()],
+      )? == 1,
+    ))
   }
 
   /// The hub node for an agent attached to a hub, added last in the list where none stands for it yet,
@@ -766,6 +820,8 @@ impl Store {
   /// 「Registering and changing a node」), its ownership and callers read off the agent's name as a pass reads
   /// them, labelled as given or else by its name. Whether the hub has the agent attached is its caller's to ask
   /// first; a hub not listed, an agent a node stands for already, a name taken or a label read alike is refused.
+  /// This is the one road that lifts a hub's record of the agent's removal, so it is the only way back for an
+  /// agent a person removed (「What a node is」).
   pub fn add_hub_node(
     &self,
     name: &str,
@@ -812,6 +868,8 @@ impl Store {
     unconfused(&connection, name, name)?;
     unconfused(&connection, &label, name)?;
     self.insert_hub_node(&connection, name, &label, hub, &agent, role)?;
+    connection
+      .execute("DELETE FROM removed_hub_agents WHERE hub_url = ?1 AND agent = ?2", [hub, &agent])?;
 
     get_on(&connection, name)?.ok_or_else(|| no_node(name))
   }

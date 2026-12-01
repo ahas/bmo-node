@@ -22,7 +22,11 @@ service's API (`docs/api.md`); nothing else keeps a list of its own.
   own choosing (「Registering and changing a node」), and the pass then finds the agent standing. A hub node
   whose agent its hub says has departed leaves the list on the next pass, since the machine is gone rather
   than down. One whose agent merely dropped stays as `disconnected` until it attaches again or a person
-  removes it; one removed while its agent is still attached comes back on the next pass.
+  removes it.
+- **A hub node a person removed keeps its agent out of the list.** The removal records the name of the agent it
+  stood for beside its hub, and while that record stands no pass adds the agent again, however often it
+  attaches; the first pass that finds it attaching says so once. The record lifts only when the agent is
+  registered again by hand (「Registering and changing a node」), which is the one way the node comes back.
 - **A hub node follows its agent across a rename.** The hub names each attached agent's machine by its
   fingerprint, and the node keeps the last one it was told. An agent no hub node stands for, attached to a
   hub on which a node whose agent is not attached now holds the same fingerprint and which is of the same
@@ -188,8 +192,8 @@ service's API (`docs/api.md`); nothing else keeps a list of its own.
   - the hub refuses the token: `auth`, for every node on it;
   - the hub does not answer, or the token file cannot be read: `unreachable` or `error`, for every node
     on it.
-- **A whole pass adds the agents it finds and removes the departed** before the rows are checked. A check
-  of one node asks only what that node needs.
+- **A whole pass adds the agents it finds — past those a removal record holds out — and removes the
+  departed** before the rows are checked. A check of one node asks only what that node needs.
 - A node never checked is `unknown`. A node removed while its check was out is not written back.
 
 ## The states
@@ -234,7 +238,8 @@ routes do the same (`docs/api.md`). Every noun of the command takes the same ver
   to start the agent or to check its name, and a hub that cannot be asked is refused with what it met. An
   agent a node stands for already is refused naming that node, since it is renamed by its label. A hub that
   is not listed is refused, saying to list it with `node hub add`. A pass adds every attached agent no node
-  stands for by itself, so registering by hand is for choosing the node's name.
+  stands for by itself, so registering by hand is for choosing the node's name — and for bringing back the node
+  of an agent a person removed, which nothing else lifts (「What a node is」).
 - `node set <name>` with any of `--label`, `--role`, `--callers`, `--ownership`, `--account`, `--ssh`,
   `--port`, `--key`, `--shell` changes those fields; `--key none` clears the key path, `--role none` the
   role, `--callers none` the callers and `--account none` the account. Renaming a node is `node set <name>
@@ -246,12 +251,14 @@ routes do the same (`docs/api.md`). Every noun of the command takes the same ver
 - `node remove <name> --confirm <name>` removes a node. Removing cannot be undone and leaves every reference
   to the node, an agent's home and an account's record among them, naming nothing, so it is a confirmed step:
   without `--confirm` repeating the node's name it is refused, saying what the removal takes away and how to
-  confirm it. A hub node whose agent is still attached comes back on the next pass, so `--leave` first sends
-  the agent a leave through its hub — the hub's `POST /leave`, which has the agent uninstall itself and depart
-  — and removes the node once the hub took it; a hub that refuses, as it does for an agent not attached, or
-  cannot be reached, leaves the node listed and says why. Without a leave a hub node is removed alone, which
-  holds for good only once its agent is gone, and the answer says so. An ssh node takes no leave.
-  `DELETE /nodes/{nodeName}` with `leave=true` does the same through the service.
+  confirm it. **The removal of a hub node holds whether or not its agent is still attached:** it records the
+  agent's name beside its hub, and the pass lists no node for a recorded agent again until one is registered
+  by hand (「What a node is」). `--leave` sends the agent a leave through its hub first — the hub's
+  `POST /leave`, which has the agent uninstall itself and depart — and removes the node once the hub took it;
+  a hub that refuses, as it does for an agent not attached, or cannot be reached, leaves the node listed and
+  says why. Without a leave the node is removed alone and its agent goes on running on its machine, attached
+  to its hub and unlisted. An ssh node takes no leave. `DELETE /nodes/{nodeName}` does the same through the
+  service, with `leave=true` to send the leave first.
 - `node hub list` lists the hubs; `node hub add <control url> --token-file <path> [--label <label>]` lists a
   hub; `node hub remove <control url> --confirm <control url>` removes it with every hub node reached
   through it, confirmed as a node's removal is.

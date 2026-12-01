@@ -182,6 +182,54 @@ fn a_node_removed_is_gone_and_a_name_not_listed_is_no_removal() {
   assert_eq!(store.node("lab").unwrap(), None);
 }
 
+// A person's removal of a hub node records its agent beside its hub, is told once, and lifts only on a hand
+// registration (docs/nodes.md, 「What a node is」).
+#[test]
+fn a_removed_hub_agent_is_recorded_told_once_and_lifted_by_a_hand_registration() {
+  let scratch = scratch();
+  let store = &scratch.store;
+  let hub = "http://hub.example:8791";
+
+  store.add_hub(hub, "~/hub.env", None).unwrap();
+  store.add_agent(hub, "box").unwrap();
+  assert_eq!(store.removed_agent(hub, "box").unwrap(), None);
+
+  assert!(store.remove_node("box").unwrap());
+  assert_eq!(store.removed_agent(hub, "box").unwrap(), Some(true));
+  assert_eq!(store.removed_agent(hub, "box").unwrap(), Some(false));
+  // The record belongs to its hub: the same agent name elsewhere stands free.
+  assert_eq!(store.removed_agent("http://other.example", "box").unwrap(), None);
+
+  store.add_hub_node("back", None, None, hub, "box").unwrap();
+  assert_eq!(store.removed_agent(hub, "box").unwrap(), None);
+
+  // Removing it again records afresh, so the first look after it is told once again.
+  assert!(store.remove_node("back").unwrap());
+  assert_eq!(store.removed_agent(hub, "box").unwrap(), Some(true));
+}
+
+// Only the removal of a hub node records an agent: an ssh node's removal and an agent its hub names
+// departed leave nothing behind (docs/nodes.md, 「What a node is」).
+#[test]
+fn only_a_person_s_removal_of_a_hub_node_records_its_agent() {
+  let scratch = scratch();
+  let store = &scratch.store;
+  let hub = "http://hub.example:8791";
+
+  store.add_hub(hub, "~/hub.env", None).unwrap();
+  store.add_node("pc", None, None, login("192.0.2.4")).unwrap();
+  assert!(store.remove_node("pc").unwrap());
+  store.add_agent(hub, "box").unwrap();
+  assert!(store.remove_agent(hub, "box").unwrap());
+
+  let held: i64 = rusqlite::Connection::open(scratch.dir.path().join("node/node.db"))
+    .unwrap()
+    .query_row("SELECT COUNT(*) FROM removed_hub_agents", [], |row| row.get(0))
+    .unwrap();
+
+  assert_eq!(held, 0);
+}
+
 #[test]
 fn an_attached_agent_becomes_a_hub_node_read_with_its_hub_once() {
   let scratch = scratch();
@@ -428,7 +476,9 @@ fn a_new_file_takes_the_baseline_whole_and_every_step_past_it() {
       include_str!("../../crates/store/src/baseline.sql"),
       "ALTER TABLE nodes ADD COLUMN machine TEXT;",
       "ALTER TABLE nodes ADD COLUMN agent_kind TEXT NOT NULL DEFAULT 'installed';",
-      "PRAGMA user_version = 7;"
+      "CREATE TABLE removed_hub_agents (hub_url TEXT NOT NULL, agent TEXT NOT NULL, removed_at INTEGER NOT \
+       NULL, noticed_at INTEGER, PRIMARY KEY (hub_url, agent));",
+      "PRAGMA user_version = 8;"
     ))
     .unwrap();
 

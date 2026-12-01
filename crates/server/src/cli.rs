@@ -60,7 +60,8 @@ pub enum NodeVerb {
     /// The node's name again, which confirms the removal.
     #[arg(long)]
     confirm: Option<String>,
-    /// Sends a hub node's agent a leave through its hub first, so it does not come back on the next pass.
+    /// Sends a hub node's agent a leave through its hub first, which has the agent uninstall itself from
+    /// its machine and depart; the removal holds without it, with the agent left running and unlisted.
     #[arg(long)]
     leave: bool,
   },
@@ -537,7 +538,8 @@ pub async fn nodes(store: &Store, machine: &Machine, args: NodesArgs) -> Result<
         }
         (NodeKind::Ssh, true, ..) => return Err(format!("{name} is an ssh node, which takes no leave: remove it without --leave")),
         (NodeKind::Hub, false, Some(agent), _) => said.push(format!(
-          "{agent} was sent no leave, so {name} comes back on the next pass while it is attached: remove it with --leave to have the agent depart"
+          "{agent} was sent no leave, so it stays attached to its hub though {name} is off the list: register \
+           it again with node add to bring its node back"
         )),
         _ => {}
       }
@@ -564,7 +566,7 @@ pub async fn nodes(store: &Store, machine: &Machine, args: NodesArgs) -> Result<
         known(store, name)?;
       }
 
-      check_nodes(store, machine, name.as_deref()).await.map_err(store_refusal)?;
+      let pass = check_nodes(store, machine, name.as_deref()).await.map_err(store_refusal)?;
 
       let checked: Vec<Node> = store
         .nodes()
@@ -573,7 +575,10 @@ pub async fn nodes(store: &Store, machine: &Machine, args: NodesArgs) -> Result<
         .filter(|node| name.as_ref().is_none_or(|name| node.name == *name))
         .collect();
 
-      vec![format_node_list(&checked)]
+      let mut said = vec![format_node_list(&checked)];
+
+      said.extend(pass.notices);
+      said
     }
   })
 }

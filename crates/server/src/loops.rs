@@ -23,7 +23,11 @@ const MINUTE: Duration = Duration::from_secs(60);
 /// Every node checked, and whatever moved the list since its events last told it published: a check's
 /// state, or a node added, changed or removed by a route, the command or a hub.
 pub async fn node_pass(service: &Service) -> Result<(), store::StoreError> {
-  check_nodes(&*service.store, &service.machine, None).await?;
+  let pass = check_nodes(&*service.store, &service.machine, None).await?;
+
+  for notice in &pass.notices {
+    eprintln!("bmo-node: {notice}");
+  }
 
   service.settle_nodes()
 }

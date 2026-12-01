@@ -260,6 +260,6 @@ async fn a_hub_node_is_removed_with_its_agent_sent_a_leave_unless_the_call_says_
 
   let alone = world.call("node_remove", json!({ "name": "box", "approval": 1, "leave": false })).await;
 
-  assert!(alone.text().contains("comes back on the next pass"), "{}", alone.text());
+  assert!(alone.text().contains("stays attached to its hub unlisted"), "{}", alone.text());
   assert!(store.node("box").unwrap().is_none());
 }

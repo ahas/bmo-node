@@ -252,8 +252,10 @@
   naming the question. A call naming that question as `approval` removes the node where the question asks of that
   very node and a person settled it choosing "Remove it"; any other answer, a question still open, or one asking
   of another node removes nothing, and the call is refused saying so. A hub node is removed
-  with `leave` true unless the call says otherwise, so its agent does not bring it back on the next pass; the
-  answer says whether the agent was sent a leave. Its entry is marked destructive.
+  with `leave` true unless the call says otherwise, which also has its agent depart its machine; the answer
+  says whether the agent was sent a leave. Either way the removal holds: the removed agent stays off the list
+  while it goes on attaching, until a hand registration brings it back (`docs/nodes.md`, 「What a node is」).
+  Its entry is marked destructive.
 - **It is placed and registered as `node-exec` is,** its own `.placed/` folder and its own `bmo pocket put …
   --placed --service bmo-node --allow nodes.manage`, both in `testbed.toml`.
 

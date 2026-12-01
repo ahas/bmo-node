@@ -347,6 +347,10 @@ impl NodeRows for Rows {
     Ok(())
   }
 
+  async fn removed_agent(&self, _hub: &str, _agent: &str) -> Result<Option<bool>, Self::Error> {
+    Ok(None)
+  }
+
   async fn remove_agent(&self, hub: &str, agent: &str) -> Result<bool, Self::Error> {
     let mut nodes = self.nodes.lock().unwrap();
     let before = nodes.len();
@@ -397,7 +401,8 @@ async fn a_whole_pass_asks_each_hub_once_stands_a_node_for_each_new_agent_and_sa
     check_nodes(&rows, &machine, None).await.unwrap(),
     Checked {
       changed: true,
-      checked: 3
+      checked: 3,
+      notices: Vec::new()
     }
   );
   assert_eq!(hub.asked(), 1);
@@ -413,7 +418,8 @@ async fn a_whole_pass_asks_each_hub_once_stands_a_node_for_each_new_agent_and_sa
     check_nodes(&rows, &machine, None).await.unwrap(),
     Checked {
       changed: false,
-      checked: 3
+      checked: 3,
+      notices: Vec::new()
     }
   );
 
@@ -447,7 +453,8 @@ async fn an_agent_its_hub_says_has_departed_leaves_the_list_and_is_told_apart_wh
     check_nodes(&rows, &machine, None).await.unwrap(),
     Checked {
       changed: true,
-      checked: 1
+      checked: 1,
+      notices: Vec::new()
     }
   );
   assert_eq!(states(&rows), [("alpha".to_owned(), NodeState::Connected)]);
@@ -470,7 +477,8 @@ async fn a_pass_for_one_node_checks_that_one_alone() {
     check_nodes(&rows, &scratch.machine(), Some("agent-a")).await.unwrap(),
     Checked {
       changed: true,
-      checked: 1
+      checked: 1,
+      notices: Vec::new()
     }
   );
   assert_eq!(
@@ -505,7 +513,8 @@ async fn a_pass_over_node_s_own_store_adds_the_hub_s_agents_and_writes_every_che
     check_nodes(&store, &scratch.machine(), None).await.unwrap(),
     Checked {
       changed: true,
-      checked: 2
+      checked: 2,
+      notices: Vec::new()
     }
   );
 
@@ -523,9 +532,62 @@ async fn a_pass_over_node_s_own_store_adds_the_hub_s_agents_and_writes_every_che
     check_nodes(&store, &scratch.machine(), None).await.unwrap(),
     Checked {
       changed: false,
-      checked: 2
+      checked: 2,
+      notices: Vec::new()
     }
   );
+}
+
+// A hub node a person removed keeps its agent out of the list (docs/nodes.md, 「What a node is」): a pass
+// that finds the agent attaching adds nothing and says so once, and says nothing again after.
+#[tokio::test]
+async fn a_pass_keeps_a_removed_agent_off_the_list_while_it_attaches_and_says_so_once() {
+  let scratch = Scratch::new();
+  let hub = StoodHub::new(&["box"]).await;
+  let store = store_on(&hub);
+
+  let stood = check_nodes(&store, &scratch.machine(), None).await.unwrap();
+
+  assert!(stood.notices.is_empty());
+  assert_eq!(agents_of(&store), [("box".into(), Some("box".into()), "box".into())]);
+
+  store.remove_node("box").unwrap();
+
+  let again = check_nodes(&store, &scratch.machine(), None).await.unwrap();
+
+  assert_eq!(again.notices.len(), 1, "{:?}", again.notices);
+  assert!(again.notices[0].contains("box"), "{}", again.notices[0]);
+  assert!(store.node("box").unwrap().is_none());
+
+  let once_more = check_nodes(&store, &scratch.machine(), None).await.unwrap();
+
+  assert!(once_more.notices.is_empty());
+  assert!(store.node("box").unwrap().is_none());
+}
+
+// A hand registration is the one road back: the agent stands as the node it is registered under, and a
+// later removal is again held out and told once (docs/nodes.md, 「What a node is」).
+#[tokio::test]
+async fn a_removed_agent_registered_again_by_hand_stands_and_a_second_removal_is_told_again() {
+  let scratch = Scratch::new();
+  let hub = StoodHub::new(&["box"]).await;
+  let store = store_on(&hub);
+
+  store.add_agent(&hub.url, "box").unwrap();
+  store.remove_node("box").unwrap();
+  store.add_hub_node("chosen", None, None, &hub.url, "box").unwrap();
+
+  let pass = check_nodes(&store, &scratch.machine(), None).await.unwrap();
+
+  assert!(pass.notices.is_empty());
+  assert_eq!(agents_of(&store), [("chosen".into(), Some("box".into()), "chosen".into())]);
+
+  store.remove_node("chosen").unwrap();
+
+  let again = check_nodes(&store, &scratch.machine(), None).await.unwrap();
+
+  assert_eq!(again.notices.len(), 1, "{:?}", again.notices);
+  assert!(store.node("chosen").unwrap().is_none());
 }
 
 // A hub node's agent sent a leave through its hub (docs/nodes.md, 「Registering and changing a node」): the hub's

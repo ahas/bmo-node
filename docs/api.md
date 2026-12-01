@@ -108,7 +108,7 @@ its own.
 | `POST /nodes` | `name`, `label?`, `role?`, and either an ssh node's `host`, `user`, `port?`, `keyPath?` and `shell?`, or a hub node's `hubAddress` and `agentName` | 201 and the new node, last in the list: an ssh node `shared`; a hub node registered by hand for an agent attached to that hub (below) |
 | `GET /nodes/{nodeName}` | | the node |
 | `PATCH /nodes/{nodeName}` | any of `label`, `role`, `ownership`, `account`, `host`, `user`, `port`, `keyPath`, `shell`; null clears `keyPath`, `role` and `account` | the node; a changed address, port, login account, key or shell clears the last check; a node made `shared` loses its account; the answer carries `runningWork`, `run-to-end`: a run already on the node finishes on the login it went out on, and the change holds from the next run |
-| `DELETE /nodes/{nodeName}` | query `leave?`, `true` to send a hub node's agent a leave first | 204; a leave the hub refuses or cannot be sent is `conflict` with the hub's reason, and nothing is removed. The route is the service token's; the command and the hosted tool confirm a removal before they ask it (`docs/nodes.md`, 「Registering and changing a node」; `docs/tools.md`, 「The node tools」) |
+| `DELETE /nodes/{nodeName}` | query `leave?`, `true` to send a hub node's agent a leave first | 204; a leave the hub refuses or cannot be sent is `conflict` with the hub's reason, and nothing is removed. A removed hub node records its agent beside its hub, and the record holds the agent out of the list until it is registered again (`docs/nodes.md`, 「What a node is」). The route is the service token's; the command and the hosted tool confirm a removal before they ask it (`docs/nodes.md`, 「Registering and changing a node」; `docs/tools.md`, 「The node tools」) |
 | `GET /nodes/{nodeName}/target` | | how to reach the node (below) |
 | `POST /nodes/{nodeName}/runs` | `account`, `command`, `shell?`, `cwd?`, `env?`, `distro?` | one command run on the node for the caller, answered with its end (「Runs」) |
 | `POST /nodes/{nodeName}/file` | query `account`, `path`, `total`, `checksum`; the body the file's raw bytes | the file written on the node through its hub (「File transfer」) |
@@ -159,7 +159,8 @@ the agent's name as the hub knows it. The hub is asked before anything is writte
 `bad-field`, saying to list it first; an agent the hub does not list as attached is `bad-field`, saying to
 start it or check its name; a hub that cannot be asked is `upstream-failed` with what it met; an agent a node
 stands for already is `conflict` naming that node, which is renamed by its label; and ssh fields beside them,
-or one of the two without the other, are `bad-field`. A label another node reads alike with is `label-taken`
+or one of the two without the other, are `bad-field`. A hand registration is also the one road back for an
+agent a person removed: it lifts the hub's record of the removal, which a passing agent cannot (`docs/nodes.md`, 「What a node is」). A label another node reads alike with is `label-taken`
 on the add and the change alike, naming that node. A hub node takes `label`, `role`, `ownership` and `account` alone. An `account` that is not
 a decimal number, or one given to a node left or made `shared`, is `bad-field`. A node's `callers` are written by the command
 alone, or by the configuration as a personal node joins, never by a route, so no caller lets itself onto a node
