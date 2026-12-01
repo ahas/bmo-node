@@ -576,3 +576,77 @@ async fn the_rust_client_moves_one_file_each_way_as_the_caller_it_is_built_with(
 
   assert_eq!((total, held.as_slice()), (FILE.len() as u64, FILE));
 }
+
+/// The SHA-256 of `FILE` in lowercase hex, as a transfer here verifies it.
+const FILE_SHA256: &str = "c2097f55f01fc297fc7f4acf21438123e06e4d409a818524428534e850642f4f";
+
+/// `POST /nodes/{node}/file` with `FILE` and `checksum`, asked as the tester for account 4.
+async fn put_here(moved: &Moved, node: &str, path: &str, checksum: &str) -> (StatusCode, Value) {
+  let answer = moved
+    .stood
+    .client
+    .post(format!("{}/nodes/{node}/file", moved.stood.base))
+    .bearer_auth(TESTER.1)
+    .query(&[
+      ("account", "4"),
+      ("path", path),
+      ("total", &FILE.len().to_string()),
+      ("checksum", checksum),
+    ])
+    .body(FILE.to_vec())
+    .send()
+    .await
+    .unwrap();
+  let status = answer.status();
+  let text = answer.text().await.unwrap();
+
+  (status, serde_json::from_str(&text).unwrap_or(Value::String(text)))
+}
+
+#[tokio::test]
+async fn a_transfer_on_the_node_that_is_this_machine_is_made_here_and_verified() {
+  let moved = stand().await;
+  let user = std::env::var("USER").expect("the tests run under a named user");
+
+  moved
+    .stood
+    .store()
+    .add_node("desk-here", None, None, SshLogin::new("127.0.0.1", user.as_str()))
+    .unwrap();
+  moved.stood.store().set_callers("desk-here", Some(TESTER.0.into())).unwrap();
+
+  let folder = tempfile::tempdir().unwrap();
+  let path = folder.path().join("notes.txt").display().to_string();
+
+  // Bytes that do not match their checksum are refused and leave nothing at the path.
+  let (status, body) = put_here(&moved, "desk-here", &path, CHECKSUM).await;
+
+  assert_eq!(status, StatusCode::BAD_GATEWAY, "{body}");
+  assert!(!std::path::Path::new(&path).exists());
+  assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 0, "no temporary file is left");
+
+  let (status, body) = put_here(&moved, "desk-here", &path, FILE_SHA256).await;
+
+  assert_eq!(status, StatusCode::OK, "{body}");
+  assert_eq!(std::fs::read(&path).unwrap(), FILE);
+
+  let (status, headers, bytes) = moved.take(TESTER.1, "desk-here", "4", &path).await;
+
+  assert_eq!(status, StatusCode::OK);
+  assert_eq!(headers["content-length"], FILE.len().to_string().as_str());
+  assert_eq!(bytes, FILE);
+
+  // A folder that is not there is the caller's bad request, and nothing standing at a path is not found.
+  let missing = folder.path().join("none").join("notes.txt").display().to_string();
+  let (status, _) = put_here(&moved, "desk-here", &missing, FILE_SHA256).await;
+
+  assert_eq!(status, StatusCode::BAD_REQUEST);
+
+  let (status, _, _) = moved
+    .take(TESTER.1, "desk-here", "4", &folder.path().join("gone.txt").display().to_string())
+    .await;
+
+  assert_eq!(status, StatusCode::NOT_FOUND);
+  assert!(moved.asked.puts.lock().unwrap().is_empty(), "no hub is asked for this machine");
+  assert!(moved.asked.takes.lock().unwrap().is_empty());
+}

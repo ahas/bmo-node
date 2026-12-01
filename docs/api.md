@@ -168,8 +168,9 @@ alone, or by the configuration as a personal node joins, never by a route, so no
 
 ### Runs
 
-A run is one command a caller runs on a hub node through the node's hub, for a person whose own node it is,
-answered with the command's end. It is a computation that keeps nothing: the service records no run.
+A run is one command a caller runs on a hub node through the node's hub, or here on the node that is this
+machine, for a person whose own node it is, answered with the command's end. It is a computation that keeps
+nothing: the service records no run.
 
 - **The caller is named by its own token,** one of the callers the configuration lists (「Configuration」). The
   service's own token names no caller and is refused here `forbidden`; a token neither is `unauthorized`.
@@ -180,12 +181,20 @@ answered with the command's end. It is a computation that keeps nothing: the ser
 - **What is checked, in this order,** before the hub is asked anything:
   1. a node no row holds is `not-found`;
   2. a node whose `callers` do not name the caller is `forbidden`, the error naming the node and the caller;
-  3. an ssh node is `not-a-hub-node`: it is reached over its own login with its target's `sshArgs`;
+  3. an ssh node is `not-a-hub-node`: it is reached over its own login with its target's `sshArgs`. The one
+     ssh node a run goes to is the node that is this machine (`docs/nodes.md`, 「This machine」) whose login
+     `user` is the user the service runs as, which is reached here (below);
   4. the node's owners are read (`docs/nodes.md`, 「A person's node」), and a node whose owners do not hold
      `account` is `forbidden`, the error naming the node, its owners or that it has none, and the account. An
      owners' read that is not configured lets no run through and is `forbidden` saying so; one that does not
      answer, or answers something that does not read, is `upstream-failed`, the error naming the status and
      what the answer said, and never that the node is no one's.
+- **A run on the node that is this machine is made here,** as the service's own user, with no hub between: the
+  command in that user's login shell (`bash -lc`), its `cwd` and `env` laid over the service's environment,
+  its whole tree in a process group of its own, and the last 64 KiB of each stream kept, as a hub's Linux
+  agent makes a run. It takes the Linux shell alone: a run naming `powershell` or `wsl` there is
+  `upstream-failed` saying so. A run still going after ten minutes has its tree ended, the terminate signal
+  first and the kill five seconds after, and is answered with the signal that ended it.
 - **The answer** is 200 and the run as the hosted tool answers it (`docs/tools.md`, 「A call」): `node`, the
   `shell` it ran in, `exitCode`, null where the hub reports none, `signal`, the signal that ended it, or null,
   and `stdout` and `stderr` as text, each its last 64 KiB, with `stdoutCut` and `stderrCut` saying where more
@@ -199,9 +208,9 @@ answered with the command's end. It is a computation that keeps nothing: the ser
 
 ### File transfer
 
-A file transfer moves one file's bytes to or from a hub node through the node's hub, for a person whose own
-node it is. It is the hub's own transfer relayed: the service holds no file, no part of one, and no record of
-a transfer.
+A file transfer moves one file's bytes to or from a hub node through the node's hub, or here on the node that is
+this machine, for a person whose own node it is. Through a hub it is the hub's own transfer relayed: the service
+holds no file, no part of one, and no record of a transfer.
 
 - **The caller is named by its own token,** as on a run. The service's own token names no caller and is
   refused here `forbidden`; a token neither is `unauthorized`.
@@ -214,7 +223,8 @@ a transfer.
   same refusals (「Runs」):
   1. a node no row holds is `not-found`;
   2. a node whose `callers` do not name the caller is `forbidden`, the error naming the node and the caller;
-  3. an ssh node is `not-a-hub-node`: it is reached over its own login with its target's `sshArgs`;
+  3. an ssh node is `not-a-hub-node`: it is reached over its own login with its target's `sshArgs`, but for
+     the node that is this machine reached as the service's own user, as on a run;
   4. the node's owners are read (`docs/nodes.md`, 「A person's node」), and a node whose owners do not hold
      `account` is `forbidden`, the error naming the node, its owners or that it has none, and the account. An
      owners' read that is not configured lets no transfer through and is `forbidden` saying so; one that does
@@ -225,8 +235,14 @@ a transfer.
   aimed at the node's agent. The agent writes an upload at a temporary path and moves it into place only once
   the bytes it assembled match the declared `total` and `checksum`, and it ends a download only once it has
   sent them whole; the service adds no check of its own and keeps nothing of either.
+- **On the node that is this machine the transfer is made here,** as the service's own user, on a whole path
+  alone: an upload is written at a temporary path beside its own and moved into place only once its bytes match
+  the declared `total` and `checksum`, and a download is read whole and answered with its length. The refusals
+  are the same as through a hub: a path that is not whole, a folder that is not there, or a place the user may
+  not write or read is `bad-request`; nothing at the path is `not-found`; bytes that did not verify are
+  `upstream-failed`.
 - **An upload's answer** is 200 and `node`, `path`, `total` and `checksum`, once the hub's agent has
-  acknowledged the verified write.
+  acknowledged the verified write, or the write here was verified and put in place.
 - **A download's answer** is 200 `application/octet-stream` with `Content-Length` the file's byte count and
   its bytes streamed, the answer ending when the hub says the file is whole.
 - **What the hub or its agent refuses before any byte is written or read is answered as a refusal,** the error

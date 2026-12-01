@@ -18,6 +18,7 @@ use node_server::config::Caller;
 use node_server::owners::OwnersRead;
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
+use store::nodes::SshLogin;
 
 use super::support::{Stand, Stood, TOKEN};
 
@@ -264,4 +265,77 @@ async fn an_owners_read_that_fails_names_what_it_answered_rather_than_naming_no_
     listless,
     Err(r#"the owners' read answered no owners list: {"node":"pc-four"}"#.to_owned())
   );
+}
+
+/// The user the service runs as, which a node that is this machine must log in as to be run on here.
+fn own_user() -> String {
+  std::env::var("USER").expect("the tests run under a named user")
+}
+
+#[tokio::test]
+async fn a_run_on_the_node_that_is_this_machine_is_made_here_as_the_service_s_own_user() {
+  let ran = stand().await;
+  let store = ran.stood.store();
+
+  store.add_node("desk-here", None, None, SshLogin::new("127.0.0.1", own_user())).unwrap();
+  store.set_callers("desk-here", Some(GRANTED.0.into())).unwrap();
+
+  let folder = tempfile::tempdir().unwrap();
+  let body = json!({
+    "account": "4",
+    "command": "printf 'out %s' \"$PWD $HERE_WORD\"; printf 'err' >&2; exit 3",
+    "cwd": folder.path(),
+    "env": { "HERE_WORD": "said" },
+  });
+  let (status, body) = ran
+    .stood
+    .ask_with(Some(GRANTED.1), Method::POST, "/nodes/desk-here/runs", Some(body))
+    .await;
+
+  assert_eq!(status, StatusCode::OK, "{body}");
+  assert_eq!(body["node"], "desk-here");
+  assert_eq!(body["shell"], "linux");
+  assert_eq!(body["exitCode"], 3);
+  assert_eq!(body["signal"], Value::Null);
+  assert_eq!(body["stdout"], format!("out {} said", folder.path().display()));
+  assert_eq!(body["stderr"], "err");
+  assert!(ran.asked.execs.lock().unwrap().is_empty(), "no hub is asked for this machine");
+  assert_eq!(ran.asked.reads.lock().unwrap().len(), 1, "its owners are read as any node's");
+}
+
+#[tokio::test]
+async fn this_machine_s_node_logging_in_as_another_user_is_refused_as_an_ssh_node() {
+  let ran = stand().await;
+  let store = ran.stood.store();
+
+  store
+    .add_node("desk-other", None, None, SshLogin::new("127.0.0.1", "someone-else"))
+    .unwrap();
+  store.set_callers("desk-other", Some(GRANTED.0.into())).unwrap();
+
+  let body = json!({ "account": "4", "command": "echo hello" });
+  let (status, body) = ran
+    .stood
+    .ask_with(Some(GRANTED.1), Method::POST, "/nodes/desk-other/runs", Some(body))
+    .await;
+
+  assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+  assert_eq!(body["code"], "not-a-hub-node");
+}
+
+#[tokio::test]
+async fn a_run_on_this_machine_s_node_for_a_person_whose_node_it_is_not_is_refused() {
+  let ran = stand().await;
+  let store = ran.stood.store();
+
+  store.add_node("desk-here", None, None, SshLogin::new("127.0.0.1", own_user())).unwrap();
+  store.set_callers("desk-here", Some(GRANTED.0.into())).unwrap();
+
+  let body = json!({ "account": "9", "command": "echo hello" });
+  let (status, body) = ran
+    .stood
+    .ask_with(Some(GRANTED.1), Method::POST, "/nodes/desk-here/runs", Some(body))
+    .await;
+
+  assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
 }

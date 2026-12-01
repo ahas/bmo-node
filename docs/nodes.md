@@ -219,6 +219,10 @@ service's API (`docs/api.md`); nothing else keeps a list of its own.
   its hub's address says nothing of where its agent runs.
 - A loopback address is taken at its word, so a node reached through a tunnel ending on this machine's
   loopback is registered by an address of its own instead.
+- **A caller's run and file transfer on this machine are made here,** where its node's login is the user the
+  service runs as, so a program the platform keeps on a person's node runs on the administrator's own machine
+  with no hub agent there and no network between (`docs/api.md`, 「Runs」 and 「File transfer」). Its callers
+  and its owners are judged as any node's.
 
 ## Registering and changing a node
 

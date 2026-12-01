@@ -82,11 +82,17 @@ impl Doing {
   }
 }
 
-/// A node a caller was let to: its row, and the hub and the agent its road goes through.
+/// A node a caller was let to: its row, and the road a run or a transfer takes there.
 pub struct Reached {
   pub node: Node,
-  pub hub: Hub,
-  pub agent: String,
+  pub road: Road,
+}
+
+/// How a node is reached for a run or a file transfer: through its hub to its agent, or here, on the node that is
+/// this machine reached by the service's own user (docs/api.md, 「Runs」).
+pub enum Road {
+  Hub { hub: Hub, agent: String },
+  Here,
 }
 
 pub fn router(service: Arc<Service>) -> Router {
@@ -178,7 +184,19 @@ pub async fn let_through(
 
   let_in(&node, caller, doing)?;
 
-  if node.kind != NodeKind::Hub {
+  let road = if node.kind == NodeKind::Hub {
+    Road::Hub {
+      hub: Hub {
+        url: node.hub_url.clone().ok_or_else(|| incomplete(name))?,
+        token_file: node.token_file.clone().ok_or_else(|| incomplete(name))?,
+      },
+      agent: node.agent.clone().ok_or_else(|| incomplete(name))?,
+    }
+  } else if crate::views::is_this_machine(&node, &service.here)
+    && crate::here::runs_as(node.user.as_deref())
+  {
+    Road::Here
+  } else {
     return Err(Reply::new(
       ErrorCode::NotAHubNode,
       format!(
@@ -186,16 +204,8 @@ pub async fn let_through(
         doing.thing()
       ),
     ));
-  }
-
-  let reached = Reached {
-    hub: Hub {
-      url: node.hub_url.clone().ok_or_else(|| incomplete(name))?,
-      token_file: node.token_file.clone().ok_or_else(|| incomplete(name))?,
-    },
-    agent: node.agent.clone().ok_or_else(|| incomplete(name))?,
-    node,
   };
+  let reached = Reached { node, road };
 
   owned(service, name, caller, account, doing).await?;
 

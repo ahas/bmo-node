@@ -19,6 +19,7 @@ chrono.workspace = true
 clap.workspace = true
 futures-util.workspace = true
 hardware = { path = "../hardware" }
+libc.workspace = true
 node-check = { path = "../node-check" }
 percent-encoding.workspace = true
 policy = { path = "../policy" }
@@ -26,6 +27,7 @@ reqwest.workspace = true
 rmcp.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 store = { path = "../store" }
 subtle.workspace = true
 sysinfo.workspace = true
