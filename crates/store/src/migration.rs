@@ -11,8 +11,13 @@ pub const HUB_SEED: (&str, &str) = ("http://127.0.0.1:8791", "~/.local/share/jak
 /// The baseline's version.
 pub const BASELINE: i64 = 5;
 
-/// The steps past the baseline, each the version it brings the store to and what it runs, in order.
-const STEPS: [(i64, &str); 1] = [(6, "ALTER TABLE nodes ADD COLUMN machine TEXT")];
+/// The steps past the baseline, each the version it brings the store to and what it runs, in order. A node
+/// listed before its hub told which kind of agent it stands for stands as an installed one
+/// (docs/nodes.md, 「What a node is」).
+const STEPS: [(i64, &str); 2] = [
+  (6, "ALTER TABLE nodes ADD COLUMN machine TEXT"),
+  (7, "ALTER TABLE nodes ADD COLUMN agent_kind TEXT NOT NULL DEFAULT 'installed'"),
+];
 
 /// The version this build reads: the last step's.
 pub const VERSION: i64 = STEPS[STEPS.len() - 1].0;

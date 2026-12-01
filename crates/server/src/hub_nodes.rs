@@ -19,9 +19,9 @@ pub struct HubNode {
   pub agent: String,
 }
 
-/// The agent registered as a hub node once its hub says it is attached, its shell and its machine as the hub
-/// says them; refused, with the step past the refusal, where the hub is not listed, cannot be asked or does not
-/// list the agent as attached, and where the store refuses the node.
+/// The agent registered as a hub node once its hub says it is attached, its shell, its agent kind and its
+/// machine as the hub says them; refused, with the step past the refusal, where the hub is not listed,
+/// cannot be asked or does not list the agent as attached, and where the store refuses the node.
 pub async fn register(store: &Store, machine: &Machine, asked: HubNode) -> Result<Node, StoreError> {
   let Some(listed) = store.hub_at(&asked.hub)? else {
     return Err(StoreError::refused(
@@ -68,6 +68,7 @@ pub async fn register(store: &Store, machine: &Machine, asked: HubNode) -> Resul
   let node = store.add_hub_node(&asked.name, asked.label.as_deref(), asked.role, &hub.url, &asked.agent)?;
 
   store.set_agent_shell(&hub.url, &asked.agent, answer.shell_of(&asked.agent))?;
+  store.set_agent_kind(&hub.url, &asked.agent, answer.agent_kind_of(&asked.agent))?;
   store.set_agent_machine(&hub.url, &asked.agent, answer.machine_of(&asked.agent))?;
 
   Ok(store.node(&node.name)?.unwrap_or(node))

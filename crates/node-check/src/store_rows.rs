@@ -48,11 +48,12 @@ impl NodeRows for Store {
       hub,
       agent,
       shell,
+      agent_kind,
       machine,
       attached,
     } = *joining;
     let followed = match machine {
-      Some(machine) => self.follow_agent(hub, agent, machine, attached)?,
+      Some(machine) => self.follow_agent(hub, agent, machine, agent_kind, attached)?,
       None => None,
     };
 
@@ -61,6 +62,7 @@ impl NodeRows for Store {
     }
 
     Store::set_agent_shell(self, hub, agent, shell)?;
+    Store::set_agent_kind(self, hub, agent, agent_kind)?;
     Store::set_agent_machine(self, hub, agent, machine)
   }
 

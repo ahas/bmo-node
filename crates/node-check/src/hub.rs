@@ -13,6 +13,10 @@ use crate::{Machine, Met, NodeState, last_line};
 // The key a hub's token file holds its control token under.
 const TOKEN_KEY: &str = "JAKE_CONTROL_TOKEN";
 
+/// The start of the version a desktop app's built-in agent reports to its hub, which tells it from the
+/// installed agent it can stand beside on one machine (docs/nodes.md, 「What a node is」).
+const DESKTOP_VERSION_PREFIX: &str = "desktop-";
+
 /// What a hub said when asked which agents are attached to it, and which have departed — been
 /// uninstalled, which a hub tells apart from merely dropping — or what every node reached through it
 /// met when it could not be asked.
@@ -27,6 +31,9 @@ pub enum HubAnswer {
     // The attached agents on a Windows host: those offering PowerShell and no Linux shell.
     #[serde(default)]
     windows: Vec<String>,
+    // The attached agents that are a desktop app's built-in agent rather than an installed one.
+    #[serde(default)]
+    desktop: Vec<String>,
     // Each attached agent's machine fingerprint, where its hello carried one.
     #[serde(default)]
     machines: BTreeMap<String, String>,
@@ -61,6 +68,16 @@ impl HubAnswer {
     match self {
       Self::Attached { windows, .. } if windows.iter().any(|one| one == agent) => "powershell",
       _ => "posix",
+    }
+  }
+
+  /// Which of one machine's two agents an attached agent is (docs/nodes.md, 「What a node is」): `desktop`
+  /// for a desktop app's built-in agent, and `installed` for the other, which is what an agent the hub
+  /// gives no version for is read as.
+  pub fn agent_kind_of(&self, agent: &str) -> &'static str {
+    match self {
+      Self::Attached { desktop, .. } if desktop.iter().any(|one| one == agent) => "desktop",
+      _ => "installed",
     }
   }
 
@@ -182,6 +199,17 @@ pub async fn ask(machine: &Machine, hub: &Hub) -> HubAnswer {
     .filter_map(|agent| agent.get("name").and_then(Value::as_str).map(str::to_owned))
     .collect();
 
+  let desktop = agents
+    .iter()
+    .filter(|agent| {
+      agent
+        .get("agentVersion")
+        .and_then(Value::as_str)
+        .is_some_and(|version| version.starts_with(DESKTOP_VERSION_PREFIX))
+    })
+    .filter_map(|agent| agent.get("name").and_then(Value::as_str).map(str::to_owned))
+    .collect();
+
   let machines = agents
     .iter()
     .filter_map(|agent| {
@@ -196,6 +224,7 @@ pub async fn ask(machine: &Machine, hub: &Hub) -> HubAnswer {
     agents: names(agents),
     departed: departed.map(|list| names(list)).unwrap_or_default(),
     windows,
+    desktop,
     machines,
   }
 }

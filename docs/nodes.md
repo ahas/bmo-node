@@ -25,10 +25,16 @@ service's API (`docs/api.md`); nothing else keeps a list of its own.
   removes it; one removed while its agent is still attached comes back on the next pass.
 - **A hub node follows its agent across a rename.** The hub names each attached agent's machine by its
   fingerprint, and the node keeps the last one it was told. An agent no hub node stands for, attached to a
-  hub on which a node whose agent is not attached now holds the same fingerprint, is that node's agent under
-  a new name: the node takes the new agent name and keeps its own name, its label, its ownership, its role
-  and its callers, so nothing that names the node loses it. A label that was still the old agent's name
-  becomes the new one's.
+  hub on which a node whose agent is not attached now holds the same fingerprint and which is of the same
+  kind as that node's agent, is that node's agent under a new name: the node takes the new agent name and
+  keeps its own name, its label, its ownership, its role and its callers, so nothing that names the node
+  loses it. A label that was still the old agent's name becomes the new one's.
+- **The follow tells one machine's two agents apart.** A machine can run two agents of one hub at a time —
+  an installed agent and a desktop app's built-in agent — and both name it with the same fingerprint. The
+  hub reports each agent's version, and a built-in agent's starts with `desktop-`; the node keeps which of
+  the two its agent is. A node follows only an agent of the kind it already stands for, so a built-in agent
+  never takes the row of an installed agent that has only dropped off, nor an installed agent the row of a
+  built-in one: the other agent of a machine joins the list as a node of its own.
 
 ## What a row holds
 
@@ -49,9 +55,12 @@ service's API (`docs/api.md`); nothing else keeps a list of its own.
   Windows machine」). A node with no key path offers whatever the account's own SSH configuration
   offers.
 - For a hub node: `agent`, the agent's name exactly as the hub knows it, `hub_url`, the hub it is
-  reached through, and `machine`, the fingerprint of the machine the hub last said the agent runs on, or
-  none where it said none. The token file is the hub's. Its `shell` is the language its agent's host runs a command
-  in, read off the shells the hub says the agent offers (its capabilities `exec:<shell>`) on every pass:
+  reached through, `machine`, the fingerprint of the machine the hub last said the agent runs on, or none
+  where it said none, and `agent_kind`, whether the agent it stands for is a desktop app's built-in agent
+  (`desktop`) or an installed one (`installed`), read off the version the hub reports on every pass; a hub
+  reporting no version for an agent gives `installed` (「What a node is」). The token file is the hub's.
+  Its `shell` is the language its agent's host runs a command in, read off the shells the hub says the
+  agent offers (its capabilities `exec:<shell>`) on every pass:
   `powershell` for an agent that offers PowerShell and no Linux shell — a Windows host —, `posix` otherwise.
 - A hub: `id`, its key, `url`, its control address, `token_file`, the environment file whose
   `JAKE_CONTROL_TOKEN` line holds the control token, and `label`, what a person reads, or none.

@@ -304,7 +304,7 @@ async fn a_hub_s_answer_names_its_agents_or_what_its_nodes_met() {
   assert_eq!(answer.agents(), ["agent_a", "alpha"]);
   assert_eq!(
     serde_json::to_value(&answer).unwrap(),
-    json!({ "agents": ["agent_a", "alpha"], "departed": [], "windows": [], "machines": {} })
+    json!({ "agents": ["agent_a", "alpha"], "departed": [], "windows": [], "desktop": [], "machines": {} })
   );
   // An answer handed back from another program, which names no departures for a hub without a record.
   assert_eq!(
@@ -611,9 +611,59 @@ async fn a_hub_s_agent_offering_powershell_and_no_linux_shell_is_read_as_windows
   assert_eq!((answer.shell_of("win_a"), answer.shell_of("lin_a")), ("powershell", "posix"));
 }
 
+// An agent reporting its version under the desktop prefix is a desktop app's built-in one; every other
+// agent, one the hub gives no version for included, is an installed one (docs/nodes.md, 「What a row
+// holds」).
+#[tokio::test]
+async fn a_hub_s_agent_reporting_a_desktop_version_is_read_as_a_built_in_one() {
+  let scratch = Scratch::new();
+  let stood = StoodHub::new(&[]).await;
+
+  stood.answer(
+    StatusCode::OK,
+    json!({ "agents": [
+      { "name": "desk", "agentVersion": "desktop-1.4.0" },
+      { "name": "box_wsl", "agentVersion": "1.4.0" },
+      { "name": "older_agent" }
+    ] }),
+  );
+
+  let answer = hub::ask(
+    &scratch.machine(),
+    &Hub {
+      url: stood.url.clone(),
+      token_file: "~/.local/share/jake/hub.env".into(),
+    },
+  )
+  .await;
+
+  assert_eq!(
+    (
+      answer.agent_kind_of("desk"),
+      answer.agent_kind_of("box_wsl"),
+      answer.agent_kind_of("older_agent"),
+      answer.agent_kind_of("nowhere"),
+    ),
+    ("desktop", "installed", "installed", "installed")
+  );
+}
+
 // The hub's status naming each agent's machine, as the real one does.
 fn on_machines(agents: &[(&str, &str)]) -> Value {
   json!({ "agents": agents.iter().map(|(name, machine)| json!({ "name": name, "machine": machine })).collect::<Vec<_>>() })
+}
+
+// The same naming each agent's machine and the version it reports, so that a built-in agent's `desktop-`
+// one tells it from an installed agent standing on the same machine.
+fn on_versions(agents: &[(&str, &str, &str)]) -> Value {
+  json!({
+    "agents": agents
+      .iter()
+      .map(|(name, machine, version)| {
+        json!({ "name": name, "machine": machine, "agentVersion": version })
+      })
+      .collect::<Vec<_>>()
+  })
 }
 
 /// node's own store with the stood hub as its one hub.
@@ -690,6 +740,100 @@ async fn an_agent_on_a_machine_whose_node_s_agent_is_still_attached_is_a_node_of
     [
       ("box".into(), Some("box".into()), "box".into()),
       ("box-wsl".into(), Some("box-wsl".into()), "box-wsl".into())
+    ]
+  );
+}
+
+// A desktop app's built-in agent on the machine of an installed agent whose node is listed takes a node of
+// its own, even while that installed agent has merely dropped off and holds the same fingerprint
+// (docs/nodes.md, 「What a node is」).
+#[tokio::test]
+async fn a_built_in_agent_never_takes_the_node_of_an_installed_agent_that_only_dropped_off() {
+  let scratch = Scratch::new();
+  let hub = StoodHub::new(&[]).await;
+  let store = store_on(&hub);
+
+  hub.answer(StatusCode::OK, on_versions(&[("box_wsl", "pc-1", "1.4.0")]));
+  check_nodes(&store, &scratch.machine(), None).await.unwrap();
+
+  hub.answer(StatusCode::OK, on_versions(&[("box_desk", "pc-1", "desktop-1.4.0")]));
+  check_nodes(&store, &scratch.machine(), None).await.unwrap();
+
+  assert_eq!(
+    agents_of(&store),
+    [
+      ("box-wsl".into(), Some("box_wsl".into()), "box_wsl".into()),
+      ("box-desk".into(), Some("box_desk".into()), "box_desk".into()),
+    ]
+  );
+  let dropped = store.node("box-wsl").unwrap().unwrap();
+
+  assert_eq!(dropped.state, NodeState::Disconnected);
+  assert_eq!(dropped.machine.as_deref(), Some("pc-1"));
+  assert_eq!(store.node("box-desk").unwrap().unwrap().state, NodeState::Connected);
+}
+
+// The other way about: an installed agent takes no built-in agent's node either, so a machine's built-in
+// agent keeps the row a person named it by.
+#[tokio::test]
+async fn an_installed_agent_never_takes_the_node_of_a_built_in_agent_that_only_dropped_off() {
+  let scratch = Scratch::new();
+  let hub = StoodHub::new(&[]).await;
+  let store = store_on(&hub);
+
+  hub.answer(StatusCode::OK, on_versions(&[("box_desk", "pc-1", "desktop-1.4.0")]));
+  check_nodes(&store, &scratch.machine(), None).await.unwrap();
+  store
+    .update_node(
+      "box-desk",
+      store::nodes::NodeChanges {
+        label: Some("Desk PC".into()),
+        ..Default::default()
+      },
+    )
+    .unwrap();
+
+  hub.answer(StatusCode::OK, on_versions(&[("box_wsl", "pc-1", "1.4.0")]));
+  check_nodes(&store, &scratch.machine(), None).await.unwrap();
+
+  assert_eq!(
+    agents_of(&store),
+    [
+      ("box-desk".into(), Some("box_desk".into()), "Desk PC".into()),
+      ("box-wsl".into(), Some("box_wsl".into()), "box_wsl".into()),
+    ]
+  );
+  assert_eq!(store.node("box-desk").unwrap().unwrap().state, NodeState::Disconnected);
+  assert_eq!(store.node("box-wsl").unwrap().unwrap().state, NodeState::Connected);
+}
+
+// Both agents of one machine gone and their successors attached: each node follows the agent of its own
+// kind, which is what an ordinary rename of either does.
+#[tokio::test]
+async fn each_agent_of_one_machine_follows_the_node_of_its_own_kind_across_a_rename() {
+  let scratch = Scratch::new();
+  let hub = StoodHub::new(&[]).await;
+  let store = store_on(&hub);
+
+  hub.answer(
+    StatusCode::OK,
+    on_versions(&[("box_wsl", "pc-1", "1.4.0"), ("box_desk", "pc-1", "desktop-1.4.0")]),
+  );
+  check_nodes(&store, &scratch.machine(), None).await.unwrap();
+
+  // The built-in agent is asked about first, so a follow that did not weigh the kind would take the
+  // installed agent's row, the node standing first in the list.
+  hub.answer(
+    StatusCode::OK,
+    on_versions(&[("box_desk_two", "pc-1", "desktop-1.5.0"), ("box_wsl_two", "pc-1", "1.5.0")]),
+  );
+  check_nodes(&store, &scratch.machine(), None).await.unwrap();
+
+  assert_eq!(
+    agents_of(&store),
+    [
+      ("box-wsl".into(), Some("box_wsl_two".into()), "box_wsl_two".into()),
+      ("box-desk".into(), Some("box_desk_two".into()), "box_desk_two".into()),
     ]
   );
 }

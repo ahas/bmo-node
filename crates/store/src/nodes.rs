@@ -840,14 +840,16 @@ impl Store {
   }
 
   /// An agent no node stands for taken as the agent of the hub node on the same hub that holds the same machine's
-  /// fingerprint and whose own agent is not among those attached now: the same machine's agent under a new name
-  /// (docs/nodes.md, 「What a node is」). The node keeps its name and all it holds; a label that was its old agent's
-  /// name becomes the new one's. The name of the node that followed, where one did.
+  /// fingerprint, stands for an agent of the kind the joining one is, and has an agent that is not among those
+  /// attached now: the same machine's agent under a new name (docs/nodes.md, 「What a node is」). The node keeps its
+  /// name and all it holds; a label that was its old agent's name becomes the new one's. The name of the node that
+  /// followed, where one did.
   pub fn follow_agent(
     &self,
     hub: &str,
     agent: &str,
     machine: &str,
+    agent_kind: &str,
     attached: &[String],
   ) -> Result<Option<String>> {
     let connection = self.connection();
@@ -859,11 +861,12 @@ impl Store {
     let rows = {
       let mut query = connection.prepare(
         "SELECT name, agent, label FROM nodes WHERE kind = 'hub' AND hub_url = ?1 AND machine = ?2
+         AND agent_kind = ?3
          ORDER BY position, name",
       )?;
 
       query
-        .query_map([hub, machine], |row| {
+        .query_map(params![hub, machine, agent_kind], |row| {
           Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?, row.get::<_, String>(2)?))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?
@@ -896,6 +899,18 @@ impl Store {
     self.connection().execute(
       "UPDATE nodes SET machine = ?3 WHERE kind = 'hub' AND hub_url = ?1 AND agent = ?2 AND machine IS DISTINCT FROM ?3",
       params![hub, agent, machine],
+    )?;
+
+    Ok(())
+  }
+
+  /// Which of one machine's two agents an agent is, as its hub says: `desktop` for a desktop app's built-in
+  /// agent, `installed` for the other (docs/nodes.md, 「What a node is」). Written to its hub node where it differs.
+  pub fn set_agent_kind(&self, hub: &str, agent: &str, agent_kind: &str) -> Result<()> {
+    self.connection().execute(
+      "UPDATE nodes SET agent_kind = ?3 WHERE kind = 'hub' AND hub_url = ?1 AND agent = ?2 AND agent_kind IS \
+       DISTINCT FROM ?3",
+      params![hub, agent, agent_kind],
     )?;
 
     Ok(())

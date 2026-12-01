@@ -426,7 +426,9 @@ fn a_new_file_takes_the_baseline_whole_and_every_step_past_it() {
     .unwrap()
     .execute_batch(concat!(
       include_str!("../../crates/store/src/baseline.sql"),
-      "ALTER TABLE nodes ADD COLUMN machine TEXT; PRAGMA user_version = 6;"
+      "ALTER TABLE nodes ADD COLUMN machine TEXT;",
+      "ALTER TABLE nodes ADD COLUMN agent_kind TEXT NOT NULL DEFAULT 'installed';",
+      "PRAGMA user_version = 7;"
     ))
     .unwrap();
 
@@ -434,8 +436,16 @@ fn a_new_file_takes_the_baseline_whole_and_every_step_past_it() {
   assert_eq!(shape(&opened).0, store::VERSION);
 }
 
+// Which kind of agent a node's row says it stands for, read straight off the file.
+fn agent_kind(path: &std::path::Path, name: &str) -> String {
+  rusqlite::Connection::open(path)
+    .unwrap()
+    .query_row("SELECT agent_kind FROM nodes WHERE name = ?1", [name], |row| row.get(0))
+    .unwrap()
+}
+
 #[test]
-fn an_install_at_the_baseline_takes_the_machine_column_and_keeps_its_nodes() {
+fn an_install_at_the_baseline_takes_every_step_and_keeps_its_nodes() {
   let dir = tempfile::tempdir().unwrap();
   let path = dir.path().join("node.db");
   let connection = rusqlite::Connection::open(&path).unwrap();
@@ -455,6 +465,10 @@ fn an_install_at_the_baseline_takes_the_machine_column_and_keeps_its_nodes() {
   store.set_agent_machine("http://hub.example", "n2", Some("pc-1")).unwrap();
 
   assert_eq!(store.node("n2").unwrap().unwrap().machine.as_deref(), Some("pc-1"));
+  // A node listed before its hub ever said which kind of agent it stands for is read as an installed one.
+  assert_eq!(agent_kind(&path, "n2"), "installed");
+  store.set_agent_kind("http://hub.example", "n2", "desktop").unwrap();
+  assert_eq!(agent_kind(&path, "n2"), "desktop");
   drop(store);
   assert_eq!(shape(&path).0, store::VERSION);
 }

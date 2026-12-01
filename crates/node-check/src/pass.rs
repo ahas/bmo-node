@@ -51,9 +51,9 @@ pub trait NodeRows {
   fn hubs(&self) -> impl Future<Output = Result<Vec<Hub>, Self::Error>> + Send;
   /// Every node, in the list's order.
   fn list(&self) -> impl Future<Output = Result<Vec<NodeRow>, Self::Error>> + Send;
-  /// The jake node for an agent attached to a hub: where none stands for it yet, the node of the same machine
-  /// whose agent is not attached now follows it under its new name, else one is added; its shell and its
-  /// machine the ones the hub says.
+  /// The jake node for an agent attached to a hub: where none stands for it yet, the node of the same
+  /// machine and of the same agent kind whose agent is not attached now follows it under its new name, else
+  /// one is added; its shell, its agent kind and its machine the ones the hub says.
   fn add_agent(&self, joining: &Joining<'_>) -> impl Future<Output = Result<(), Self::Error>> + Send;
   /// The jake node for an agent its hub says has departed, removed; whether there was one.
   fn remove_agent(&self, hub: &str, agent: &str) -> impl Future<Output = Result<bool, Self::Error>> + Send;
@@ -68,6 +68,8 @@ pub struct Joining<'a> {
   pub agent: &'a str,
   /// The shell its host takes a command in.
   pub shell: &'a str,
+  /// Which of one machine's two agents it is: `desktop` or `installed`.
+  pub agent_kind: &'a str,
   /// The fingerprint of the machine it runs on, where the hub names one.
   pub machine: Option<&'a str>,
   /// Every agent attached to the same hub now.
@@ -133,6 +135,7 @@ pub async fn check_nodes<S: NodeRows>(
         hub,
         agent,
         shell: answer.shell_of(agent),
+        agent_kind: answer.agent_kind_of(agent),
         machine: answer.machine_of(agent),
         attached: answer.agents(),
       };
