@@ -66,36 +66,67 @@ async fn the_access_read_names_the_record_s_holder_and_its_role_and_checkout_lab
 async fn the_administrator_reaches_a_shared_node_and_one_its_account_owns_and_no_other_person_s() {
   let stood = stood().await;
 
-  stood.world.supervisors.lock().unwrap().extend([
-    ("house".to_owned(), json!(null)),
-    ("admin-agent".to_owned(), json!(ADMINISTRATOR_ACCOUNT)),
-  ]);
+  stood
+    .world
+    .supervisors
+    .lock()
+    .unwrap()
+    .insert("admin-agent".into(), json!(ADMINISTRATOR_ACCOUNT));
   stood.world.person_nodes.lock().unwrap().extend([
     json!({ "ownerAccount": ADMINISTRATOR_ACCOUNT, "node": "this-machine", "own": true, "setAt": 1 }),
     json!({ "ownerAccount": "4", "node": "pc-four", "setAt": 2 }),
   ]);
 
   let agency = stood.ground.agency.as_ref().unwrap();
+  let administrator = session("admin-agent", &["node.admin"]);
 
-  for holder in ["house", "admin-agent"] {
-    let administrator = session(holder, &["node.admin"]);
-
+  for node in ["gpu-box", "this-machine"] {
     assert_eq!(
-      judge(&administrator, "gpu-box", Ok(agency)).await.map(|reached| reached.caller),
-      Ok(Caller::Administrator)
-    );
-    assert_eq!(
-      judge(&administrator, "this-machine", Ok(agency)).await.map(|reached| reached.caller),
+      judge(&administrator, node, Ok(agency)).await.map(|reached| reached.caller),
       Ok(Caller::Administrator)
     );
   }
 
   assert_eq!(
-    judge(&session("house", &["node.admin"]), "pc-four", Ok(agency)).await,
+    judge(&administrator, "pc-four", Ok(agency)).await,
     Err(
-      "The node pc-four is account 4's; this session's agent house belongs to no account and holds the \
+      "The node pc-four is account 4's; this session's agent admin-agent is account 1's and holds the \
        administrator's grant, and the administrator holds nothing on an owned node unless its account is \
        designated onto it."
+        .into()
+    )
+  );
+}
+
+/// A supervisor standing under an organisation unit alone is answered no account and no grant, whatever its
+/// session record holds: the record's `node.admin` reaches nothing, and the shared nodes are the administrator's
+/// alone (docs/tools.md, 「Who may run a command on which node」).
+#[tokio::test]
+async fn a_supervisor_of_no_account_holds_no_grant_and_reaches_no_node() {
+  let stood = stood().await;
+
+  stood.world.supervisors.lock().unwrap().insert("unit-agent".into(), json!(null));
+  stood.world.person_nodes.lock().unwrap().push(
+    json!({ "ownerAccount": ADMINISTRATOR_ACCOUNT, "node": "this-machine", "own": true, "setAt": 1 }),
+  );
+
+  let agency = stood.ground.agency.as_ref().unwrap();
+  let caller = session("unit-agent", &["node.admin"]);
+
+  assert_eq!(
+    judge(&caller, "gpu-box", Ok(agency)).await,
+    Err(
+      "The node gpu-box is a shared node, the platform's own, which only the administrator's grant reaches; \
+       this session's agent unit-agent belongs to no account and does not hold that grant."
+        .into()
+    )
+  );
+  assert_eq!(
+    judge(&caller, "this-machine", Ok(agency)).await,
+    Err(
+      "The node this-machine is account 1's; this session's agent unit-agent belongs to no account and does not \
+       hold the administrator's grant, and the administrator holds nothing on an owned node unless its account \
+       is designated onto it."
         .into()
     )
   );
@@ -172,7 +203,7 @@ async fn every_account_a_co_owned_node_names_reaches_it_and_the_refusal_names_ea
 }
 
 #[tokio::test]
-async fn an_access_read_that_fails_does_not_read_or_names_no_administrator_s_account_lets_nobody_through() {
+async fn an_access_read_that_fails_or_names_no_account_with_the_grant_lets_nobody_through() {
   let app = axum::Router::new().route(
     "/nodes/{name}/access",
     axum::routing::get(|axum::extract::Path(name): axum::extract::Path<String>| async move {
@@ -221,8 +252,8 @@ async fn an_access_read_that_fails_does_not_read_or_names_no_administrator_s_acc
   assert_eq!(
     unnamed,
     Err(
-      "The node co-box is owned, and agency named no administrator's account (administratorAccount), so whose \
-       secrets the administrator's call reads there cannot be told and nothing ran."
+      "The node co-box is owned, and agency answered the caller the administrator's grant yet named no account \
+       for it, so whose secrets the administrator's call reads there cannot be told and nothing ran."
         .into()
     )
   );

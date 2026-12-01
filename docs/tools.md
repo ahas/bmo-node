@@ -140,18 +140,19 @@
   named as its session record names it: `agent`, the record's holder, `holderName`, and `role` and `checkout`,
   the record's `labels` of those names, where the record holds them. Its answer names the node's `owners`,
   whether it is `shared`, the `units` holding it, the caller's `account`, whether the caller holds the
-  administrator's grant, `administrator`, the administrator's account, `administratorAccount`, whether it reaches
-  the node, `reaches`, and the caller's workplace root there, `root`.
+  administrator's grant, `administrator`, whether it reaches the node, `reaches`, and the caller's workplace root
+  there, `root`.
 - **A call is let through where `reaches` is true, and on nothing else.** Agency answers `reaches` true where the
   caller's account is among the node's owners, and where the caller holds the administrator's grant and the node
-  is shared or the administrator's account is among its owners. How it is let through decides whose secrets it
-  reads (「Secrets handed by name」):
-  - **as the administrator,** where `administrator` is true and the node is shared or the administrator's
-    account is its one owner, so no other account's programs run there;
-  - **as the owner of the administrator's account,** where `administrator` is true and the node is owned by that
-    account together with other accounts, whose programs run on it as the same user. The account is the answer's
-    `administratorAccount`, since a supervisor of no account is answered no `account`; where the answer names
-    none on such a node, or names one that is not among the owners, the call is refused saying so;
+  is shared or that account is among its owners. **The grant stands on an account.** Every supervisor is filed
+  under an account or an organisation unit, and agency answers `administrator` true only of a supervisor of the
+  administrator's own account, whose account the answer's `account` names. How it is let through decides whose
+  secrets it reads (「Secrets handed by name」):
+  - **as the administrator,** where `administrator` is true and the node is shared or the caller's account is its
+    one owner, so no other account's programs run there;
+  - **as the owner of that account,** where `administrator` is true and the node is owned by it together with
+    other accounts, whose programs run on it as the same user; where the answer names no account on such a node,
+    or names one that is not among the owners, the call is refused saying so;
   - **as the owner,** the account the answer names, where `administrator` is false.
 - **The administrator's grant on the record reaches nothing by itself.** The record's `grants` may hold
   `node.admin`; the tool does not read it, and a caller holding it is judged by the access read as every other

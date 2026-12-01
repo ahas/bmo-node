@@ -70,9 +70,9 @@ pub struct Access {
   pub shared: bool,
   pub units: Vec<i64>,
   pub account: Option<String>,
+  /// Whether the caller holds the administrator's grant, which a supervisor of the administrator's own account
+  /// holds: where it is true, `account` names that account.
   pub administrator: bool,
-  /// The administrator's account, which a supervisor of no account acts for on a node that account owns.
-  pub administrator_account: Option<String>,
   pub reaches: bool,
   /// The node path of the caller's account's workplace root, where its record names the node co-owned.
   pub root: Option<String>,
@@ -192,7 +192,6 @@ impl Agency {
       units,
       account: account(body.get("account")),
       administrator: flag("administrator")?,
-      administrator_account: account(body.get("administratorAccount")),
       reaches: flag("reaches")?,
       root: body
         .get("root")
@@ -327,19 +326,20 @@ pub async fn judge(
   ))
 }
 
-/// How the administrator reaching `node` is let through: as the administrator, reading the platform's secrets,
-/// where the node is shared or its account owns it alone; as the owner of its account where that account owns it
-/// with other accounts, whose programs run on it as the same user (docs/tools.md, 「Who may run a command on
-/// which node」).
+/// How the caller holding the administrator's grant reaching `node` is let through: as the administrator,
+/// reading the platform's secrets, where the node is shared or its account owns it alone; as the owner of that
+/// account where it owns the node with other accounts, whose programs run on it as the same user (docs/tools.md,
+/// 「Who may run a command on which node」). The account is the read's `account`, which the grant is answered true
+/// of only where the caller stands under it.
 fn administrator(access: &Access, node: &str) -> Result<Caller, String> {
   if access.shared {
     return Ok(Caller::Administrator);
   }
 
-  let Some(own) = &access.administrator_account else {
+  let Some(own) = &access.account else {
     return Err(format!(
-      "The node {node} is owned, and agency named no administrator's account (administratorAccount), so whose \
-       secrets the administrator's call reads there cannot be told and nothing ran."
+      "The node {node} is owned, and agency answered the caller the administrator's grant yet named no account \
+       for it, so whose secrets the administrator's call reads there cannot be told and nothing ran."
     ));
   };
 

@@ -45,8 +45,8 @@ pub const ADMINISTRATOR_ACCOUNT: &str = "1";
 /// What the stand-in holds and what it was asked.
 #[derive(Clone, Default)]
 pub struct World {
-  /// Supervisors by name, each with its `ownerAccount`; one of no account or of the administrator's account
-  /// holds the administrator's grant.
+  /// Supervisors by name, each with its `ownerAccount`, which is null where the row stands under an
+  /// organisation unit alone; only a supervisor of the administrator's account holds the grant.
   pub supervisors: Arc<Mutex<HashMap<String, Value>>>,
   /// Agency's records of a person's node, which its access read judges a node's owners by.
   pub person_nodes: Arc<Mutex<Vec<Value>>>,
@@ -135,11 +135,12 @@ async fn access(
   let agent = query.get("agent").cloned().unwrap_or_default();
   let supervisor = world.supervisors.lock().unwrap().get(&agent).cloned();
   let account = supervisor.as_ref().and_then(|owner| node_exec_tool::caller::account(Some(owner)));
-  let administrator =
-    supervisor.is_some() && account.as_deref().is_none_or(|one| one == ADMINISTRATOR_ACCOUNT);
   let owns = |one: &str| owners.iter().any(|owner| owner == one);
-  let reaches =
-    account.as_deref().is_some_and(owns) || administrator && (shared || owns(ADMINISTRATOR_ACCOUNT));
+  // The grant stands on the administrator's own account, so where it is held the caller's account is that
+  // account, and the read's `account` names it: agency's `reaches` is then its account owning the node, or the
+  // grant reaching the platform's shared nodes.
+  let administrator = account.as_deref() == Some(ADMINISTRATOR_ACCOUNT);
+  let reaches = account.as_deref().is_some_and(owns) || administrator && shared;
   let co_owned = world.person_nodes.lock().unwrap().iter().any(|record| {
     record["node"] == json!(name)
       && record["coOwned"] == json!(true)
@@ -163,7 +164,6 @@ async fn access(
     "agent": agent,
     "account": account,
     "administrator": administrator,
-    "administratorAccount": ADMINISTRATOR_ACCOUNT,
     "reaches": reaches,
     "root": root,
   }))
@@ -426,12 +426,17 @@ pub async fn administered() -> Stood {
   stood
 }
 
-/// The stand-in of `owned` with `pc-four` the administrator's account's alone and the administrator's supervisor
-/// `house`, so the administrator reaches it as the administrator.
+/// The stand-in of `owned` with `pc-four` the administrator's account's alone and the supervisor `house` standing
+/// under that account, so the administrator reaches it as the administrator.
 pub async fn administrators_own() -> Stood {
   let stood = owned().await;
 
-  stood.world.supervisors.lock().unwrap().insert("house".into(), json!(null));
+  stood
+    .world
+    .supervisors
+    .lock()
+    .unwrap()
+    .insert("house".into(), json!(ADMINISTRATOR_ACCOUNT));
   stood.world.person_nodes.lock().unwrap()[0]["ownerAccount"] = json!(ADMINISTRATOR_ACCOUNT);
   stood
 }
