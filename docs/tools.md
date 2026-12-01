@@ -239,8 +239,8 @@
   `bmo/node_remove` to a session holding `nodes.manage`: the node list read and changed in the grammar every
   noun of the platform takes, as the command does (`docs/nodes.md`, 「Registering and changing a node」).
 - **Only the owner's supervisors call them.** `nodes.manage` is one of the capabilities that operate the
-  platform, which agency writes into the record of a supervisor of no account or of the administrator's account
-  alone (agency's `docs/person-nodes.md`, 「Who reaches a node」), so the tool host refuses every other session
+  platform, which agency writes into the record of a supervisor of the administrator's own account alone
+  (agency's `docs/person-nodes.md`, 「Who reaches a node」), so the tool host refuses every other session
   before the tool runs. The tool refuses a record held by nobody, or one that does not hold the capability, before
   the service is asked, saying that only the owner's supervisors change the node list and that the session is to
   ask the owner or its supervisor.
