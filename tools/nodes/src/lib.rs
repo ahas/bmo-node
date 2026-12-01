@@ -377,7 +377,10 @@ async fn removal(nodes: &NodeClient, ground: &Ground, session: &Session, remove:
 
   match remove.approval {
     None => {
-      return match questions.ask_choosing(&session.holder_name, &text, [REMOVE, KEEP], KEEP_WHY).await {
+      return match questions
+        .ask_choosing(&session.holder_name, &text, [REMOVE, KEEP], KEEP, KEEP_WHY)
+        .await
+      {
         Ok(id) => Answer::refusal(format!(
           "removing {} cannot be undone, so it runs only on the owner's approval: question #{id} asks him now. Once he \
            chose \"{REMOVE}\", call again with the same name and approval {id}.",

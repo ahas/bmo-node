@@ -1,7 +1,9 @@
 //! The owner's approval of a command that may change a machine (docs/tools.md, 「A command that changes a
-//! machine」): every command but a plainly read-only one runs only once the owner chose to run it, asked as a
-//! question of the job service. The tool asks, refuses the call naming the question, and runs the same command
-//! once the call names that question answered by a person's choice to run it.
+//! machine」): every command but a plainly read-only one runs only on the owner's approval, asked as a question of
+//! the job service. The tool asks, refuses the call naming the question, and runs the same command once the call
+//! names that question answered by a person's choice to run it. A command that is a step of a job's own item is a
+//! step of work the owner let run, so its question recommends running it and settles that way when nobody answers;
+//! every other caller's command is recommended away from the machine, and only a person's own choice runs it.
 
 use std::path::Path;
 use std::time::Duration;
@@ -15,6 +17,11 @@ pub const SKIP: &str = "Do not run it";
 // Why the tool would take `SKIP` by itself: the answer that changes nothing is the one it can stand on while
 // nobody has said a machine may be changed, and it is what settles the question once its wait runs out.
 const SKIP_WHY: &str = "Nothing on a machine is changed until the owner says it may be.";
+
+// Why the tool would take `RUN` by itself for a command that is a step of a job's item: the owner let that item
+// run, so the work behind the command stands approved, and a question nobody answers must not drop it.
+const RUN_WHY: &str = "This command is a step of the item the owner let run, so the approved work runs unless he \
+                      says otherwise.";
 
 // The tool runs PowerShell, cmd, WSL's bash and a Linux host's shell alike, and no library reads one command line
 // the same way in all of them, so the reading here is a cautious one of its own: it finds what is plainly read-only
@@ -309,26 +316,56 @@ impl Questions {
     })
   }
 
-  /// The owner asked whether to run the command, the question's number answered.
-  pub async fn ask(&self, asker: &str, node: &str, command: &str) -> Result<i64, String> {
-    self.ask_choosing(asker, &asked_text(node, command), [RUN, SKIP], SKIP_WHY).await
+  /// The owner asked whether to run the command, the question's number answered. Where the command is a step of a
+  /// job's own item, the question recommends running it, since the owner's word stands behind that work;
+  /// otherwise it recommends changing nothing.
+  pub async fn ask(&self, asker: &str, node: &str, command: &str, item_step: bool) -> Result<i64, String> {
+    let (choice, why) = if item_step { (RUN, RUN_WHY) } else { (SKIP, SKIP_WHY) };
+
+    self.ask_choosing(asker, &asked_text(node, command), [RUN, SKIP], choice, why).await
   }
 
   /// Whether question `id` approves the command on the node: it asks of that very command, and a person settled it
-  /// by choosing to run it. A question still open, answered otherwise, settled by its recommendation or by a
-  /// supervisor approves nothing.
-  pub async fn approves(&self, id: i64, node: &str, command: &str) -> Result<bool, String> {
-    self.chosen(id, &asked_text(node, command), RUN).await
+  /// by choosing to run it. Where the command is a step of a job's own item, the question settling on its
+  /// recommendation to run it as the owner's time ran out approves it the same, that recommendation standing on
+  /// the owner's word that let the item run. A question still open, answered otherwise, settled by its
+  /// recommendation to change nothing, or settled by a supervisor approves nothing.
+  pub async fn approves(
+    &self,
+    id: i64,
+    node: &str,
+    command: &str,
+    item_step: bool,
+  ) -> Result<bool, String> {
+    let text = asked_text(node, command);
+    let question = self.get(&format!("/questions/{id}")).await?;
+
+    if question["text"].as_str() != Some(text.as_str()) || question["state"] != "answered" {
+      return Ok(false);
+    }
+
+    let replies = self.get(&format!("/questions/{id}/replies")).await?;
+
+    Ok(replies["items"].as_array().into_iter().flatten().any(|reply| {
+      let chose_run = reply["settles"] == true && reply["choice"].as_str() == Some(RUN);
+
+      match reply["source"].as_str() {
+        Some("person") => chose_run,
+        Some("recommendation") => item_step && chose_run,
+        _ => false,
+      }
+    }))
   }
 
-  /// The owner asked `text` in the asker's name, with the two choices given; the second is the answer the asker
-  /// would take by itself, named word for word beside `recommended_why`, the one line saying why it would, which
-  /// is what settles the question once the owner's wait runs out. The question's number answered.
+  /// The owner asked `text` in the asker's name, with the two choices given; `recommended`, one of them word for
+  /// word, is the answer the asker would take by itself, beside `recommended_why`, the one line saying why it
+  /// would, which is what settles the question once the owner's wait runs out. The question's number answered.
   pub async fn ask_choosing(
     &self,
     asker: &str,
     text: &str,
     choices: [&str; 2],
+    recommended: &str,
     recommended_why: &str,
   ) -> Result<i64, String> {
     let body = json!({
@@ -336,7 +373,7 @@ impl Questions {
       "text": text,
       "choices": choices,
       "addressee": "person",
-      "recommendation": { "answer": choices[1], "why": recommended_why },
+      "recommendation": { "answer": recommended, "why": recommended_why },
     });
     let answer = self
       .http

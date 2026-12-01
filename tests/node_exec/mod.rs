@@ -374,6 +374,21 @@ pub fn handed(holder: &str, grants: &[&str], arguments: Value) -> Handed {
   }
 }
 
+/// A call of the tool's entry by a job run at its item, held by `holder`: a worker-line session standing at a
+/// checkout, whose commands are steps of the item the owner let run.
+pub fn working(holder: &str, grants: &[&str], arguments: Value) -> Handed {
+  let mut handed = handed(holder, grants, arguments);
+
+  handed.session.labels = serde_json::from_value(json!({
+    "line": "worker",
+    "role": "coder",
+    "checkout": "/work/one",
+  }))
+  .unwrap();
+
+  handed
+}
+
 /// The stand-in with the node `pc-four`, account 4's, on a Windows host behind the agent `agent_w`, and the
 /// supervisor `pc-agent` of account 4.
 pub async fn owned() -> Stood {

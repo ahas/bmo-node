@@ -252,9 +252,16 @@ fn handing(ask: &Ask, caller: &Caller, ground: &Ground) -> Result<Handing, Strin
 }
 
 /// Why a command that is not plainly read-only may not run yet, or nothing: it runs only on the owner's choice to
-/// run it, asked as a question the first time, and once the call names that question answered so (docs/tools.md,
-/// 「A command that changes a machine」).
-async fn unapproved(ask: &Ask, node: &str, asker: &str, ground: &Ground) -> Option<String> {
+/// run it, asked as a question the first time, and once the call names that question answered so. A command that
+/// is a step of the caller job's own item is work the owner let run, so its question recommends running it and a
+/// settle on that recommendation approves it (docs/tools.md, 「A command that changes a machine」).
+async fn unapproved(
+  ask: &Ask,
+  node: &str,
+  asker: &str,
+  item_step: bool,
+  ground: &Ground,
+) -> Option<String> {
   let word = approval::changes_machine(&ask.command)?;
   let questions = match &ground.questions {
     Ok(questions) => questions,
@@ -264,22 +271,31 @@ async fn unapproved(ask: &Ask, node: &str, asker: &str, ground: &Ground) -> Opti
       ));
     }
   };
+  let run_word = if item_step {
+    format!(
+      "Once the owner chose \"{}\", or his time ran out and the question settled on its recommendation to run it",
+      approval::RUN
+    )
+  } else {
+    format!("Once he chose \"{}\"", approval::RUN)
+  };
 
   match ask.approval {
-    None => Some(match questions.ask(asker, node, &ask.command).await {
+    None => Some(match questions.ask(asker, node, &ask.command, item_step).await {
       Ok(id) => format!(
-        "This command is not plainly read-only ({word}), so it runs only on the owner's approval: question #{id} asks him now. Once he chose \"{}\", call again with the same node and command and approval {id}.",
-        approval::RUN
+        "This command is not plainly read-only ({word}), so it runs only on the owner's approval: question #{id} asks him now. {run_word}, call again with the same node and command and approval {id}."
       ),
       Err(why) => format!(
         "This command is not plainly read-only ({word}), so it runs only on the owner's approval, which could not be asked: {why}"
       ),
     }),
-    Some(id) => match questions.approves(id, node, &ask.command).await {
+    Some(id) => match questions.approves(id, node, &ask.command, item_step).await {
       Ok(true) => None,
       Ok(false) => Some(format!(
-        "Question #{id} has not approved this command on {node}: it runs once the owner himself answered that very question \"{}\".",
-        approval::RUN
+        "Question #{id} has not approved this command on {node}: it runs once the owner himself answered that very \
+         question \"{}\"{}.",
+        approval::RUN,
+        if item_step { ", or his time ran out on its recommendation to run it" } else { "" }
       )),
       Err(why) => Some(format!("Question #{id} could not be read: {why}")),
     },
@@ -312,7 +328,9 @@ pub async fn answer(handed: &Handed, ground: &Ground) -> Answer {
     Ok(cwd) => cwd,
     Err(why) => return Answer::refusal(why),
   };
-  if let Some(refused) = unapproved(&ask, &node, handed.session.agent(), ground).await {
+  let item_step = handed.session.works_an_item();
+
+  if let Some(refused) = unapproved(&ask, &node, handed.session.agent(), item_step, ground).await {
     return Answer::refusal(refused);
   }
 

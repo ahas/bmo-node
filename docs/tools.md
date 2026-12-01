@@ -50,12 +50,17 @@
 - **The first call asks.** It puts a question to the owner through the job service (`POST /questions` at the
   address and with the token agency's `env/agency.env` names, `BMO_JOB_URL` and `BMO_JOB_TOKEN`), asked in the
   caller's name, its words the node and the command, its choices "Run it" and "Do not run it", its recommendation
-  the second choice named word for word beside the one line saying why the tool would take it by itself; and it
-  refuses the call naming the question.
+  one of the two named word for word beside the one line saying why the tool would take it by itself; and it
+  refuses the call naming the question. Where the caller is a job working at its item — its record's labels name a
+  run on the worker line standing at a checkout — the command is a step of the work the owner let run, so the
+  recommendation is to run it; for every other caller, changing a machine is nobody's approved work yet, so the
+  recommendation is to run nothing.
 - **A call naming that question as `approval` runs the command** where the question asks of that very node and
-  command and stands answered by a person's settling reply choosing "Run it". A question still open, one settled
-  by a supervisor or by its recommendation as its due time passed, one answered otherwise, and one asking of
-  another command each approve nothing, and the call is refused saying so.
+  command and stands answered by a person's settling reply choosing "Run it" — or, for a step of a job's own item,
+  by the recommendation to run it settling the question as the owner's time ran out, that settle standing on the
+  owner's word that let the item run. A question still open, one settled by a supervisor, one settled on a
+  recommendation to run nothing, one settled so for a caller that works at no item, one answered otherwise, and one
+  asking of another command each approve nothing, and the call is refused saying so.
 - **Where the job service cannot be asked,** the command is refused saying why: it never runs unasked.
 
 ## A call

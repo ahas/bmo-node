@@ -11,10 +11,16 @@ use serde_json::Value;
 // Agency's control port where nothing names another (agency's docs/api.md, 「The control port」).
 const AGENCY_PORT: &str = "3220";
 
-/// The issuer's labels of a session record that name its caller beside its holder: the role and the folder
-/// a run works at, by which agency reads the seat a run holds.
+// The run line a job works at its item on, as its record's labels name it. The job's own role is a value that
+// moves (worker, coder, producer and their kin), so what reads an item step is the line, never one role name.
+const WORKER_LINE: &str = "worker";
+
+/// The issuer's labels of a session record that name its caller beside its holder: the line it runs on, the
+/// role and the folder a run works at, by which agency reads the seat a run holds.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct Labels {
+  #[serde(default)]
+  pub line: Option<String>,
   #[serde(default)]
   pub role: Option<String>,
   #[serde(default)]
@@ -35,6 +41,14 @@ impl Session {
   /// The agent the call is made for: the record's holder.
   pub fn agent(&self) -> &str {
     &self.holder_name
+  }
+
+  /// Whether the call comes from a job working at its item: a run on the worker line standing at a checkout,
+  /// whose commands are steps of the work the owner let run (docs/tools.md, 「A command that changes a
+  /// machine」).
+  pub fn works_an_item(&self) -> bool {
+    self.labels.line.as_deref() == Some(WORKER_LINE)
+      && self.labels.checkout.as_deref().is_some_and(|folder| !folder.is_empty())
   }
 
   /// The caller as agency's access read takes it: the record's holder, and its role and folder where the
