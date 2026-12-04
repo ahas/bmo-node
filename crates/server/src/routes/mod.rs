@@ -180,7 +180,9 @@ pub async fn let_through(
   account: &str,
   doing: Doing,
 ) -> Result<Reached, Reply> {
-  let node = node(service, name)?;
+  let node = service.store.node_or_agent(name)?.ok_or_else(|| Reply::no_node(name))?;
+  let named = node.name.clone();
+  let name = named.as_str();
 
   let_in(&node, caller, doing)?;
 

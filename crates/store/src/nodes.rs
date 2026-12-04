@@ -474,6 +474,26 @@ impl Store {
     Ok(get_on(&self.connection(), name)?)
   }
 
+  /// One node by its name, or, where no node bears that name, the one hub node standing for an agent of that
+  /// name: a caller may name a person's machine by the name its hub knows it by (docs/api.md, 「Runs」).
+  pub fn node_or_agent(&self, name: &str) -> Result<Option<Node>> {
+    let connection = self.connection();
+
+    if let Some(node) = get_on(&connection, name)? {
+      return Ok(Some(node));
+    }
+
+    let mut query = connection.prepare("SELECT name FROM nodes WHERE kind = 'hub' AND agent = ?1")?;
+    let named = query
+      .query_map([name], |row| row.get::<_, String>(0))?
+      .collect::<rusqlite::Result<Vec<_>>>()?;
+
+    match named.as_slice() {
+      [one] => Ok(get_on(&connection, one)?),
+      _ => Ok(None),
+    }
+  }
+
   /// Whether a node of that name is listed.
   pub fn node_exists(&self, name: &str) -> Result<bool> {
     Ok(exists_on(&self.connection(), name)?)

@@ -179,7 +179,8 @@ nothing: the service records no run.
   node's host takes a command in where none is named; `cwd?`, the folder it runs in; `env?`, variables laid over
   the agent's environment; and `distro?`, the WSL distribution a `wsl` command runs in.
 - **What is checked, in this order,** before the hub is asked anything:
-  1. a node no row holds is `not-found`;
+  1. a node no row holds is `not-found`; a name no node bears is read as the agent a hub node stands for, the name
+     a person's machine is bound by at its hub, and reaches the one hub node standing for an agent of that name;
   2. a node whose `callers` do not name the caller is `forbidden`, the error naming the node and the caller;
   3. an ssh node is `not-a-hub-node`: it is reached over its own login with its target's `sshArgs`. The one
      ssh node a run goes to is the node that is this machine (`docs/nodes.md`, 「This machine」) whose login
@@ -221,7 +222,8 @@ holds no file, no part of one, and no record of a transfer.
   handed straight on, so a file of any size goes through without standing in the service.
 - **What is checked, in this order,** before the hub is asked anything, being the list a run checks and the
   same refusals (「Runs」):
-  1. a node no row holds is `not-found`;
+  1. a node no row holds is `not-found`; a name no node bears is read as the agent a hub node stands for, the name
+     a person's machine is bound by at its hub, and reaches the one hub node standing for an agent of that name;
   2. a node whose `callers` do not name the caller is `forbidden`, the error naming the node and the caller;
   3. an ssh node is `not-a-hub-node`: it is reached over its own login with its target's `sshArgs`, but for
      the node that is this machine reached as the service's own user, as on a run;

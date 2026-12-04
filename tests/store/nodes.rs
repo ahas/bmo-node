@@ -277,6 +277,32 @@ fn an_attached_agent_becomes_a_hub_node_read_with_its_hub_once() {
   assert!(!store.remove_agent(&hub.url, "Lab Box").unwrap());
 }
 
+// A hub node is reached by its own name, or by the name its hub knows its agent by where no node bears that name
+// (docs/api.md, 「Runs」); a name two agents share, or none, reaches nothing.
+#[test]
+fn a_hub_node_is_reached_by_its_agent_s_name_where_no_node_bears_it() {
+  let scratch = scratch();
+  let store = &scratch.store;
+  let hub = store.add_hub("http://hub.example", "~/hub.env", None).unwrap();
+
+  store.add_agent(&hub.url, "lab_box").unwrap();
+  assert_eq!(
+    store.node_or_agent("lab-box").unwrap().map(|node| node.name),
+    Some("lab-box".to_owned())
+  );
+  assert_eq!(
+    store.node_or_agent("lab_box").unwrap().map(|node| node.name),
+    Some("lab-box".to_owned())
+  );
+  assert!(store.node_or_agent("other_box").unwrap().is_none());
+
+  store.add_agent("http://other.example", "lab_box").unwrap();
+  assert!(
+    store.node_or_agent("lab_box").unwrap().is_none(),
+    "two nodes stand for agents of that name"
+  );
+}
+
 #[test]
 fn an_agent_s_name_is_held_to_the_node_name_rule() {
   assert_eq!(agent_node_name("lab_box"), "lab-box");
