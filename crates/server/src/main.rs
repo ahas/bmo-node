@@ -188,6 +188,14 @@ async fn serve(config: Config) -> Result<(), String> {
       .map_err(|why| why.to_string())?
       .with_personal_callers(config.personal_callers()?),
   );
+
+  // A personal node that stood for another account's agent goes back to its own (docs/nodes.md, 「What a node
+  // is」), said once for each.
+  for (node, stood_for, own) in store.put_back_others().map_err(|why| why.to_string())? {
+    println!(
+      "bmo-node: the node {node} stood for {stood_for}, another account's agent, and is put back on {own}"
+    );
+  }
   let service = Arc::new(
     Service::new(store, config.token.clone(), data_root, config.machine_label.clone())
       .with_scope_variable(config.scope_variable.clone())

@@ -835,6 +835,91 @@ async fn a_built_in_agent_never_takes_the_node_of_an_installed_agent_that_only_d
   assert_eq!(store.node("box-desk").unwrap().unwrap().state, NodeState::Connected);
 }
 
+// An agent paired for another person on a machine whose node stands for one person's agent never takes that
+// node, nor a person's pairing a node of the platform's: each joins as a node of its own, personal to the account
+// its name says, and the first keeps its agent (docs/nodes.md, 「What a node is」).
+#[tokio::test]
+async fn an_agent_paired_for_another_account_on_a_machine_is_a_node_of_its_own() {
+  let scratch = Scratch::new();
+  let hub = StoodHub::new(&[]).await;
+  let store = store_on(&hub);
+
+  hub.answer(StatusCode::OK, on_machines(&[("u60", "pc-1"), ("lab", "pc-2")]));
+  check_nodes(&store, &scratch.machine(), None).await.unwrap();
+  hub.answer(StatusCode::OK, on_machines(&[("u70", "pc-1"), ("u80", "pc-2")]));
+  check_nodes(&store, &scratch.machine(), None).await.unwrap();
+
+  assert_eq!(
+    agents_of(&store),
+    [
+      ("u60".into(), Some("u60".into()), "u60".into()),
+      ("lab".into(), Some("lab".into()), "lab".into()),
+      ("u70".into(), Some("u70".into()), "u70".into()),
+      ("u80".into(), Some("u80".into()), "u80".into()),
+    ]
+  );
+  let owned = |name: &str| {
+    let node = store.node(name).unwrap().unwrap();
+
+    (node.account, node.state)
+  };
+
+  assert_eq!(owned("u60"), (Some("60".into()), NodeState::Disconnected));
+  assert_eq!(owned("lab"), (None, NodeState::Disconnected));
+  assert_eq!(owned("u70"), (Some("70".into()), NodeState::Connected));
+  assert_eq!(owned("u80"), (Some("80".into()), NodeState::Connected));
+}
+
+// A personal node found standing for another account's agent, as a follow across accounts left it, is put back
+// on the agent its own name says, its label with it, and the other agent joins as a node of its own at the next
+// pass (docs/nodes.md, 「What a node is」).
+#[tokio::test]
+async fn a_personal_node_standing_for_another_account_s_agent_is_put_back_on_its_own() {
+  let scratch = Scratch::new();
+  let hub = StoodHub::new(&[]).await;
+  let path = scratch.dir.path().join("nodes.db");
+  let opened = |path: &std::path::Path| {
+    let store = store::Store::open(path).unwrap();
+
+    if let Some(seed) = store.hubs().unwrap().into_iter().find(|seeded| seeded.url != hub.url) {
+      store.remove_hub(seed.id).unwrap();
+      store.add_hub(&hub.url, "~/.local/share/jake/hub.env", None).unwrap();
+    }
+
+    store
+  };
+
+  let store = opened(&path);
+
+  hub.answer(StatusCode::OK, on_machines(&[("u60", "pc-1")]));
+  check_nodes(&store, &scratch.machine(), None).await.unwrap();
+  drop(store);
+  rusqlite::Connection::open(&path)
+    .unwrap()
+    .execute("UPDATE nodes SET agent = 'u70', label = 'u70' WHERE name = 'u60'", [])
+    .unwrap();
+
+  let store = opened(&path);
+
+  assert_eq!(
+    store.put_back_others().unwrap(),
+    [("u60".to_owned(), "u70".to_owned(), "u60".to_owned())]
+  );
+  assert_eq!(agents_of(&store), [("u60".into(), Some("u60".into()), "u60".into())]);
+
+  hub.answer(StatusCode::OK, on_machines(&[("u70", "pc-1")]));
+  check_nodes(&store, &scratch.machine(), None).await.unwrap();
+
+  assert_eq!(
+    agents_of(&store),
+    [
+      ("u60".into(), Some("u60".into()), "u60".into()),
+      ("u70".into(), Some("u70".into()), "u70".into())
+    ]
+  );
+  assert!(store.put_back_others().unwrap().is_empty());
+}
+
 // The other way about: an installed agent takes no built-in agent's node either, so a machine's built-in
 // agent keeps the row a person named it by.
 #[tokio::test]

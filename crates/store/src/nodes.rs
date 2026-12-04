@@ -899,9 +899,10 @@ impl Store {
 
   /// An agent no node stands for taken as the agent of the hub node on the same hub that holds the same machine's
   /// fingerprint, stands for an agent of the kind the joining one is, and has an agent that is not among those
-  /// attached now: the same machine's agent under a new name (docs/nodes.md, 「What a node is」). The node keeps its
-  /// name and all it holds; a label that was its old agent's name becomes the new one's. The name of the node that
-  /// followed, where one did.
+  /// attached now: the same machine's agent under a new name (docs/nodes.md, 「What a node is」). An agent whose name
+  /// says a person's account takes only a node personal to that account, so another person's pairing on the
+  /// machine never takes it. The node keeps its name and all it holds; a label that was its old agent's name
+  /// becomes the new one's. The name of the node that followed, where one did.
   pub fn follow_agent(
     &self,
     hub: &str,
@@ -919,12 +920,12 @@ impl Store {
     let rows = {
       let mut query = connection.prepare(
         "SELECT name, agent, label FROM nodes WHERE kind = 'hub' AND hub_url = ?1 AND machine = ?2
-         AND agent_kind = ?3
+         AND agent_kind = ?3 AND (?4 IS NULL OR account = ?4)
          ORDER BY position, name",
       )?;
 
       query
-        .query_map(params![hub, machine, agent_kind], |row| {
+        .query_map(params![hub, machine, agent_kind, personal_account(agent)], |row| {
           Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?, row.get::<_, String>(2)?))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?
@@ -950,6 +951,59 @@ impl Store {
     )?;
 
     Ok(Some(name))
+  }
+
+  /// Every personal hub node found standing for an agent whose name says another account's, put back on the agent
+  /// its own name says where that name is its account's, its label with it where the label was the other agent's
+  /// (docs/nodes.md, 「What a node is」): the other agent joins the list as a node of its own at the next pass. The
+  /// node, the agent it stood for and the agent it is put back on, for each put back.
+  pub fn put_back_others(&self) -> Result<Vec<(String, String, String)>> {
+    let connection = self.connection();
+    let rows = {
+      let mut query = connection.prepare(
+        "SELECT name, hub_url, agent, label, account FROM nodes WHERE kind = 'hub' AND ownership = 'personal'
+         AND agent IS NOT NULL AND account IS NOT NULL ORDER BY position, name",
+      )?;
+
+      query
+        .query_map([], |row| {
+          Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, String>(3)?,
+            row.get::<_, String>(4)?,
+          ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    let mut put_back = Vec::new();
+
+    for (name, hub, agent, label, account) in rows {
+      let stood_for = personal_account(&agent);
+      let own = personal_account(&name);
+
+      if stood_for.is_none()
+        || stood_for.as_deref() == Some(account.as_str())
+        || own.as_deref() != Some(account.as_str())
+      {
+        continue;
+      }
+
+      if agent_node_on(&connection, &hub, &name)?.is_some() {
+        continue;
+      }
+
+      let label = if label == agent_label(&agent) { agent_label(&name) } else { label };
+
+      connection.execute(
+        "UPDATE nodes SET agent = ?1, label = ?2, updated_at = ?3 WHERE name = ?4",
+        params![name, label, now_seconds(), name],
+      )?;
+      put_back.push((name.clone(), agent, name));
+    }
+
+    Ok(put_back)
   }
 
   /// The machine's fingerprint a hub says an agent runs on, written to its hub node where it differs.

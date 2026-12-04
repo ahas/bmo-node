@@ -33,6 +33,13 @@ service's API (`docs/api.md`); nothing else keeps a list of its own.
   kind as that node's agent, is that node's agent under a new name: the node takes the new agent name and
   keeps its own name, its label, its ownership, its role and its callers, so nothing that names the node
   loses it. A label that was still the old agent's name becomes the new one's.
+- **A follow never crosses accounts.** An agent whose name says it is a person's (「A node's ownership」)
+  follows only a node personal to that same account: a machine paired for another person, or a person's
+  pairing on a machine of the platform, joins the list as a node of its own, so no account's runs and file
+  transfers reach an agent another account's pairing stands up. An agent whose name says no account follows
+  as above. A personal node found standing for an agent whose name says another account is put back on the
+  agent its own name says, where that name is its account's, as the service starts, and the other agent then
+  joins as a node of its own at the next pass.
 - **The follow tells one machine's two agents apart.** A machine can run two agents of one hub at a time —
   an installed agent and a desktop app's built-in agent — and both name it with the same fingerprint. The
   hub reports each agent's version, and a built-in agent's starts with `desktop-`; the node keeps which of
