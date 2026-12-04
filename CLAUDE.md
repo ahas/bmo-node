@@ -8,11 +8,8 @@ which job a process serves, whether a launch goes ahead and what the chat agent 
 
 ## Rules
 
-- **`docs/` is canonical.** `docs/api.md` is the boundary contract, every route, event and command the
-  service answers and its configuration; `docs/tools.md` is the hosted tool; `docs/inventory.md` is what
-  came from the old repository. Read the document covering a change first. A change that would make it wrong repairs the document first,
-  stating what is true now, and the code is then written to match. A change to the boundary API changes
-  `docs/api.md` in the same commit.
+- **A document is optional.** Where one is written, it states concise structural facts and goals only, as
+  "feature A works through B"; an existing one that says far more may be cut down to that.
 - **No other service's code.** Among other repositories only the base libraries `bmo-app-transport`,
   `bmo-chat`, `bmo-chat-client` and `bmo-ui` may be depended on or imported; the testbed's `dependencies` check
   fails on any other. Another unit reaches the service through its API, on the road the transport gives it,
@@ -42,7 +39,6 @@ which job a process serves, whether a launch goes ahead and what the chat agent 
 - **Only Cargo manifests at the root,** beside `testbed.toml`, the testbed's declaration. The root
   `Cargo.toml` is the workspace and the root package, which is never published and exists to hold
   `tests/`. `tests/layout.rs` fails on another build tool's manifest at the root.
-- **Documents state what is true now:** no change history, no quoted source and no file-and-line pins.
 
 ## Layout
 
@@ -58,7 +54,7 @@ which job a process serves, whether a launch goes ahead and what the chat agent 
   - `llm-bridge`: the tunnel door (`docs/llm-bridge.md`).
   - `server`: the `bmo-node` binary: the routes, the loops and the command (`docs/api.md`).
 - `packages/node-client`: the TypeScript client, generated from `docs/openapi.json`.
-- `docs/`: the canonical documents, and `openapi.json`, the contract the clients are generated from.
+- `docs/`: the documents, and `openapi.json`, the contract the clients are generated from.
 - `deploy/`: the service units, `bmo-node.service` and `bmo-llm-bridge.service`.
 - `tools/node-exec`: the hosted tool that runs a command on a node, its manifest, schemas and manual beside
   `node-exec-tool`, the crate of its executable (`docs/tools.md`).
