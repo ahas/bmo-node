@@ -63,8 +63,11 @@ pub async fn serve(
     () = stop => stopping.cancel(),
   }
 
-  match tokio::time::timeout(drain, served).await {
-    Ok(ended) => ended.map(|()| Drained::Finished),
-    Err(_) => Ok(Drained::Cut),
+  // The roads' own grace ends on the same span, so where both are ready at once the span having run
+  // out is what is reported: a call cut by a road's grace is a cut call.
+  tokio::select! {
+    biased;
+    () = tokio::time::sleep(drain) => Ok(Drained::Cut),
+    ended = served => ended.map(|()| Drained::Finished),
   }
 }
