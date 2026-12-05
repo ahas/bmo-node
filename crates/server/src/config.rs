@@ -112,6 +112,10 @@ pub struct Config {
   /// The callers the folder declares, read with the file.
   #[serde(skip)]
   pub declared: BTreeMap<String, CallerConfig>,
+  /// A list of monitored accounts a file may still hold, read and never used: whether a node is monitored is
+  /// its own row's (docs/hardware.md, 「Which machines」).
+  #[serde(default, rename = "monitored_accounts")]
+  _monitored_accounts: Option<toml::Value>,
 }
 
 impl Config {

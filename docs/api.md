@@ -422,6 +422,8 @@ each release links to it as `node.toml`; the unit does not start where the data 
 | callers' folder | `callers_dir` | the folder each caller declares itself in, one `<name>.toml` holding the same table as `[callers.<name>]`; where none is set, `env/node-callers` under the data root. A name both the folder and `[callers]` hold is the table's; a declaration that does not read stops the service from starting |
 | owners' read | `[owners]` | where a node's owners are read for a run or a file transfer (`docs/nodes.md`, 「A person's node」): `url`, an address in which `{nodeName}` stands for the node's name and `{caller}` for the caller's, each written with every character but the ones RFC 3986 leaves unreserved escaped, so a node's name reaches agency, which matches a path segment as written, exactly as its records hold it; and `token_file`, the file holding the bearer token presented there; where none is set, no run and no file transfer is let through |
 
+- **`monitored_accounts`, a key a file may still hold,** is read and never used: whether a node is monitored is
+  its own row's (`docs/hardware.md`, 「Which machines」), so a file holding it starts the service all the same.
 - **The callers' tokens and declarations are read once, at start,** and the service does not start where a file cannot be read,
   holds no token, or holds the service's own token or another caller's. A changed token is taken up by a
   restart.

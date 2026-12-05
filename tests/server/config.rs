@@ -50,3 +50,20 @@ fn a_caller_declares_itself_in_the_callers_folder_and_the_table_wins_a_name_both
   assert_eq!(config.declared_personal(), vec!["desk-driver".to_owned()]);
   assert_eq!(config.every_caller().len(), 2);
 }
+
+#[test]
+fn a_file_still_holding_monitored_accounts_reads() {
+  let dir = tempfile::tempdir().unwrap();
+  let path = dir.path().join("node.toml");
+
+  std::fs::write(
+    &path,
+    "listen = \"127.0.0.1:0\"\ntoken = \"t\"\ndata_root = \"/data\"\nmonitored_accounts = [\"1\"]\n",
+  )
+  .unwrap();
+
+  assert!(
+    Config::read(&path).is_ok(),
+    "monitoring follows each node's row, so the key is read and left unused"
+  );
+}
