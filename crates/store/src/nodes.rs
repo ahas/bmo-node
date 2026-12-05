@@ -21,6 +21,9 @@ pub const DEFAULT_LOGIN_SHELL: &str = "posix";
 /// The most characters a label holds, counted in UTF-16 units as a browser counts them.
 pub const LABEL_MOST: usize = 48;
 
+/// The settings key prefix a caller's declaration is marked offered to the personal nodes under.
+pub const OFFERED_PREFIX: &str = "personal_caller_offered:";
+
 /// One node as the list holds it, with its hub's id and token file beside a hub node.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Node {
@@ -971,6 +974,37 @@ impl Store {
     )?;
 
     Ok(Some(name))
+  }
+
+  /// Every caller a caller's own declaration lets onto personal nodes and that was never offered before, added
+  /// once to every personal node listed now (docs/nodes.md, 「A node's callers」): a node already naming it is
+  /// left as it is, and the caller is marked offered, so a node its owner takes it off later keeps that. The node
+  /// and the caller, for each node written.
+  pub fn offer_declared_callers(&self, callers: &[String]) -> Result<Vec<(String, String)>> {
+    let mut written = Vec::new();
+
+    for caller in callers {
+      let key = format!("{OFFERED_PREFIX}{caller}");
+
+      if !is_node_name(caller) || self.setting(&key)?.is_some() {
+        continue;
+      }
+
+      for node in self.nodes()? {
+        if node.ownership != Ownership::Personal || node.callers().contains(&caller.as_str()) {
+          continue;
+        }
+
+        let mut named: Vec<&str> = node.callers();
+        named.push(caller);
+        self.set_callers(&node.name, Some(named.join("+")))?;
+        written.push((node.name.clone(), caller.clone()));
+      }
+
+      self.set_setting(&key, &now_seconds().to_string())?;
+    }
+
+    Ok(written)
   }
 
   /// Every personal hub node found standing for an agent whose name says another account's, put back on the agent

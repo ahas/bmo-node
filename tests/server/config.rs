@@ -22,3 +22,31 @@ fn the_callers_a_personal_node_joins_with_are_those_whose_table_says_personal_no
     Some("desk-driver+mail-reader".to_owned())
   );
 }
+
+#[test]
+fn a_caller_declares_itself_in_the_callers_folder_and_the_table_wins_a_name_both_hold() {
+  let dir = tempfile::tempdir().unwrap();
+  let folder = dir.path().join("env/node-callers");
+  let path = dir.path().join("node.toml");
+
+  std::fs::create_dir_all(&folder).unwrap();
+  std::fs::write(folder.join("desk-driver.toml"), "token_file = \"desk\"\npersonal_nodes = true\n")
+    .unwrap();
+  std::fs::write(folder.join("mail-reader.toml"), "token_file = \"mail\"\npersonal_nodes = true\n")
+    .unwrap();
+  std::fs::write(folder.join("notes.txt"), "not a declaration").unwrap();
+  std::fs::write(
+    &path,
+    format!(
+      "listen = \"127.0.0.1:0\"\ntoken = \"t\"\ndata_root = {:?}\n\n[callers.mail-reader]\ntoken_file = \"mail\"\n",
+      dir.path().display().to_string()
+    ),
+  )
+  .unwrap();
+
+  let config = Config::read(&path).unwrap();
+
+  assert_eq!(config.personal_callers().unwrap().joined(), Some("desk-driver".to_owned()));
+  assert_eq!(config.declared_personal(), vec!["desk-driver".to_owned()]);
+  assert_eq!(config.every_caller().len(), 2);
+}

@@ -436,6 +436,33 @@ fn a_person_s_machine_joins_with_the_personal_callers_and_a_listed_node_keeps_it
 }
 
 #[test]
+fn a_newly_declared_caller_is_offered_once_to_every_personal_node_listed() {
+  let dir = tempfile::tempdir().unwrap();
+  let callers = PersonalCallers::try_from(vec!["mail-reader".to_owned()]).unwrap();
+  let store = Store::open_in(dir.path()).unwrap().with_personal_callers(callers);
+  let named = |name: &str| store.node(name).unwrap().unwrap().callers;
+  let declared = vec!["desk-driver".to_owned()];
+
+  store.add_agent("http://hub.example", "u60").unwrap();
+  store.add_agent("http://hub.example", "u61").unwrap();
+  store.add_agent("http://hub.example", "lab").unwrap();
+  store.set_callers("u61", None).unwrap();
+
+  let written = store.offer_declared_callers(&declared).unwrap();
+
+  assert_eq!(written.len(), 2);
+  assert_eq!(named("u60").as_deref(), Some("mail-reader+desk-driver"));
+  assert_eq!(named("u61").as_deref(), Some("desk-driver"));
+  assert_eq!(named("lab"), None, "a machine of the platform is offered nothing");
+
+  // Taken off by the owner, it stays off: the caller was offered once.
+  store.set_callers("u60", Some("mail-reader".to_owned())).unwrap();
+
+  assert!(store.offer_declared_callers(&declared).unwrap().is_empty());
+  assert_eq!(named("u60").as_deref(), Some("mail-reader"));
+}
+
+#[test]
 fn a_node_s_ownership_is_changed_and_a_shared_node_holds_no_account() {
   let scratch = scratch();
   let store = &scratch.store;

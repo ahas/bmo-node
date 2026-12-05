@@ -40,8 +40,8 @@ file = "env/node.token"
 file = "env/node-owners.token"
 text = "{{token.agency.control}}"
 
-# The configuration, env/node.toml. No caller with a token of its own is named: no installed unit makes a run on a
-# person's node. The scope is the supervisor a process runs under, the variable agency sets for every turn.
+# The configuration, env/node.toml. No caller with a token of its own is named here: a unit that makes a run on a
+# person's node declares itself in env/node-callers (docs/api.md, 「Configuration」). The scope is the supervisor a process runs under, the variable agency sets for every turn.
 [[settings]]
 file = "env/node.toml"
 text = """

@@ -416,10 +416,11 @@ each release links to it as `node.toml`; the unit does not start where the data 
 | scope variable | `scope_variable` | the environment variable a process's scope is read from (`docs/machine.md`, 「What is read」); where none is set, no process has a scope |
 | drain | `drain_ms` | how long a call under way is given to finish once the service is told to stop, in milliseconds (「Stopping」); where none is set, thirty seconds |
 | callers | `[callers.<name>]` | one table for each caller with a token of its own, keyed by its name, lowercase letters, digits and hyphens of at most 32: `token_file`, the file holding the caller's bearer token, its surrounding whitespace dropped; and `personal_nodes`, `true` where every personal hub node is written with the caller as it joins the list (`docs/nodes.md`, 「A node's callers」), `false` where not given; where none is set, no caller makes a run or moves a file |
+| callers' folder | `callers_dir` | the folder each caller declares itself in, one `<name>.toml` holding the same table as `[callers.<name>]`; where none is set, `env/node-callers` under the data root. A name both the folder and `[callers]` hold is the table's; a declaration that does not read stops the service from starting |
 | monitored accounts | `monitored_accounts` | the accounts whose personal nodes the hardware monitor reads, each an id written out as a decimal number (`docs/hardware.md`, 「Which machines」); where none is set, no personal node is monitored, and the service does not start where one is not an account's id |
 | owners' read | `[owners]` | where a node's owners are read for a run or a file transfer (`docs/nodes.md`, 「A person's node」): `url`, an address in which `{nodeName}` stands for the node's name and `{caller}` for the caller's, each written with every character but the ones RFC 3986 leaves unreserved escaped, so a node's name reaches agency, which matches a path segment as written, exactly as its records hold it; and `token_file`, the file holding the bearer token presented there; where none is set, no run and no file transfer is let through |
 
-- **The callers' tokens are read once, at start,** and the service does not start where a file cannot be read,
+- **The callers' tokens and declarations are read once, at start,** and the service does not start where a file cannot be read,
   holds no token, or holds the service's own token or another caller's. A changed token is taken up by a
   restart.
 - **The owners' read's token is read for each run and each file transfer,** so a token changed where it is

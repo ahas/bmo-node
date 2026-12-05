@@ -134,6 +134,11 @@ service's API (`docs/api.md`); nothing else keeps a list of its own.
   The callers are written once, as the node joins: a node already listed keeps what it names, and a machine
   that rejoins after it departed joins again with the callers the configuration names then. Every other node
   joins naming none.
+- **A caller that declares itself is offered to the personal nodes listed already.** A caller's own declaration
+  in the callers' folder (`docs/api.md`, 「Configuration」) that says `personal_nodes` is added, at the first start
+  that reads it, to every personal node the list holds, beside what each names; the store marks it offered, so it
+  is added once and a node its owner takes it off keeps that. A caller only the configuration's own table names is
+  never offered this way.
 - **Past that, the owner writes it, with the command alone:** `bmo-node node set <name> --callers
   <caller>[+<caller>…]` sets the whole list, and `--callers none` clears it. No route writes it, so a caller
   holding the service's token cannot let itself onto a node; every route and event shows it.

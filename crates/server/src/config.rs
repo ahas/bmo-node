@@ -22,6 +22,40 @@ pub struct CallerConfig {
   pub personal_nodes: bool,
 }
 
+/// The folder under the data root each caller declares itself in where the configuration names none.
+pub const CALLERS_FOLDER: &str = "env/node-callers";
+
+/// The callers a folder declares, one `<name>.toml` each, or why the service does not start; no folder declares
+/// none.
+pub fn declared_callers(folder: &Path) -> Result<BTreeMap<String, CallerConfig>, String> {
+  let mut declared = BTreeMap::new();
+  let entries = match std::fs::read_dir(folder) {
+    Ok(entries) => entries,
+    Err(why) if why.kind() == std::io::ErrorKind::NotFound => return Ok(declared),
+    Err(why) => return Err(format!("the callers' folder {} could not be read: {why}", folder.display())),
+  };
+
+  for entry in entries {
+    let path = entry
+      .map_err(|why| format!("the callers' folder {} could not be read: {why}", folder.display()))?
+      .path();
+
+    if path.extension().and_then(|extension| extension.to_str()) != Some("toml") {
+      continue;
+    }
+
+    let name = path.file_stem().and_then(|stem| stem.to_str()).unwrap_or_default().to_owned();
+    let text = std::fs::read_to_string(&path)
+      .map_err(|why| format!("the caller's declaration {} could not be read: {why}", path.display()))?;
+    let caller: CallerConfig = toml::from_str(&text)
+      .map_err(|why| format!("the caller's declaration {} does not read: {why}", path.display()))?;
+
+    declared.insert(name, caller);
+  }
+
+  Ok(declared)
+}
+
 /// Where a node's owners are read for a run (docs/nodes.md, 「A person's node」).
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -74,6 +108,13 @@ pub struct Config {
   /// The accounts whose personal nodes the hardware monitor reads; none is monitored where none is set.
   #[serde(default)]
   pub monitored_accounts: MonitoredAccounts,
+  /// The folder each caller declares itself in, one `<name>.toml` holding a caller's table; where none is set,
+  /// `env/node-callers` under the data root.
+  #[serde(default)]
+  pub callers_dir: Option<String>,
+  /// The callers the folder declares, read with the file.
+  #[serde(skip)]
+  pub declared: BTreeMap<String, CallerConfig>,
 }
 
 impl Config {
@@ -82,8 +123,38 @@ impl Config {
     let text = std::fs::read_to_string(path)
       .map_err(|why| format!("the configuration {} could not be read: {why}", path.display()))?;
 
-    toml::from_str(&text)
-      .map_err(|why| format!("the configuration {} does not read: {why}", path.display()))
+    let mut config: Self = toml::from_str(&text)
+      .map_err(|why| format!("the configuration {} does not read: {why}", path.display()))?;
+
+    config.declared = declared_callers(&config.callers_folder())?;
+    Ok(config)
+  }
+
+  /// The folder each caller declares itself in.
+  pub fn callers_folder(&self) -> PathBuf {
+    match &self.callers_dir {
+      Some(dir) => home_path(dir),
+      None => self.data_root().join(CALLERS_FOLDER),
+    }
+  }
+
+  /// Every caller, the configuration's own table and the folder's declarations, by name; a name both hold is the
+  /// table's.
+  pub fn every_caller(&self) -> BTreeMap<String, CallerConfig> {
+    let mut every = self.declared.clone();
+    every.extend(self.callers.clone());
+    every
+  }
+
+  /// The callers the folder alone declares for personal nodes, which the store offers to the personal nodes
+  /// listed already (docs/nodes.md, 「A node's callers」).
+  pub fn declared_personal(&self) -> Vec<String> {
+    self
+      .declared
+      .iter()
+      .filter(|(name, caller)| caller.personal_nodes && !self.callers.contains_key(*name))
+      .map(|(name, _)| name.clone())
+      .collect()
   }
 
   /// How long a call under way is given to finish once the service is told to stop.
@@ -102,7 +173,7 @@ impl Config {
   pub fn callers(&self) -> Result<Vec<Caller>, String> {
     let mut callers: Vec<Caller> = Vec::new();
 
-    for (name, caller) in &self.callers {
+    for (name, caller) in &self.every_caller() {
       if !is_node_name(name) {
         return Err(format!(
           "the caller \"{name}\" is not lowercase letters, digits and hyphens of at most 32 characters"
@@ -141,7 +212,7 @@ impl Config {
   pub fn personal_callers(&self) -> Result<PersonalCallers, String> {
     PersonalCallers::try_from(
       self
-        .callers
+        .every_caller()
         .iter()
         .filter(|(_, caller)| caller.personal_nodes)
         .map(|(name, _)| name.clone())

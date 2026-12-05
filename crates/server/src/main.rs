@@ -189,6 +189,15 @@ async fn serve(config: Config) -> Result<(), String> {
       .with_personal_callers(config.personal_callers()?),
   );
 
+  // A caller newly declaring itself for personal nodes is added to every personal node listed already
+  // (docs/nodes.md, 「A node's callers」), said once for each node.
+  for (node, caller) in store
+    .offer_declared_callers(&config.declared_personal())
+    .map_err(|why| why.to_string())?
+  {
+    println!("bmo-node: the caller {caller} declared itself for personal nodes and is added to {node}");
+  }
+
   // A personal node that stood for another account's agent goes back to its own (docs/nodes.md, 「What a node
   // is」), said once for each.
   for (node, stood_for, own) in store.put_back_others().map_err(|why| why.to_string())? {
