@@ -199,5 +199,5 @@ fn a_literal_is_found_as_a_word_alone() {
   assert!(!holds("everyone", "tester"));
   assert!(!holds("testers_file", "tester"));
   assert!(hangul('\u{D55C}'));
-  assert!(!hangul('「'));
+  assert!(!hangul('\u{300C}'));
 }
