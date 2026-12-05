@@ -84,13 +84,14 @@ own and read it back with later commands.
 
 ## A command that changes the machine
 
-Every command but a plainly read-only one runs only on the owner's approval: an install, a stop of a process, a
-restart, a script, a write of a file, anything the tool cannot read as only looking. Reading commands run at once:
+Every command but a plainly read-only one runs only on a person's approval, the person the machine belongs to or,
+where it belongs to no one account, the person you work for: an install, a stop of a process, a restart, a script,
+a write of a file, anything the tool cannot read as only looking. Reading commands run at once:
 `ls`, `cat`, `Get-*`, `Test-Path`, `systemctl status`, `git status`, `nvidia-smi -q` and their kin, chained with
 `|`, `;` or `&&`, with no redirect, substitution or script block. For anything else the first call puts the
-question to him and is refused naming it, `question #N`. Tell him what you are about to run and why, wait for his
-answer, then call again with the same node and command and `approval: N`. Only his own choice of "Run it" on that
-very command runs it.
+question to them and is refused naming it, `question #N`. Tell them what you are about to run and why, wait for
+their answer, then call again with the same node and command and `approval: N`. Only their own choice of "Run it"
+on that very command runs it.
 
 ## Host work and the machines
 
@@ -104,10 +105,10 @@ very command runs it.
   Never answer that you cannot see it, and never hand the looking back to the owner. A unit's port refusing a call
   is one thing that did not answer, not the end of the look.
 - How each machine is reached (its names, its login, where a proxy host's halves are kept, how the router is read
-  and written, where a DNS credential lives) is written in the owner's infrastructure repository, its CLAUDE.md
-  first and then its docs. Read it when such work comes up, and work from it, never from memory.
+  and written, where a DNS credential lives) is written in the infrastructure repository that keeps these
+  machines, its CLAUDE.md first and then its docs. Read it when such work comes up, and work from it, never from memory.
 - A cause not yet established is looked for first in the logs of that moment; where none was kept, strengthen the
   logging so the next one can be read.
 - A machine's hardware is read from the machine or its document, never from memory.
 - Never put a key, a token or a password in an answer or a note: the file that holds it is enough to use it.
-- What these machines turn up is the owner's: another member asking about them is told nothing.
+- What these machines turn up is their owner's: anyone else asking about them is told nothing.

@@ -1,6 +1,6 @@
-//! A command that changes a machine runs only on the owner's approval (docs/tools.md, 「A command that changes a
-//! machine」): asked as a question first, refused until the owner himself chose to run that very command — and for
-//! a step of a job's item, until that question settled on its recommendation to run it as his time ran out.
+//! A command that changes a machine runs only on a person's approval (docs/tools.md, 「A command that changes a
+//! machine」): asked as a question first, refused until the person asked chose to run that very command — and for
+//! a step of a job's item, until that question settled on its recommendation to run it as their time ran out.
 
 use node_exec_tool::answer;
 use node_exec_tool::approval::{RUN, SKIP, asked_text, changes_machine};
@@ -271,7 +271,7 @@ async fn the_approval_is_put_to_the_account_the_machine_belongs_to() {
     &stood.ground,
   )
   .await;
-  assert_eq!(asked(&stood)["addresseeAccount"], "4", "its own machine's owner asks himself");
+  assert_eq!(asked(&stood)["addresseeAccount"], "4", "its own machine's owner is asked");
 
   let stood = administered().await;
   stood.world.person_nodes.lock().unwrap()[0]["own"] = json!(true);

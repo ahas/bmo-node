@@ -492,5 +492,6 @@ Through `bmo`, the same commands are typed as `bmo node …` and `bmo hardware-s
 The version is the set's, read off the git tags when a build is made, as bmo-chat's `docs/conventions.md`,
 「Versions」 states: the testbed hands it to the build as `BMO_VERSION`, and the health, the MCP server and
 `bmo-node --version` answer it. The version fields of the Cargo manifests and the TypeScript client's
-`package.json` are placeholders that never move. A version moves only at a release the owner declares, which
-tags the commit and makes none; a commit, a deployment or a change to this document moves no version.
+`package.json` are placeholders that never move. A version moves only at a release the platform's operator
+declares, which tags the commit and makes none; a commit, a deployment or a change to this document moves no
+version.

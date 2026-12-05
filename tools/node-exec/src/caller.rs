@@ -260,9 +260,9 @@ pub struct Space {
 }
 
 impl Caller {
-  /// The administrator reads the platform's space, `env/` itself; an owner its own account's,
-  /// `env/users/<account>/`, and never the platform's. An account whose id is not a decimal number holds no
-  /// space, since a space is named by the number alone.
+  /// The administrator reads the platform's space, `env/` itself; a caller let through as an account's owner
+  /// that account's, `env/users/<account>/`, and never the platform's. An account whose id is not a decimal number
+  /// holds no space, since a space is named by the number alone.
   pub fn space(&self, env: &Path) -> Result<Space, String> {
     match self {
       Self::Administrator => Ok(Space {
