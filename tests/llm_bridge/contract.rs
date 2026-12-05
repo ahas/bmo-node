@@ -270,6 +270,24 @@ async fn any_listed_services_key_on_a_request_that_is_no_websocket_is_asked_to_u
 }
 
 #[tokio::test]
+async fn a_key_is_taken_bare_as_before_or_with_the_installs_prefix_and_matched_whole() {
+  let echo = Echo::start().await;
+  let door = Door::start(&echo.listen, &[]).await;
+  let (bare, prefixed) = ("ab".repeat(32), format!("sk-bmo-{}", "cd".repeat(32)));
+  door.list(&[
+    door.key_file("bare.token", 0o600, &bare),
+    door.key_file("prefixed.token", 0o600, &prefixed),
+  ]);
+
+  for key in [&bare, &prefixed] {
+    assert_eq!(door.ask(Some(&bearer(key))).await.0, 426);
+  }
+  for near in [format!("sk-bmo-{bare}"), "cd".repeat(32)] {
+    assert_eq!(door.ask(Some(&bearer(&near))).await.0, 401);
+  }
+}
+
+#[tokio::test]
 async fn the_list_is_read_again_for_every_connection() {
   let echo = Echo::start().await;
   let door = Door::start(&echo.listen, &[]).await;

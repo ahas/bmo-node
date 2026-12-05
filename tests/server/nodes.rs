@@ -1,4 +1,4 @@
-//! The nodes and the node checks: the token every route needs, the list paged in its order, an ssh node
+//! The nodes and the node checks: the token every route needs, in either shape it is made in, the list paged in its order, an ssh node
 //! added, changed and removed, whose a node is and how its state reads for it, the target a node is reached
 //! by, and the check made now.
 
@@ -21,6 +21,24 @@ async fn every_route_needs_the_token_and_a_path_none_answers_is_no_route() {
 
   assert_eq!(stood.refused(Method::GET, "/nowhere", None).await, "no-route");
   assert_eq!(stood.refused(Method::POST, "/nodes/check", Some(json!({}))).await, "no-route");
+}
+
+#[tokio::test]
+async fn the_token_is_taken_bare_as_before_or_with_the_installs_prefix_and_compared_whole() {
+  let (bare, prefixed) = ("ab".repeat(32), format!("sk-bmo-{}", "cd".repeat(32)));
+
+  for (token, near) in [(&bare, format!("sk-bmo-{bare}")), (&prefixed, "cd".repeat(32))] {
+    let stood = Stand {
+      token: token.clone(),
+      ..Stand::default()
+    }
+    .up()
+    .await;
+
+    assert_eq!(stood.ask(Method::GET, "/nodes", None).await.0, StatusCode::OK);
+    let (status, answer) = stood.ask_with(Some(&near), Method::GET, "/nodes", None).await;
+    assert_eq!((status, answer["code"].clone()), (StatusCode::UNAUTHORIZED, json!("unauthorized")));
+  }
 }
 
 #[tokio::test]

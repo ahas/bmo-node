@@ -103,6 +103,8 @@ pub struct Stood {
 }
 
 pub struct Stand {
+  /// The service's own token, which every route but a run and a file transfer takes.
+  pub token: String,
   pub road: Road,
   pub ssh_code: i32,
   /// Whether each login waits at the gate until the test opens it (`Stood::login_at_gate`).
@@ -118,6 +120,7 @@ pub struct Stand {
 impl Default for Stand {
   fn default() -> Self {
     Self {
+      token: TOKEN.to_owned(),
       road: reading_road(),
       ssh_code: 0,
       ssh_gated: false,
@@ -134,7 +137,7 @@ impl Stand {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("data");
     let store = Arc::new(Store::open_in(&data).unwrap());
-    let mut service = Service::new(store, TOKEN, data, Some("Lab machine".into()))
+    let mut service = Service::new(store, &self.token, data, Some("Lab machine".into()))
       .with_scope_variable(Some(SCOPE.into()))
       .with_callers(self.callers, self.owners);
     let ssh = dir.path().join("ssh");
@@ -285,7 +288,7 @@ pub fn holds_to_contract(method: &Method, path: &str, status: StatusCode, body: 
 impl Stood {
   /// A call with the service's token, its status and its JSON, held to the document.
   pub async fn ask(&self, method: Method, path: &str, body: Option<Value>) -> (StatusCode, Value) {
-    self.ask_with(Some(TOKEN), method, path, body).await
+    self.ask_with(Some(&self.service.token), method, path, body).await
   }
 
   pub async fn ask_with(
