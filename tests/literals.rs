@@ -76,7 +76,8 @@ fn is_readme(path: &Path) -> bool {
 }
 
 fn hangul(one: char) -> bool {
-  matches!(one, '\u{1100}'..='\u{11FF}' | '\u{3130}'..='\u{318F}' | '\u{A960}'..='\u{A97F}' | '\u{AC00}'..='\u{D7FF}')
+  // The Hangul blocks by code point: jamo, compatibility jamo, extended jamo A and the syllables.
+  matches!(u32::from(one), 0x1100..=0x11FF | 0x3130..=0x318F | 0xA960..=0xA97F | 0xAC00..=0xD7FF)
 }
 
 fn shown(path: &Path, line: usize) -> String {
@@ -198,6 +199,8 @@ fn a_literal_is_found_as_a_word_alone() {
   assert!(holds("Tester wrote it", "tester"));
   assert!(!holds("everyone", "tester"));
   assert!(!holds("testers_file", "tester"));
-  assert!(hangul('\u{D55C}'));
-  assert!(!hangul('\u{300C}'));
+  let syllable = char::from_u32(0xD55C).expect("a syllable");
+  let bracket = char::from_u32(0x300C).expect("a corner bracket");
+  assert!(hangul(syllable));
+  assert!(!hangul(bracket));
 }
