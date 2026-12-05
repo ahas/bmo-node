@@ -6,7 +6,7 @@ use node_exec_tool::answer;
 use node_exec_tool::approval::{RUN, SKIP, asked_text, changes_machine};
 use serde_json::{Value, json};
 
-use super::{frame, handed, owned, working};
+use super::{administered, frame, handed, owned, working};
 
 #[test]
 fn a_command_off_the_old_word_list_is_held_unless_it_is_plainly_read_only() {
@@ -84,7 +84,10 @@ async fn the_approval_question_recommends_running_a_jobs_item_step_and_changing_
     );
   };
 
-  let id = questions.ask("pc-agent", "pc-four", "winget install Git.Git", false).await.unwrap();
+  let id = questions
+    .ask("pc-agent", Some("4"), "pc-four", "winget install Git.Git", false)
+    .await
+    .unwrap();
 
   {
     let asked = stood.world.questions.lock().unwrap();
@@ -94,7 +97,10 @@ async fn the_approval_question_recommends_running_a_jobs_item_step_and_changing_
     assert_eq!(asked["recommendation"]["answer"], SKIP);
   }
 
-  let id = questions.ask("job-run", "pc-four", "winget install Git.Git", true).await.unwrap();
+  let id = questions
+    .ask("job-run", Some("4"), "pc-four", "winget install Git.Git", true)
+    .await
+    .unwrap();
 
   {
     let asked = stood.world.questions.lock().unwrap();
@@ -248,4 +254,41 @@ async fn a_step_of_the_jobs_item_runs_once_its_question_settles_on_its_recommend
 
   assert!(other.is_error, "{}", other.text());
   assert_eq!(stood.world.execs.lock().unwrap().len(), 1);
+}
+
+/// The approval goes to the person of the account the machine belongs to, as agency's access read names it, never
+/// to whoever the caller's own work leads to: a caller of another account designated onto a co-owned machine asks
+/// that machine's owner, and a machine several accounts co-own with none marking it its own names no account
+/// (docs/tools.md, 「A command that changes a machine」).
+#[tokio::test]
+async fn the_approval_is_put_to_the_account_the_machine_belongs_to() {
+  let command = "winget install Git.Git";
+  let asked = |stood: &super::Stood| stood.world.questions.lock().unwrap().last().unwrap().0.clone();
+
+  let stood = owned().await;
+  answer(
+    &handed("pc-agent", &[], json!({ "node": "pc-four", "command": command })),
+    &stood.ground,
+  )
+  .await;
+  assert_eq!(asked(&stood)["addresseeAccount"], "4", "its own machine's owner asks himself");
+
+  let stood = administered().await;
+  stood.world.person_nodes.lock().unwrap()[0]["own"] = json!(true);
+  let first =
+    answer(&handed("house", &[], json!({ "node": "pc-four", "command": command })), &stood.ground).await;
+  assert!(first.text().contains("question #1"), "{}", first.text());
+  assert_eq!(asked(&stood)["askerName"], "house");
+  assert_eq!(
+    asked(&stood)["addresseeAccount"],
+    "4",
+    "a co-owner's write on account 4's own machine is account 4's to approve"
+  );
+
+  let stood = administered().await;
+  answer(&handed("house", &[], json!({ "node": "pc-four", "command": command })), &stood.ground).await;
+  assert!(
+    asked(&stood).get("addresseeAccount").is_none(),
+    "no account is named where none marks the co-owned machine its own"
+  );
 }

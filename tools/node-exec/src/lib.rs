@@ -259,6 +259,7 @@ async fn unapproved(
   ask: &Ask,
   node: &str,
   asker: &str,
+  machine_owner: Option<&str>,
   item_step: bool,
   ground: &Ground,
 ) -> Option<String> {
@@ -281,7 +282,7 @@ async fn unapproved(
   };
 
   match ask.approval {
-    None => Some(match questions.ask(asker, node, &ask.command, item_step).await {
+    None => Some(match questions.ask(asker, machine_owner, node, &ask.command, item_step).await {
       Ok(id) => format!(
         "This command is not plainly read-only ({word}), so it runs only on the owner's approval: question #{id} asks him now. {run_word}, call again with the same node and command and approval {id}."
       ),
@@ -330,7 +331,10 @@ pub async fn answer(handed: &Handed, ground: &Ground) -> Answer {
   };
   let item_step = handed.session.works_an_item();
 
-  if let Some(refused) = unapproved(&ask, &node, handed.session.agent(), item_step, ground).await {
+  if let Some(refused) =
+    unapproved(&ask, &node, handed.session.agent(), reached.machine_owner.as_deref(), item_step, ground)
+      .await
+  {
     return Answer::refusal(refused);
   }
 

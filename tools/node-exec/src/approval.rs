@@ -276,6 +276,16 @@ pub fn asked_text(node: &str, command: &str) -> String {
   format!("Run this command on the node {node}?\n\n{command}")
 }
 
+/// A question as the tool puts it: in the asker's name, to the person of the account named, where one is, and in
+/// these words.
+#[derive(Clone, Copy, Debug)]
+pub struct Asked<'a> {
+  pub asker: &'a str,
+  /// The account whose person answers; none where agency names no account the machine belongs to.
+  pub answerer: Option<&'a str>,
+  pub text: &'a str,
+}
+
 /// The job service as the tool asks it: its address and token as the data root's `env/agency.env` names them.
 pub struct Questions {
   base: String,
@@ -325,13 +335,26 @@ impl Questions {
     })
   }
 
-  /// The owner asked whether to run the command, the question's number answered. Where the command is a step of a
-  /// job's own item, the question recommends running it, since the owner's word stands behind that work;
-  /// otherwise it recommends changing nothing.
-  pub async fn ask(&self, asker: &str, node: &str, command: &str, item_step: bool) -> Result<i64, String> {
+  /// The owner asked whether to run the command, the question's number answered: the person of `machine_owner`,
+  /// the account the node belongs to, where agency names one. Where the command is a step of a job's own item, the
+  /// question recommends running it, since the owner's word stands behind that work; otherwise it recommends
+  /// changing nothing.
+  pub async fn ask(
+    &self,
+    asker: &str,
+    machine_owner: Option<&str>,
+    node: &str,
+    command: &str,
+    item_step: bool,
+  ) -> Result<i64, String> {
     let (choice, why) = if item_step { (RUN, RUN_WHY) } else { (SKIP, SKIP_WHY) };
+    let asked = Asked {
+      asker,
+      answerer: machine_owner,
+      text: &asked_text(node, command),
+    };
 
-    self.ask_choosing(asker, &asked_text(node, command), [RUN, SKIP], choice, why).await
+    self.ask_choosing(asked, [RUN, SKIP], choice, why).await
   }
 
   /// Whether question `id` approves the command on the node: it asks of that very command, and a person settled it
@@ -366,24 +389,30 @@ impl Questions {
     }))
   }
 
-  /// The owner asked `text` in the asker's name, with the two choices given; `recommended`, one of them word for
-  /// word, is the answer the asker would take by itself, beside `recommended_why`, the one line saying why it
-  /// would, which is what settles the question once the owner's wait runs out. The question's number answered.
+  /// The owner asked the question, with the two choices given; `recommended`, one of them word for word, is the
+  /// answer the asker would take by itself, beside `recommended_why`, the one line saying why it would, which is
+  /// what settles the question once the owner's wait runs out. The question's number answered.
   pub async fn ask_choosing(
     &self,
-    asker: &str,
-    text: &str,
+    asked: Asked<'_>,
     choices: [&str; 2],
     recommended: &str,
     recommended_why: &str,
   ) -> Result<i64, String> {
-    let body = json!({
-      "askerName": asker,
-      "text": text,
+    let mut body = json!({
+      "askerName": asked.asker,
+      "text": asked.text,
       "choices": choices,
       "addressee": "person",
       "recommendation": { "answer": recommended, "why": recommended_why },
     });
+
+    // The job service names the account whose person answers, so the question reaches the machine's owner and not
+    // whoever the asker's own work leads to (bmo-job's `docs/api.md`, 「The addressee」).
+    if let Some(account) = asked.answerer {
+      body["addresseeAccount"] = json!(account);
+    }
+
     let answer = self
       .http
       .post(format!("{}/questions", self.base))

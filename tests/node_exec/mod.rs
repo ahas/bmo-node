@@ -104,8 +104,8 @@ async fn person_nodes(State(world): State<World>) -> Response {
   axum::Json(json!({ "items": world.person_nodes.lock().unwrap().clone(), "more": false })).into_response()
 }
 
-/// Agency's access read as agency judges it (agency's docs/api.md, 「person-nodes」): the node's owners, whether it
-/// is shared, the units holding it, the caller named as `agent`, its account a supervisor's, and that account's
+/// Agency's access read as agency judges it (agency's docs/api.md, 「person-nodes」): the node's owners, the account
+/// the machine belongs to, whether it is shared, the units holding it, the caller named as `agent`, its account a supervisor's, and that account's
 /// workplace root where its record names the node co-owned and the node's root is set. The node is
 /// matched as its path segment was written, undecoded, as agency matches it.
 async fn access(
@@ -132,6 +132,19 @@ async fn access(
     .filter_map(|one| one["unit"].as_i64())
     .collect();
   let shared = owners.is_empty() && units.is_empty();
+  // The account the machine belongs to: the one whose record marks it its own machine, else its one owner.
+  let marked_own = world
+    .person_nodes
+    .lock()
+    .unwrap()
+    .iter()
+    .filter(on_node)
+    .find(|record| record["own"] == json!(true))
+    .and_then(|record| node_exec_tool::caller::account(record.get("ownerAccount")));
+  let machine_owner = marked_own.or_else(|| match owners.as_slice() {
+    [only] => Some(only.clone()),
+    _ => None,
+  });
   let agent = query.get("agent").cloned().unwrap_or_default();
   let supervisor = world.supervisors.lock().unwrap().get(&agent).cloned();
   let account = supervisor.as_ref().and_then(|owner| node_exec_tool::caller::account(Some(owner)));
@@ -159,6 +172,7 @@ async fn access(
   axum::Json(json!({
     "node": name,
     "owners": owners,
+    "machineOwner": machine_owner,
     "shared": shared,
     "units": units,
     "agent": agent,

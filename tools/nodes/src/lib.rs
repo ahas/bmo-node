@@ -12,7 +12,7 @@ use std::process::ExitCode;
 
 use bmo_node_client::nodes::{NewNode, Node, NodeChanges, NodeKind, NodeRemoveQuery, NodesQuery};
 use bmo_node_client::{CallError, NodeClient};
-use node_exec_tool::approval::Questions;
+use node_exec_tool::approval::{Asked, Questions};
 use node_exec_tool::caller::{self, Agency, judge};
 use node_server::config::Config;
 use serde::de::DeserializeOwned;
@@ -298,11 +298,12 @@ pub async fn answer(handed: &Handed, ground: &Ground) -> Answer {
     },
     "node_remove" => match read::<RemoveNode>(arguments) {
       Ok(remove) => {
-        if let Err(why) = judge(caller, &remove.name, ground.agency.as_ref()).await {
-          return Answer::refusal(why);
-        }
+        let reached = match judge(caller, &remove.name, ground.agency.as_ref()).await {
+          Ok(reached) => reached,
+          Err(why) => return Answer::refusal(why),
+        };
 
-        return removal(nodes, ground, caller, remove).await;
+        return removal(nodes, ground, caller, reached.machine_owner.as_deref(), remove).await;
       }
       Err(refusal) => return refusal,
     },
@@ -423,13 +424,14 @@ async fn change(nodes: &NodeClient, ground: &Ground, caller: &caller::Session, s
   }
 }
 
-/// A node removed once the person the caller acts for approved it: the first call asks and is refused naming
+/// A node removed once the person the machine belongs to approved it: the first call asks and is refused naming
 /// the question, a call naming that question answered by a person's choice to remove it removes the node, a hub
 /// node's agent sent a leave first unless the call says otherwise.
 async fn removal(
   nodes: &NodeClient,
   ground: &Ground,
   caller: &caller::Session,
+  machine_owner: Option<&str>,
   remove: RemoveNode,
 ) -> Answer {
   let node = match nodes.node(&remove.name).await {
@@ -449,7 +451,7 @@ async fn removal(
     Ok(questions) => questions,
     Err(why) => {
       return Answer::refusal(format!(
-        "removing a node runs only once the person the caller acts for approves it, which cannot be asked: {why}"
+        "removing a node runs only once the person the machine belongs to approves it, which cannot be asked: {why}"
       ));
     }
   };
@@ -457,15 +459,27 @@ async fn removal(
 
   match remove.approval {
     None => {
-      return match questions.ask_choosing(caller.agent(), &text, [REMOVE, KEEP], KEEP, KEEP_WHY).await {
+      return match questions
+        .ask_choosing(
+          Asked {
+            asker: caller.agent(),
+            answerer: machine_owner,
+            text: &text,
+          },
+          [REMOVE, KEEP],
+          KEEP,
+          KEEP_WHY,
+        )
+        .await
+      {
         Ok(id) => Answer::refusal(format!(
-          "removing {} cannot be undone, so it runs only once the person the caller acts for approves it: \
+          "removing {} cannot be undone, so it runs only once the person the machine belongs to approves it: \
            question #{id} asks them now. Once they chose \"{REMOVE}\", call again with the same name and \
            approval {id}.",
           node.name
         )),
         Err(why) => Answer::refusal(format!(
-          "removing a node runs only once the person the caller acts for approves it, which could not be asked: \
+          "removing a node runs only once the person the machine belongs to approves it, which could not be asked: \
            {why}"
         )),
       };

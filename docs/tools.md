@@ -29,7 +29,7 @@
 
 ## A command that changes a machine
 
-- **Every command but a plainly read-only one runs only once the person the caller acts for approved it,**
+- **Every command but a plainly read-only one runs only once the person the machine belongs to approved it,**
   on a person's PC and an operations machine alike: an install, a stop of a process or a service, a restart or a shutdown, a script, a
   write of a file, and anything else the tool cannot read as only looking. The tool runs PowerShell, cmd and bash
   alike, and no library reads one line the same way in all of them, so it reads cautiously for itself and holds
@@ -47,11 +47,12 @@
     `Format-`, `ConvertTo-`) and the cmdlets that only filter or print what was read.
 - **The list of reading forms is an allow list:** a command off it is held, never let through, and a reading
   command it lacks is added to it.
-- **Who answers is who the caller acts for.** On that person's own machine the owner answers what is written
-  to it, and a caller designated onto a node answers for what runs there. The question goes in the caller's
-  name, addressed to a person; the job service is told no account to ask, and it is the caller's own record,
-  judged by agency's access read, that says whose machine the call reaches (「Who may run a command on which
-  node」).
+- **Who answers is the person the machine belongs to.** The question goes in the caller's name, addressed to a
+  person, and names as `addresseeAccount` the account agency's access read answers as the node's
+  `machineOwner` (「Who may run a command on which node」), so a caller designated onto another account's
+  machine has that machine's owner answer, never its own chain. Where the read names no such account (a shared
+  node, or one owned together with no owner marked), the question names none and goes to the person the
+  caller acts for.
 - **The first call asks.** It puts the question through the job service (`POST /questions` at the
   address and with the token agency's `env/agency.env` names, `BMO_JOB_URL` and `BMO_JOB_TOKEN`), asked in the
   caller's name, its words the node and the command, its choices "Run it" and "Do not run it", its recommendation
@@ -146,8 +147,8 @@
   named as its session record names it: `agent`, the record's holder, `holderName`, and `role` and `checkout`,
   the record's `labels` of those names, where the record holds them. Its answer names the node's `owners`,
   whether it is `shared`, the `units` holding it, the caller's `account`, whether the caller holds the
-  administrator's grant, `administrator`, whether it reaches the node, `reaches`, and the caller's workplace root
-  there, `root`.
+  administrator's grant, `administrator`, whether it reaches the node, `reaches`, the caller's workplace root
+  there, `root`, and the account the machine belongs to, `machineOwner`.
 - **A call is let through where `reaches` is true, and on nothing else.** Agency answers `reaches` true where the
   caller's account is among the node's owners, and where the caller holds the administrator's grant and the node
   is shared or that account is among its owners. **The grant stands on an account.** Every supervisor is filed
@@ -271,8 +272,8 @@
   it. Renaming a node is changing its `label`; its `name` is the key every reference names it by, and a change
   naming it is refused before the service is asked. A node's callers are the command's alone and no field here.
 - **A removal is confirmed,** as a command that changes a machine is (「A command that changes a
-  machine」): the first call puts the question through the job service, in the caller's name, reaching the person
-  the caller acts for, its words
+  machine」): the first call puts the question through the job service, in the caller's name, put to the account the machine belongs to as
+  that command's is, its words
   the node and what removing it takes away, its choices "Remove it" and "Keep it", its recommendation the second
   choice named word for word beside the one line saying why the tool would take it by itself, and refuses the call
   naming the question. A call naming that question as `approval` removes the node where the question asks of that

@@ -41,7 +41,7 @@ stands on and which is its default, are agency's, through its person-node entrie
   node takes `label`, `role`, `ownership` and `account` alone. `name` and `callers` are never fields: the name never
   changes, and the callers are the owner's command's alone.
 - `node_remove` takes `name`, and `approval` on the second call. Removing a node cannot be undone, so the first
-  call puts the question and is refused naming it; it reaches the person the caller acts for, and once they chose
+  call puts the question and is refused naming it; it reaches the person the machine belongs to, and once they chose
   "Remove it", call again with the same name and `approval` set to the question's number. A hub node's agent is
   sent a leave first unless `leave` is false, which has it depart its machine. Either way the removal holds: the
   node stays off the list while its agent keeps attaching, and only registering the agent again brings it back.

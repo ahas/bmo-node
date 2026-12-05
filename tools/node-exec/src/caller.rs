@@ -67,6 +67,8 @@ impl Session {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Access {
   pub owners: Vec<String>,
+  /// The account the machine belongs to, which answers for what is changed on it, where agency names one.
+  pub machine_owner: Option<String>,
   pub shared: bool,
   pub units: Vec<i64>,
   pub account: Option<String>,
@@ -84,6 +86,9 @@ pub struct Access {
 pub struct Reached {
   pub caller: Caller,
   pub root: Option<String>,
+  /// The account the machine belongs to, whose person approves what changes it, where agency names one
+  /// (docs/tools.md, 「A command that changes a machine」).
+  pub machine_owner: Option<String>,
 }
 
 /// Agency's control port, asked who owns an agent and a node.
@@ -196,6 +201,7 @@ impl Agency {
 
     Ok(Access {
       owners,
+      machine_owner: account(body.get("machineOwner")),
       shared: flag("shared")?,
       units,
       account: account(body.get("account")),
@@ -292,6 +298,7 @@ pub async fn judge(
     Ok(Reached {
       caller,
       root: access.root.clone(),
+      machine_owner: access.machine_owner.clone(),
     })
   };
 

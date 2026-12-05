@@ -208,6 +208,11 @@ async fn a_caller_whose_account_owns_a_node_lists_shows_changes_and_removes_it()
 
   assert!(asked.is_error && asked.text().contains("question #1"), "{}", asked.text());
   assert_eq!(stage.questions()[0]["askerName"], "pc-agent");
+  assert_eq!(
+    stage.questions()[0]["addresseeAccount"],
+    OWNER_ACCOUNT.to_string(),
+    "the removal is put to the account the machine belongs to"
+  );
   stage.reply(1, REMOVE);
 
   let removed = stage.call("pc-agent", "node_remove", json!({ "name": "desk", "approval": 1 })).await;
@@ -491,6 +496,10 @@ async fn a_node_is_removed_only_once_a_person_settled_that_very_question_to_remo
     assert_eq!(asked[0]["choices"], json!([REMOVE, KEEP]));
     assert_eq!(asked[0]["recommendation"]["answer"], KEEP);
     assert_eq!(asked[0]["askerName"], "house");
+    assert!(
+      asked[0].get("addresseeAccount").is_none(),
+      "a shared machine is no account's to approve"
+    );
   }
 
   let open = stage.call("house", "node_remove", json!({ "name": "desk", "approval": 1 })).await;

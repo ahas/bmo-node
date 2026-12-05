@@ -98,7 +98,7 @@ its own.
   register, change and remove nodes through the routes above. Every call is judged by node ownership the way
   a run is (`docs/tools.md`, 「Who may run a command on which node」): the listing answers the nodes the caller
   reaches, each call naming a node is judged on that node, and registering a new machine stands only for a
-  caller holding the administrator's grant. A removal runs only once the person the caller acts for approved
+  caller holding the administrator's grant. A removal runs only once the person the machine belongs to approved
   it.
 - This document is the canonical statement: where the document, the code and the clients disagree, the
   code is repaired and both clients generated again.

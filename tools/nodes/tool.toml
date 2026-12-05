@@ -1,6 +1,6 @@
 # The node service's node tools (docs/tools.md, 「The node tools」): the node list read and changed in the grammar every
 # noun takes, list, show, add, set and remove, every call judged by node ownership. Each call is one route of the node
-# service's, asked with its token; a removal runs only once the person the caller acts for approved it. The
+# service's, asked with its token; a removal runs only once the person the machine belongs to approved it. The
 # capability below is where the tool host lets a session reach the tool, never whose nodes a call changes.
 
 [tool]
