@@ -430,6 +430,18 @@ each release links to it as `node.toml`; the unit does not start where the data 
 - **The owners' read's token is read for each run and each file transfer,** so a token changed where it is
   kept is taken up at once, and it goes nowhere else: not into an answer, an event or a log line.
 - A path in either may start `~/`, the home of the account the service runs as.
+- **The service's token is the install's token `node.service`,** in `env/node.token` under the data root, written
+  as `sk-bmo-` followed by 64 hexadecimal digits so the platform's secret shapes find it by its prefix. The install
+  never rewrites a token file that stands and the service compares the whole value, so a token made before in
+  another shape keeps working. `bmo install --rotate node.service` makes it anew: it writes the file, carries the
+  value into every install-declared settings and line file holding the old one (`env/node.toml`, the web console's
+  `NODE_TOKEN`, and each caller's own declared settings, the card master's among them), and restarts each live
+  repository reading it, the voice among them, whose settings name the file. A copy a person put anywhere else
+  is not reached.
+- **A caller's own token is its own install's,** declared and rotated by the caller's repository under the
+  caller's token name; the service reads it at start, so a rotated one is taken up by the service's restart.
+- **The owners' read's token, `env/node-owners.token`, is agency's control token,** carried into that file by
+  `bmo install --rotate agency.control`, and read afresh for each call.
 
 ## Calls the node service makes
 
