@@ -467,7 +467,7 @@ the node, and `GET /person-nodes` for the node a call names by its account. The 
 `GET /nodes/{nodeName}`, `POST /nodes`, `PATCH /nodes/{nodeName}` and `DELETE /nodes/{nodeName}` with its
 token, the same access read for every node a call names or lists and for the name a registration would give,
 and the job service's `POST /questions` and `GET /questions/{id}` with its replies for the approval of a
-removal.
+node's removal; a command run on a node asks no question.
 
 ## The command
 

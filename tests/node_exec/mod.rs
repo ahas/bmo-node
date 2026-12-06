@@ -357,7 +357,6 @@ pub async fn stood() -> Stood {
     nodes: NodeClient::new(&url, "node-token"),
     agency: Ok(Agency::new(&url, "agency-token")),
     secrets: Ok(env.clone()),
-    questions: Ok(node_exec_tool::approval::Questions::new(&url, "job-token")),
     machine: Machine::new("ssh", home.path()),
   };
 

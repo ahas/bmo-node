@@ -29,45 +29,9 @@
 
 ## A command that changes a machine
 
-- **Every command but a plainly read-only one runs only once the person the machine belongs to approved it,**
-  on a person's PC and an operations machine alike: an install, a stop of a process or a service, a restart or a shutdown, a script, a
-  write of a file, and anything else the tool cannot read as only looking. The tool runs PowerShell, cmd and bash
-  alike, and no library reads one line the same way in all of them, so it reads cautiously for itself and holds
-  what it cannot read as plainly read-only:
-  - a line holding a character that opens a redirect, a substitution, a script block, a call or a background run
-    in one of those shells (`>`, `<`, a backtick, a parenthesis, a brace, a lone `&`) is held whole, whatever its
-    quoting;
-  - the rest is split into commands at `|`, `;`, `&&`, `||` and line ends, and every one of them must be a
-    reading form: a program that only reads whatever it is given (`ls`, `cat`, `head`, `tail`, `grep`, `ps`,
-    `df`, `uname`, `tasklist` and their kin), one that only reads short of a named option that writes or runs
-    (`find` short of `-delete` or `-exec`, `sort` short of `-o`, `journalctl` short of a vacuum or a rotation,
-    `ip` short of `add`, `del` or `set`, `rg` short of `--pre`), one whose verb is a reading one
-    (`systemctl status`, `git log`, `docker ps`), one whose every option is a reading one (`wsl -l -v`,
-    `nvidia-smi -q`, `hostname` and `env` bare), or a PowerShell reading verb (`Get-`, `Test-`, `Select-`,
-    `Format-`, `ConvertTo-`) and the cmdlets that only filter or print what was read.
-- **The list of reading forms is an allow list:** a command off it is held, never let through, and a reading
-  command it lacks is added to it.
-- **Who answers is the person the machine belongs to.** The question goes in the caller's name, addressed to a
-  person, and names as `addresseeAccount` the account agency's access read answers as the node's
-  `machineOwner` (「Who may run a command on which node」), so a caller designated onto another account's
-  machine has that machine's owner answer, never its own chain. Where the read names no such account (a shared
-  node, or one owned together with no owner marked), the question names none and goes to the person the
-  caller acts for.
-- **The first call asks.** It puts the question through the job service (`POST /questions` at the
-  address and with the token agency's `env/agency.env` names, `BMO_JOB_URL` and `BMO_JOB_TOKEN`), asked in the
-  caller's name, its words the node and the command, its choices "Run it" and "Do not run it", its recommendation
-  one of the two named word for word beside the one line saying why the tool would take it by itself; and it
-  refuses the call naming the question. Where the caller is a job working at its item — its record's labels name a
-  run on the worker line standing at a checkout — the command is a step of the work the owner, the person the work
-  is for, let run, so the recommendation is to run it; for every other caller, changing a machine is nobody's
-  approved work yet, so the recommendation is to run nothing.
-- **A call naming that question as `approval` runs the command** where the question asks of that very node and
-  command and stands answered by a person's settling reply choosing "Run it" — or, for a step of a job's own item,
-  by the recommendation to run it settling the question as the asked person's time ran out, that settle standing on
-  the owner's word that let the item run. A question still open, one settled by a supervisor, one settled on a
-  recommendation to run nothing, one settled so for a caller that works at no item, one answered otherwise, and one
-  asking of another command each approve nothing, and the call is refused saying so.
-- **Where the job service cannot be asked,** the command is refused saying why: it never runs unasked.
+- **A command runs as soon as its caller reaches the node,** whatever it does to the machine: reaching the node
+  (「Who may run a command on which node」) is the whole of the permission, and no person is asked again. A
+  person's agent reaches that person's own machines alone, so what it runs there is that person's own asking.
 
 ## A call
 
@@ -271,10 +235,10 @@
   the route's; a refusal is a failed call carrying the route's status, `code` and `error`, which says the step past
   it. Renaming a node is changing its `label`; its `name` is the key every reference names it by, and a change
   naming it is refused before the service is asked. A node's callers are the command's alone and no field here.
-- **A removal is confirmed,** as a command that changes a machine is (「A command that changes a
-  machine」): the first call puts the question through the job service, in the caller's name, put to the account the machine belongs to as
-  that command's is, its words
-  the node and what removing it takes away, its choices "Remove it" and "Keep it", its recommendation the second
+- **A removal is confirmed:** the first call puts the question through the job service (`POST /questions` at the
+  address and with the token agency's `env/agency.env` names, `BMO_JOB_URL` and `BMO_JOB_TOKEN`), in the caller's
+  name, addressed to a person and naming as `addresseeAccount` the account agency's access read answers as the
+  node's `machineOwner`, the person the caller acts for where it names none; its words the node and what removing it takes away, its choices "Remove it" and "Keep it", its recommendation the second
   choice named word for word beside the one line saying why the tool would take it by itself, and refuses the call
   naming the question. A call naming that question as `approval` removes the node where the question asks of that
   very node and a person settled it choosing "Remove it"; any other answer, a question still open, or one asking

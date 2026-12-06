@@ -60,10 +60,6 @@ pub struct Ask {
   pub distro: Option<String>,
   #[serde(default)]
   pub secrets: Vec<Named>,
-  /// The question that approved a command that is not plainly read-only (docs/tools.md, 「A command that changes a
-  /// machine」).
-  #[serde(default)]
-  pub approval: Option<i64>,
 }
 
 impl Ask {
@@ -163,7 +159,6 @@ pub struct Ground {
   pub nodes: Result<NodeClient, String>,
   pub agency: Result<Agency, String>,
   pub secrets: Result<PathBuf, String>,
-  pub questions: Result<approval::Questions, String>,
   pub machine: Machine,
 }
 
@@ -177,7 +172,6 @@ impl Ground {
       nodes,
       agency: Agency::read(data_root),
       secrets: Ok(data_root.join("env")),
-      questions: approval::Questions::read(data_root),
       machine: Machine::local(),
     }
   }
@@ -189,8 +183,7 @@ impl Ground {
     Self {
       nodes: Err(why.clone()),
       agency: Err(why.clone()),
-      secrets: Err(why.clone()),
-      questions: Err(why),
+      secrets: Err(why),
       machine: Machine::local(),
     }
   }
@@ -251,58 +244,6 @@ fn handing(ask: &Ask, caller: &Caller, ground: &Ground) -> Result<Handing, Strin
   Handing::of(&secrets, &ask.env)
 }
 
-/// Why a command that is not plainly read-only may not run yet, or nothing: it runs only on the choice of the person
-/// asked to run it, asked as a question the first time, and once the call names that question answered so. A command that
-/// is a step of the caller job's own item is work the owner let run, so its question recommends running it and a
-/// settle on that recommendation approves it (docs/tools.md, 「A command that changes a machine」).
-async fn unapproved(
-  ask: &Ask,
-  node: &str,
-  asker: &str,
-  machine_owner: Option<&str>,
-  item_step: bool,
-  ground: &Ground,
-) -> Option<String> {
-  let word = approval::changes_machine(&ask.command)?;
-  let questions = match &ground.questions {
-    Ok(questions) => questions,
-    Err(why) => {
-      return Some(format!(
-        "This command is not plainly read-only ({word}), so it runs only on a person's approval, which cannot be asked: {why}"
-      ));
-    }
-  };
-  let run_word = if item_step {
-    format!(
-      "Once the person asked chose \"{}\", or their time ran out and the question settled on its recommendation to run it",
-      approval::RUN
-    )
-  } else {
-    format!("Once they chose \"{}\"", approval::RUN)
-  };
-
-  match ask.approval {
-    None => Some(match questions.ask(asker, machine_owner, node, &ask.command, item_step).await {
-      Ok(id) => format!(
-        "This command is not plainly read-only ({word}), so it runs only on a person's approval: question #{id} asks the person the machine belongs to, or the person you work for, now. {run_word}, call again with the same node and command and approval {id}."
-      ),
-      Err(why) => format!(
-        "This command is not plainly read-only ({word}), so it runs only on a person's approval, which could not be asked: {why}"
-      ),
-    }),
-    Some(id) => match questions.approves(id, node, &ask.command, item_step).await {
-      Ok(true) => None,
-      Ok(false) => Some(format!(
-        "Question #{id} has not approved this command on {node}: it runs once the person asked answered that very \
-         question \"{}\" themselves{}.",
-        approval::RUN,
-        if item_step { ", or their time ran out on its recommendation to run it" } else { "" }
-      )),
-      Err(why) => Some(format!("Question #{id} could not be read: {why}")),
-    },
-  }
-}
-
 /// The entry asked for, answered over `ground`: the node an account names read first, then the caller
 /// judged, then the secrets it names read, then the node read, then the command run on it, and every value
 /// handed masked in what the answer says.
@@ -329,15 +270,6 @@ pub async fn answer(handed: &Handed, ground: &Ground) -> Answer {
     Ok(cwd) => cwd,
     Err(why) => return Answer::refusal(why),
   };
-  let item_step = handed.session.works_an_item();
-
-  if let Some(refused) =
-    unapproved(&ask, &node, handed.session.agent(), reached.machine_owner.as_deref(), item_step, ground)
-      .await
-  {
-    return Answer::refusal(refused);
-  }
-
   let handing = match handing(&ask, &reached.caller, ground) {
     Ok(handing) => handing,
     Err(why) => return Answer::refusal(why),
