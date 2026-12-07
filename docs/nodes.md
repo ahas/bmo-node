@@ -28,7 +28,9 @@ service's API (`docs/api.md`); nothing else keeps a list of its own.
   attaches; the first pass that finds it attaching says so once. The record lifts only when the agent is
   registered again by hand (「Registering and changing a node」), which is the one way the node comes back.
 - **A hub node follows its agent across a rename.** The hub names each attached agent's machine by its
-  fingerprint, and the node keeps the last one it was told. An agent no hub node stands for, attached to a
+  fingerprint, and the node keeps the last one it was told: an agent a node stands for by its name keeps that
+  node whatever fingerprint it brings, as a build that reads the machine anew makes it bring another, and
+  the node's `machine` becomes the new one. An agent no hub node stands for, attached to a
   hub on which a node whose agent is not attached now holds the same fingerprint and which is of the same
   kind as that node's agent, is that node's agent under a new name: the node takes the new agent name and
   keeps its own name, its label, its ownership, its role and its callers, so nothing that names the node

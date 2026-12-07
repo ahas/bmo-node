@@ -870,6 +870,55 @@ async fn an_agent_paired_for_another_account_on_a_machine_is_a_node_of_its_own()
   assert_eq!(owned("u80"), (Some("80".into()), NodeState::Connected));
 }
 
+// An agent's machine fingerprint changes when a build reads the machine anew, as one that tells PCs cloned from one
+// Windows image apart does: an agent standing for a node by its name keeps that node whatever fingerprint it
+// brings, the node's machine is the one the hub says now, and no follow, across accounts or within one, moves a
+// node or adds one (docs/nodes.md, 「What a node is」).
+#[tokio::test]
+async fn an_agent_whose_machine_fingerprint_changes_keeps_its_own_node() {
+  let scratch = Scratch::new();
+  let hub = StoodHub::new(&[]).await;
+  let store = store_on(&hub);
+
+  // Two people's PCs cloned from one image, named alike by the earlier build, and a shared machine's agent.
+  hub.answer(
+    StatusCode::OK,
+    on_versions(&[("u67", "cloned", "desktop-1.0.0"), ("lab", "pc-old", "1.0.0")]),
+  );
+  check_nodes(&store, &scratch.machine(), None).await.unwrap();
+  hub.answer(StatusCode::OK, on_versions(&[("u70", "cloned", "desktop-1.0.0")]));
+  check_nodes(&store, &scratch.machine(), None).await.unwrap();
+
+  hub.answer(
+    StatusCode::OK,
+    on_versions(&[
+      ("u67", "pc-67", "desktop-1.1.0"),
+      ("u70", "pc-70", "desktop-1.1.0"),
+      ("lab", "pc-new", "1.1.0"),
+    ]),
+  );
+  check_nodes(&store, &scratch.machine(), None).await.unwrap();
+
+  assert_eq!(
+    agents_of(&store),
+    [
+      ("u67".into(), Some("u67".into()), "u67".into()),
+      ("lab".into(), Some("lab".into()), "lab".into()),
+      ("u70".into(), Some("u70".into()), "u70".into()),
+    ]
+  );
+  let standing = |name: &str| {
+    let node = store.node(name).unwrap().unwrap();
+
+    (node.account, node.machine, node.state)
+  };
+
+  assert_eq!(standing("u67"), (Some("67".into()), Some("pc-67".into()), NodeState::Connected));
+  assert_eq!(standing("u70"), (Some("70".into()), Some("pc-70".into()), NodeState::Connected));
+  assert_eq!(standing("lab"), (None, Some("pc-new".into()), NodeState::Connected));
+  assert!(store.put_back_others().unwrap().is_empty());
+}
+
 // A personal node found standing for another account's agent, as a follow across accounts left it, is put back
 // on the agent its own name says, its label with it, and the other agent joins as a node of its own at the next
 // pass (docs/nodes.md, 「What a node is」).
