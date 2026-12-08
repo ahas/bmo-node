@@ -103,8 +103,8 @@
   account service's relation store: `owner` on the object `agency/node:<node>`, which agency
   writes for the account a person's node is designated onto and for the organisation unit holding a node, whose
   members it reaches (agency's `docs/person-nodes.md`, 「An organisation's nodes」). The tool keeps no rule of
-  its own: no grant, standing or kind of node reaches a node by itself, and the platform's administrator reaches
-  a node only as an owner, as every account does.
+  its own: no grant, standing or kind of node reaches a node by itself. `owner` is held only where it is written,
+  so the platform's administrator reaches a node only as an owner, as every account does.
 - **The caller's account is read from agency,** its access read `GET /nodes/{nodeName}/access` (agency's
   `docs/api.md`, 「person-nodes」), asked for every call before the node service or the hub is asked anything,
   with the caller named as its session record names it: `agent`, the record's holder, `holderName`, and `role`
@@ -201,7 +201,9 @@
   - **`node_list`** answers only the nodes the caller reaches, each of them judged by that check; a node the
     check cannot answer is refused naming it, and a listing is never answered short of what the caller reaches.
   - **`node_add`** is judged on the node list itself, since no owner stands on a node before it is listed: the
-    caller's account must hold `editor` on the object `node/list:nodes`, a relation written for it as any other.
+    caller's account must hold `editor` on the object `node/list:nodes`, as the account service answers it by its
+    own relations: a relation written for the account, or one the account service derives, such as its
+    superuser's.
 - **The capability says which calls the tool host lets reach the tool, never whose nodes they change.**
   The tool host refuses a session whose record does not hold `nodes.manage` before the tool runs. The tool refuses a
   record that does not hold it, and one held by nobody, before the service is asked, each in its own words: a

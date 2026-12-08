@@ -9,7 +9,8 @@ Every call is judged by node ownership, the one rule that reaches a node: the ac
 your account holds `owner` on the node the call names, before the node service is asked, and the call goes
 through where it does and on nothing else. A session lists, shows, changes and removes the nodes its own account
 owns and nothing of anyone else's; no grant or standing reaches a node by itself. A registration names a node
-nobody owns yet, so it stands only for an account holding `editor` on the node list, `node/list:nodes`. Where
+nobody owns yet, so it stands only for an account the account service answers as holding `editor` on the node list,
+`node/list:nodes`. Where
 agency or the account service cannot be read nothing goes through.
 
 The entries stand behind the `nodes.manage` capability, which is only where the tool host lets a session reach
