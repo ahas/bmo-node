@@ -10,6 +10,7 @@ pub mod machines;
 pub mod relations;
 pub mod reply;
 mod routes;
+pub mod settle;
 pub mod stop;
 pub mod this_machine;
 pub mod views;

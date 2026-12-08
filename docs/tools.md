@@ -136,6 +136,8 @@
   for every account, the administrator's included (bmo-web's `docs/accounts.md`, 「The secret store」). No call
   reads the data root's `env/` itself or another account's space. The secrets are read after the caller is judged and before the node
   service or the hub is asked, so a caller the node refuses learns nothing of which names stand.
+- **The secrets saved into `env/` before each account kept its own** are copied at deploy into the space of the
+  earliest platform administrator, the originals left where they stand (`docs/api.md`, 「Settings an earlier install wrote」).
 - **A name is a plain file name:** no slash or backslash, no leading dot and no `.previous` ending; any other is
   refused naming it. A name its space holds no regular file under is refused naming it and the space, a link or a
   folder being no secret. A file over 16 KiB is refused, the most a variable carries on every node's shell once

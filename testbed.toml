@@ -46,6 +46,14 @@ units = ["deploy/*.service"]
 # Answers 0 once the service the deployed configuration names answers ready (docs/api.md, 「Health」).
 health = "~/.local/share/bmo-node/deploy/bin/bmo-node --config ~/.local/share/bmo-node/deploy/node.toml health"
 
+# The deployed configuration an earlier install wrote, brought to what this release reads before it starts on it,
+# and the secrets saved under env/ copied into the earliest administrator's folder (docs/api.md, 「Settings an
+# earlier install wrote」); a failure stops the flip.
+[[deploy.step]]
+id = "settle-settings"
+phase = "before-flip"
+command = "bin/bmo-node --config node.toml settle-settings"
+
 # Each hosted tool is placed in its folder's .placed/: the executable the release's bin/ holds, its manifest, the
 # schemas and the manual beside it (docs/tools.md).
 [[deploy.step]]

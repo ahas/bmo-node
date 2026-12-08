@@ -88,26 +88,67 @@ impl Relations {
     let Some(subject) = user(account) else {
       return Ok(false);
     };
+    let body = self
+      .asked(http, "check", json!({ "subject": subject, "relation": relation, "object": object }))
+      .await?;
+
+    body.get("allowed").and_then(Value::as_bool).ok_or_else(|| {
+      format!(
+        "the account service answered the relation check no allowed: {}",
+        said(&body.to_string())
+      )
+    })
+  }
+
+  /// The accounts holding `relation` on `object` as written tuples, by id, as the account service answers them;
+  /// a subject that is no user, a unit among them, is left out.
+  pub async fn accounts(
+    &self,
+    http: &reqwest::Client,
+    relation: &str,
+    object: &str,
+  ) -> Result<Vec<String>, String> {
+    let body = self.asked(http, "subjects", json!({ "relation": relation, "object": object })).await?;
+    let subjects = body.get("subjects").and_then(Value::as_array).ok_or_else(|| {
+      format!(
+        "the account service answered the relation subjects no subjects: {}",
+        said(&body.to_string())
+      )
+    })?;
+
+    Ok(
+      subjects
+        .iter()
+        .filter_map(Value::as_str)
+        .filter_map(|subject| subject.strip_prefix("user:"))
+        .filter(|account| user(account).is_some())
+        .map(str::to_owned)
+        .collect(),
+    )
+  }
+
+  // One question posted to `/relations/<what>` with the token read out of its file for it: the answer's body, or
+  // why it could not be read, naming what the account service answered.
+  async fn asked(&self, http: &reqwest::Client, what: &str, question: Value) -> Result<Value, String> {
     let token = std::fs::read_to_string(&self.token_file).map_err(|_| {
       format!("the account service's token file {} cannot be read", self.token_file.display())
     })?;
+    let address = format!("{}/relations/{what}", self.url.trim_end_matches('/'));
     let answer = http
-      .post(self.check_address())
+      .post(address)
       .bearer_auth(token.trim())
-      .json(&json!({ "subject": subject, "relation": relation, "object": object }))
+      .json(&question)
       .send()
       .await
-      .map_err(|why| format!("the account service did not answer the relation check: {why}"))?;
+      .map_err(|why| format!("the account service did not answer the relation {what}: {why}"))?;
     let status = answer.status().as_u16();
     let text = answer.text().await.unwrap_or_default();
 
     if status != 200 {
-      return Err(format!("the account service answered the relation check {status}: {}", said(&text)));
+      return Err(format!("the account service answered the relation {what} {status}: {}", said(&text)));
     }
 
-    serde_json::from_str::<Value>(&text)
-      .ok()
-      .and_then(|body| body.get("allowed").and_then(Value::as_bool))
-      .ok_or_else(|| format!("the account service answered the relation check no allowed: {}", said(&text)))
+    serde_json::from_str(&text)
+      .map_err(|_| format!("the account service answered the relation {what} no JSON: {}", said(&text)))
   }
 }

@@ -51,6 +51,13 @@ enum Step {
   Serve,
   /// Asks the service the configuration names whether it is ready; ends 0 where it is.
   Health,
+  /// Brings the configuration an earlier install wrote to what this release reads, and copies the secrets
+  /// saved under env/ into the earliest administrator's folder (docs/api.md, 「Settings an earlier install wrote」).
+  SettleSettings {
+    /// Prints the names the copy would take, changing nothing and asking nothing.
+    #[arg(long)]
+    dry_run: bool,
+  },
   /// Lists and changes the nodes against the store (docs/nodes.md, 「Registering and changing a node」).
   Node(Box<NodesArgs>),
   /// Puts the Windows sensor library and its driver in place on the nodes named, or on every node.
@@ -104,6 +111,12 @@ async fn main() -> ExitCode {
   let ended = match cli.step {
     Step::Serve => serve(config).await,
     Step::Health => health(config).await,
+    Step::SettleSettings { dry_run } => {
+      let Some(path) = cli.config.as_deref() else {
+        unreachable!("the configuration is read above");
+      };
+      return settled(path, &config, dry_run).await;
+    }
     Step::Node(args) => {
       return command(&config, |store| async move {
         nodes(&store, &Machine::local(), *args).await.map(|lines| (lines, 0))
@@ -120,6 +133,36 @@ async fn main() -> ExitCode {
 
   match ended {
     Ok(()) => ExitCode::SUCCESS,
+    Err(why) => {
+      eprintln!("bmo-node: {why}");
+      ExitCode::FAILURE
+    }
+  }
+}
+
+/// The settle's lines printed, or the names it would copy where it is a dry run; the exit 1 where it failed.
+async fn settled(path: &Path, config: &Config, dry_run: bool) -> ExitCode {
+  let lines = if dry_run {
+    node_server::settle::saved_names(config).map(|names| {
+      names.map_or_else(
+        || vec!["bmo-node: no testbed environment stands, so nothing would be copied".to_owned()],
+        |names| {
+          names
+            .iter()
+            .map(|name| format!("bmo-node: would copy the saved secret {name}"))
+            .collect()
+        },
+      )
+    })
+  } else {
+    node_server::settle::settle(path, &reqwest::Client::new()).await
+  };
+
+  match lines {
+    Ok(lines) => {
+      lines.iter().for_each(|line| println!("{line}"));
+      ExitCode::SUCCESS
+    }
     Err(why) => {
       eprintln!("bmo-node: {why}");
       ExitCode::FAILURE

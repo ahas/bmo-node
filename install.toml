@@ -35,13 +35,9 @@ number = 18022
 name = "node.service"
 file = "env/node.token"
 
-# Who owns a node is the account service's relations, asked with the account service's token, which this file holds
-# for it.
-[[settings]]
-file = "env/node-relations.token"
-text = "{{token.web.server}}"
-
-# The configuration, env/node.toml. No caller with a token of its own is named here: a unit that makes a run on a
+# The configuration, env/node.toml. Who owns a node is the account service's relations, asked with its own token
+# out of its own web.token; an install written before them is settled at deploy (docs/api.md, 「Settings an earlier
+# install wrote」). No caller with a token of its own is named here: a unit that makes a run on a
 # person's node declares itself in env/node-callers (docs/api.md, 「Configuration」). The scope is the supervisor a process runs under, the variable agency sets for every turn.
 [[settings]]
 file = "env/node.toml"
@@ -53,7 +49,7 @@ scope_variable = "BMO_TURN_AGENT"
 
 [relations]
 url = "{{value.web.address}}"
-token_file = "{{data_root}}/env/node-relations.token"
+token_file = "{{data_root}}/env/web.token"
 """
 
 [[line]]

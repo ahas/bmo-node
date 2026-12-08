@@ -19,6 +19,8 @@ bmo-node-client = { path = "../client" }
 bmo-node-plugin = { path = "../plugin" }
 chrono.workspace = true
 clap.workspace = true
+# The account service's and the testbed's settings files, read as dotenv files.
+dotenvy.workspace = true
 futures-util.workspace = true
 hardware = { path = "../hardware" }
 libc.workspace = true
@@ -35,4 +37,5 @@ subtle.workspace = true
 sysinfo.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
-toml.workspace = true
+# The `[relations]` table a settle adds is written by the parser's own writer.
+toml = { workspace = true, features = ["display"] }

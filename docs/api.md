@@ -440,8 +440,33 @@ each release links to it as `node.toml`; the unit does not start where the data 
   is not reached.
 - **A caller's own token is its own install's,** declared and rotated by the caller's repository under the
   caller's token name; the service reads it at start, so a rotated one is taken up by the service's restart.
-- **The account service's token, `env/node-relations.token`, is the account service's server token,** carried
-  into that file by `bmo install --rotate web.server`, and read afresh for each call.
+- **The account service's token is its own server token, `env/web.token`,** which `[relations]` names by path
+  alone, so `bmo install --rotate web.server` reaches it where it is kept; it is read afresh for each call.
+
+### Settings an earlier install wrote
+
+The install writes `env/node.toml` only where it does not stand, so an install made before the relations holds no
+`[relations]`. Every deployment therefore runs `bmo-node --config node.toml settle-settings` before the flip
+(`testbed.toml`, step `settle-settings`), and its failure stops the flip.
+
+- **The relations:** where the file the release's `node.toml` links to names no `[relations]`, the step adds one:
+  `url`, the `WEB_ADDRESS` of the account service's `env/web.env`, and `token_file`, the path of its `env/web.token`
+  under the data root as the file writes it, never the token. Every other table and key stands as written, an
+  `[owners]` table among them, which is read and never used. The changed file is written beside the old one with
+  its mode, read back as this release's configuration, and replaces it only once the account service answers a
+  relation question with that token. A file that names `[relations]` already is left as it is.
+- **The saved secrets:** before each account kept its own secrets under `env/users/<account>/`, the console saved a
+  platform administrator's into `env/` itself. The step copies every plain file directly under `env/` whose name the
+  secret store lists, and which no installed service declares as its own, into `env/users/<account>/` of the
+  earliest account holding `admin` on `platform:root`, the lowest id of those the account service's `POST
+  /relations/subjects` answers, taken as the one that set the platform up, since the secret store keeps no record of
+  who saved a file. A service's own file is one a checkout of the set names: a `[[token]]`, `[[settings]]` or
+  `[[line]]` file of its `install.toml` or `bmo-app.toml`, or an `env_links` target of its `testbed.toml`; the
+  checkouts are those `env/testbed.env` names, `BMO_TESTBED_SET`'s `presets.toml` repositories and
+  `BMO_TESTBED_SET_WITH`'s. The originals stay. A copy is made mode 600, its folder 700, and a name already in the
+  folder is left alone. The names copied are kept in `node/copied-secrets/<account>`, so a name copied once is not
+  copied again after its owner removes it. Each name copied is printed, never a value; a machine with no
+  `env/testbed.env` copies nothing. `--dry-run` prints the names it would copy and changes nothing.
 
 ## Calls the node service makes
 
@@ -458,6 +483,8 @@ gives:
   `[relations]` names, with its token, of `{"subject": "user:<account>", "relation": "owner", "object":
   "agency/node:<node>"}`, answered by a JSON object whose `allowed` says whether the account owns the node
   (`docs/nodes.md`, 「Who reaches a node」). An account that is no decimal id names no user and owns nothing.
+  The settle step alone also posts `POST /relations/subjects` of `{"relation": "admin", "object":
+  "platform:root"}`, answered by the `subjects` holding it, to find the administrator whose folder it copies the saved secrets into.
 
 The hosted tool is no part of the service and makes calls of its own (`docs/tools.md`): the service's
 `GET /nodes/{nodeName}/target`, a hub's `POST /exec?agent=<agent>`, and agency's
@@ -483,6 +510,8 @@ node's removal; a command run on a node asks no question.
 - `health`: asks the service the configuration names whether it is ready;
 - `node` with the verbs of `docs/nodes.md`, 「Registering and changing a node」, against the same store;
   `node target <name>` prints the node's target as `GET /nodes/{nodeName}/target` answers it;
+- `settle-settings [--dry-run]`: the configuration an earlier install wrote settled, and the administrators'
+  saved secrets copied, before a deployment's flip (「Settings an earlier install wrote」);
 - `hardware-setup [<node>…]`: the Windows sensor setup (`docs/hardware.md`, 「The Windows side」);
 - `mcp`: the harness plugin's MCP server on standard input and output, calling the service at `--url`
   with the token `--token` or the `BMO_NODE_TOKEN` environment variable gives; with `--config <file>` and
