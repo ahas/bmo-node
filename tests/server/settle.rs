@@ -1,7 +1,7 @@
 //! The settle a deployment runs before its flip (docs/api.md, 「Settings an earlier install wrote」), against a
 //! stand-in of the account service's relation subjects: a configuration shaped like one an earlier install wrote
-//! gains `[relations]` and keeps every other line, a failing account service leaves it as it was, and
-//! the saved secrets are copied into the earliest administrator's folder while the service's own files stay out.
+//! gains `[relations]` and keeps every other line, a failing account service leaves it as it was, and the secrets
+//! saved for account 1 move into its own folder once, with every backup and every service's file left out.
 
 use std::net::{Ipv4Addr, SocketAddr};
 use std::os::unix::fs::PermissionsExt;
@@ -14,15 +14,19 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use node_server::config::Config;
-use node_server::settle::{copy_secrets, saved_names, settle_relations};
+use node_server::settle::{MIGRATION_RECORD, copy_secrets, saved_names, settle_relations};
 use serde_json::{Value, json};
 
 const WEB_TOKEN: &str = "web-server-token";
 
+/// The platform's administrators as the stand-in answers them, account 1 among them and not first.
+const ADMINS: &[&str] = &["user:12", "unit:7", "user:1"];
+
 /// What the stand-in was asked: each question's bearer and body.
 type Asked = Arc<Mutex<Vec<(Option<String>, Value)>>>;
 
-/// A stand-in of the account service answering `/relations/subjects` with `subjects`, or 503 where it is down.
+/// A stand-in of the account service answering `/relations/subjects` with the subjects given, or 503 where none
+/// are given.
 struct Account {
   url: String,
   asked: Asked,
@@ -35,7 +39,7 @@ impl Drop for Account {
   }
 }
 
-async fn account(up: bool) -> Account {
+async fn account(subjects: Option<&'static [&'static str]>) -> Account {
   let asked = Asked::default();
   let app = Router::new()
     .route(
@@ -49,8 +53,8 @@ async fn account(up: bool) -> Account {
             .map(str::to_owned);
           asked.lock().unwrap().push((bearer, body.0));
 
-          let answer: Response = if up {
-            axum::Json(json!({ "subjects": ["user:12", "unit:7", "user:3"] })).into_response()
+          let answer: Response = if let Some(subjects) = subjects {
+            axum::Json(json!({ "subjects": subjects })).into_response()
           } else {
             (StatusCode::SERVICE_UNAVAILABLE, axum::Json(json!({ "error": "the store is down" })))
               .into_response()
@@ -111,7 +115,7 @@ fn mode(path: &Path) -> u32 {
 
 #[tokio::test]
 async fn an_earlier_configuration_gains_the_relations_and_keeps_every_other_line() {
-  let account = account(true).await;
+  let account = account(Some(ADMINS)).await;
   let (root, path, text) = stood(&account.url);
   let link = root.path().join("node.toml");
   std::os::unix::fs::symlink(&path, &link).unwrap();
@@ -141,7 +145,7 @@ async fn an_earlier_configuration_gains_the_relations_and_keeps_every_other_line
 
 #[tokio::test]
 async fn an_account_service_that_does_not_answer_leaves_the_configuration_as_it_was() {
-  let account = account(false).await;
+  let account = account(None).await;
   let (_root, path, text) = stood(&account.url);
 
   let refused = settle_relations(&path, &reqwest::Client::new()).await.unwrap_err();
@@ -152,33 +156,46 @@ async fn an_account_service_that_does_not_answer_leaves_the_configuration_as_it_
   assert!(!path.with_extension("toml.settling").exists());
 }
 
-#[tokio::test]
-async fn the_administrators_saved_secrets_are_copied_once_and_the_service_files_stay_out() {
-  let account = account(true).await;
-  let (root, path, _) = stood(&account.url);
-  let env = root.path().join("env");
+/// A set with a preset's repository, a repository installed beside it that no preset lists with a stray copy of it
+/// and a folder that does not read, and a checkout the testbed's settings name outside it; and `env/` holding a
+/// person's secrets among backups, service files and names the set declares.
+fn set_beside(root: &Path) -> (tempfile::TempDir, tempfile::TempDir) {
+  let env = root.join("env");
   let set = tempfile::tempdir().unwrap();
   let outside = tempfile::tempdir().unwrap();
-  let checkout = set.path().join("services/tester");
+  let tester = set.path().join("services/tester");
+  let extra = set.path().join("services/extra");
+  let copy = set.path().join("services/extra-copy");
+  let stray = set.path().join("services/stray");
+  let extra_tree = set.path().join("trees/bmo-extra");
 
-  std::fs::create_dir_all(&checkout).unwrap();
+  for folder in [&tester.join("deploy"), &extra, &copy, &stray, &extra_tree.join("deploy")] {
+    std::fs::create_dir_all(folder).unwrap();
+  }
   std::fs::write(
     set.path().join("presets.toml"),
-    "[[repository]]\nname = \"tester\"\nfolder = \"services/tester\"\n",
+    "[[repository]]\nname = \"bmo-tester\"\nfolder = \"services/tester\"\n",
   )
   .unwrap();
-  std::fs::write(checkout.join("install.toml"), "[[token]]\nname = \"t\"\nfile = \"env/service.token\"\n")
-    .unwrap();
-  std::fs::write(checkout.join("bmo-app.toml"), "[[settings]]\nfile = \"env/app.toml\"\ntext = \"\"\n")
-    .unwrap();
   std::fs::write(
-    checkout.join("testbed.toml"),
-    "[deploy]\nenv_links = [{ link = \"x.toml\", target = \"env/linked.toml\" }]\n",
+    tester.join("testbed.toml"),
+    "name = \"tester\"\n[deploy]\nenv_links = [{ link = \"x\", target = \"env/linked.secret\" }]\n",
   )
   .unwrap();
+  std::fs::write(tester.join("deploy/bmo-worker.service"), "").unwrap();
+  std::fs::write(tester.join("install.toml"), "[[token]]\nname = \"t\"\nfile = \"env/service.key\"\n")
+    .unwrap();
+  let extra_testbed = format!("name = \"extra\"\n[deploy]\nroot = \"{}\"\n", extra_tree.display());
+  std::fs::write(extra.join("testbed.toml"), &extra_testbed).unwrap();
+  std::fs::write(extra.join("bmo-app.toml"), "[[settings]]\nfile = \"env/app.secret\"\ntext = \"\"\n")
+    .unwrap();
+  // A working copy of the same deploy tree, its manifest broken mid-change, adds nothing and stops nothing.
+  std::fs::write(copy.join("testbed.toml"), &extra_testbed).unwrap();
+  std::fs::write(copy.join("install.toml"), "[[[").unwrap();
+  std::fs::write(stray.join("testbed.toml"), "[[[").unwrap();
   std::fs::write(
     outside.path().join("install.toml"),
-    "[[line]]\nfile = \"env/extra.env\"\nkey = \"K\"\nvalue = \"v\"\n",
+    "[[line]]\nfile = \"env/outside.key\"\nkey = \"K\"\nvalue = \"v\"\n[[token]]\nname = \"web.server\"\nfile = \"env/web.token\"\n",
   )
   .unwrap();
   // The testbed's own file holds a line a dotenv reader refuses, which names none of the keys read.
@@ -193,61 +210,111 @@ async fn the_administrators_saved_secrets_are_copied_once_and_the_service_files_
   .unwrap();
 
   for name in [
-    "service.token",
-    "app.toml",
-    "linked.toml",
-    "extra.env",
+    // A person's secrets.
+    "api-key",
     "saved-a",
     "saved-b",
+    // Backups.
+    "api-key.before-change",
+    "api-key.bak-20260101",
+    "api-key.old",
+    "placement.off-box",
+    "placement.on-box",
+    "api-key.previous",
+    // Settings and scripts.
+    "work.toml",
+    "bot.env",
+    "road.sh",
+    // A road to a node and a caller's token.
+    "mail-node.token",
+    "web-caller.token",
+    // Named after a repository or a unit of the set.
+    "tester",
+    "tester.token",
+    "worker-key",
+    "extra.key",
+    // Declared by the set, and this service's own.
+    "service.key",
+    "linked.secret",
+    "app.secret",
+    "outside.key",
+    "tunnel-door.keys",
     ".hidden",
-    "x.previous",
   ] {
     std::fs::write(env.join(name), format!("{name} value")).unwrap();
   }
   std::fs::create_dir_all(env.join("folder")).unwrap();
   std::os::unix::fs::symlink(env.join("saved-a"), env.join("linked-a")).unwrap();
-  std::fs::create_dir_all(env.join("users/3")).unwrap();
-  std::fs::write(env.join("users/3/saved-b"), "his own").unwrap();
+  (set, outside)
+}
+
+#[tokio::test]
+async fn the_secrets_saved_for_account_1_move_once_and_no_backup_or_service_file_goes_with_them() {
+  let account = account(Some(ADMINS)).await;
+  let (root, path, _) = stood(&account.url);
+  let env = root.path().join("env");
+  let _set = set_beside(root.path());
+
+  std::fs::create_dir_all(env.join("users/1")).unwrap();
+  std::fs::write(env.join("users/1/saved-b"), "his own").unwrap();
 
   settle_relations(&path, &reqwest::Client::new()).await.unwrap();
   let config = Config::read(&path).unwrap();
   let candidates = saved_names(&config).unwrap().unwrap();
   let lines = copy_secrets(&config, &reqwest::Client::new()).await.unwrap();
+  let record: toml::Table =
+    toml::from_str(&std::fs::read_to_string(root.path().join(MIGRATION_RECORD)).unwrap()).unwrap();
 
-  // The settled configuration, the account service's files and the testbed's are no service's declared file here.
-  assert_eq!(
-    candidates,
-    [
-      "node.toml",
-      "saved-a",
-      "saved-b",
-      "testbed.env",
-      "tester-caller.token",
-      "web.env",
-      "web.token"
-    ]
-  );
-  // The earliest administrator alone, the lowest id and not the first in the answer, holds the copies.
-  assert_eq!(std::fs::read_to_string(env.join("users/3/saved-a")).unwrap(), "saved-a value");
-  assert_eq!(std::fs::read_to_string(env.join("users/3/saved-b")).unwrap(), "his own");
-  assert!(!env.join("users/12").exists() && !env.join("users/7").exists());
-  assert!(!env.join("users/3/service.token").exists());
-  assert!(!env.join("users/3/.hidden").exists());
-  assert!(!env.join("users/3/linked-a").exists());
-  assert_eq!(mode(&env.join("users/3/saved-a")), 0o600);
-  assert!(env.join("saved-a").is_file() && env.join("saved-b").is_file());
-  assert_eq!(lines.len(), 6);
+  assert_eq!(candidates, ["api-key", "saved-a", "saved-b"]);
+  assert_eq!(std::fs::read_to_string(env.join("users/1/api-key")).unwrap(), "api-key value");
+  assert_eq!(std::fs::read_to_string(env.join("users/1/saved-a")).unwrap(), "saved-a value");
+  assert_eq!(std::fs::read_to_string(env.join("users/1/saved-b")).unwrap(), "his own");
+  assert!(!env.join("users/12").exists());
+  assert_eq!(mode(&env.join("users/1/api-key")), 0o600);
+  assert!(env.join("api-key").is_file() && env.join("saved-a").is_file());
+  assert_eq!(lines.len(), 2);
   assert!(lines.iter().all(|line| !line.contains("value")));
+  assert_eq!(record["account"].as_str(), Some("1"));
+  assert!(record["reason"].as_str().unwrap().contains("for account 1"));
+  let names = |key: &str| -> Vec<String> {
+    record[key]
+      .as_array()
+      .unwrap()
+      .iter()
+      .map(|name| name.as_str().unwrap().to_owned())
+      .collect()
+  };
+  assert_eq!(names("copied"), ["api-key", "saved-a"]);
+  assert_eq!(names("left"), ["saved-b"]);
 
-  // A name copied once is not copied again after its owner removes it.
-  std::fs::remove_file(env.join("users/3/saved-a")).unwrap();
+  // The migration ran: a later deploy copies nothing, neither a name removed nor a secret saved since.
+  std::fs::remove_file(env.join("users/1/saved-a")).unwrap();
+  std::fs::write(env.join("saved-c"), "saved-c value").unwrap();
   assert!(copy_secrets(&config, &reqwest::Client::new()).await.unwrap().is_empty());
-  assert!(!env.join("users/3/saved-a").exists());
+  assert!(!env.join("users/1/saved-a").exists() && !env.join("users/1/saved-c").exists());
+}
+
+#[tokio::test]
+async fn where_account_1_is_no_administrator_the_migration_runs_once_copying_nothing() {
+  let account = account(Some(&["user:12"])).await;
+  let (root, path, _) = stood(&account.url);
+  let env = root.path().join("env");
+  let _set = set_beside(root.path());
+
+  settle_relations(&path, &reqwest::Client::new()).await.unwrap();
+  let config = Config::read(&path).unwrap();
+  let lines = copy_secrets(&config, &reqwest::Client::new()).await.unwrap();
+
+  assert_eq!(lines.len(), 1);
+  assert!(lines[0].contains("holds no admin"), "{lines:?}");
+  assert!(!env.join("users/1").exists());
+  assert!(root.path().join(MIGRATION_RECORD).is_file());
+  assert!(copy_secrets(&config, &reqwest::Client::new()).await.unwrap().is_empty());
 }
 
 #[tokio::test]
 async fn a_machine_with_no_testbed_environment_copies_nothing() {
-  let account = account(true).await;
+  let account = account(Some(ADMINS)).await;
   let (_root, path, _) = stood(&account.url);
 
   settle_relations(&path, &reqwest::Client::new()).await.unwrap();

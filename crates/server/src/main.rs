@@ -52,7 +52,7 @@ enum Step {
   /// Asks the service the configuration names whether it is ready; ends 0 where it is.
   Health,
   /// Brings the configuration an earlier install wrote to what this release reads, and copies the secrets
-  /// saved under env/ into the earliest administrator's folder (docs/api.md, 「Settings an earlier install wrote」).
+  /// saved under env/ for account 1 into its own folder once (docs/api.md, 「Settings an earlier install wrote」).
   SettleSettings {
     /// Prints the names the copy would take, changing nothing and asking nothing.
     #[arg(long)]
@@ -142,7 +142,11 @@ async fn main() -> ExitCode {
 
 /// The settle's lines printed, or the names it would copy where it is a dry run; the exit 1 where it failed.
 async fn settled(path: &Path, config: &Config, dry_run: bool) -> ExitCode {
-  let lines = if dry_run {
+  let lines = if dry_run && node_server::settle::migrated(config) {
+    Ok(vec![
+      "bmo-node: the saved secrets' migration ran already, so nothing would be copied".to_owned(),
+    ])
+  } else if dry_run {
     node_server::settle::saved_names(config).map(|names| {
       names.map_or_else(
         || vec!["bmo-node: no testbed environment stands, so nothing would be copied".to_owned()],

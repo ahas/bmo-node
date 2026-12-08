@@ -455,18 +455,23 @@ The install writes `env/node.toml` only where it does not stand, so an install m
   `[owners]` table among them, which is read and never used. The changed file is written beside the old one with
   its mode, read back as this release's configuration, and replaces it only once the account service answers a
   relation question with that token. A file that names `[relations]` already is left as it is.
-- **The saved secrets:** before each account kept its own secrets under `env/users/<account>/`, the console saved a
-  platform administrator's into `env/` itself. The step copies every plain file directly under `env/` whose name the
-  secret store lists, and which no installed service declares as its own, into `env/users/<account>/` of the
-  earliest account holding `admin` on `platform:root`, the lowest id of those the account service's `POST
-  /relations/subjects` answers, taken as the one that set the platform up, since the secret store keeps no record of
-  who saved a file. A service's own file is one a checkout of the set names: a `[[token]]`, `[[settings]]` or
-  `[[line]]` file of its `install.toml` or `bmo-app.toml`, or an `env_links` target of its `testbed.toml`; the
-  checkouts are those `env/testbed.env` names, `BMO_TESTBED_SET`'s `presets.toml` repositories and
-  `BMO_TESTBED_SET_WITH`'s. The originals stay. A copy is made mode 600, its folder 700, and a name already in the
-  folder is left alone. The names copied are kept in `node/copied-secrets/<account>`, so a name copied once is not
-  copied again after its owner removes it. Each name copied is printed, never a value; a machine with no
-  `env/testbed.env` copies nothing. `--dry-run` prints the names it would copy and changes nothing.
+- **The saved secrets, moved once:** before each account kept its own secrets under `env/users/<account>/`, the
+  console saved the platform administrator's into `env/` itself, for account 1. The step copies them once into
+  `env/users/1/` and records that it ran in `node/secrets-migration.toml` under the data root: the account, the
+  reason, the names copied and the names left because the folder held them already. A deploy that finds the record
+  copies nothing, so it is no standing rule; and where account 1 holds no `admin` on `platform:root`, as `POST
+  /relations/subjects` answers it, the record is written with nothing copied. A file is copied only where it is a
+  plain file directly under `env/` whose name the secret store lists and that is a person's secret, not a service's
+  file or a backup: no `.before-`, `.bak`, `.old`, `.off-`, `.on-`, `.previous` or `~` in its name; no `.toml`,
+  `.env` or `.sh` ending; neither `node` nor `caller` in it; not named after a repository or a unit of the set, that
+  name alone or followed by `.` or `-`; not declared as a `[[token]]`, `[[settings]]` or `[[line]]` file of an
+  `install.toml` or `bmo-app.toml`, or an `env_links` target of a `testbed.toml`; and none of this service's own
+  files, the tunnel door's `tunnel-door.keys`. The set is what `env/testbed.env` names: `BMO_TESTBED_SET`'s
+  `presets.toml` repositories, the checkouts `BMO_TESTBED_SET_WITH` names, and every checkout two folders under the
+  set whose deploy tree stands on this machine, one for each tree; a repository goes by its name with and without
+  `bmo-`, its folder, its deploy tree's folder and its units. The originals stay. A copy is made mode 600, its
+  folder 700. Each name copied is printed, never a value; a machine with no `env/testbed.env` copies nothing.
+  `--dry-run` prints the names it would copy and changes nothing.
 
 ## Calls the node service makes
 
@@ -484,7 +489,7 @@ gives:
   "agency/node:<node>"}`, answered by a JSON object whose `allowed` says whether the account owns the node
   (`docs/nodes.md`, 「Who reaches a node」). An account that is no decimal id names no user and owns nothing.
   The settle step alone also posts `POST /relations/subjects` of `{"relation": "admin", "object":
-  "platform:root"}`, answered by the `subjects` holding it, to find the administrator whose folder it copies the saved secrets into.
+  "platform:root"}`, answered by the `subjects` holding it, to confirm account 1 is the platform's administrator before the saved secrets move to it.
 
 The hosted tool is no part of the service and makes calls of its own (`docs/tools.md`): the service's
 `GET /nodes/{nodeName}/target`, a hub's `POST /exec?agent=<agent>`, and agency's

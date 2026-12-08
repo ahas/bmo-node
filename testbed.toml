@@ -47,7 +47,7 @@ units = ["deploy/*.service"]
 health = "~/.local/share/bmo-node/deploy/bin/bmo-node --config ~/.local/share/bmo-node/deploy/node.toml health"
 
 # The deployed configuration an earlier install wrote, brought to what this release reads before it starts on it,
-# and the secrets saved under env/ copied into the earliest administrator's folder (docs/api.md, 「Settings an
+# and the secrets saved under env/ for account 1 copied once into its own folder (docs/api.md, 「Settings an
 # earlier install wrote」); a failure stops the flip.
 [[deploy.step]]
 id = "settle-settings"
