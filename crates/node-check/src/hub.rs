@@ -101,7 +101,7 @@ impl HubAnswer {
 /// The control token out of a hub's token file, or what stood in the way of reading it.
 pub fn hub_token(machine: &Machine, token_file: &str) -> Result<String, String> {
   let unread = || format!("the token file {token_file} cannot be read");
-  let pairs = dotenvy::from_path_iter(machine.expand_home(token_file)).map_err(|_| unread())?;
+  let pairs = dotenvy::from_path_iter(machine.expand_home(token_file)?).map_err(|_| unread())?;
   let mut token = None;
 
   for pair in pairs {

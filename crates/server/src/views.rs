@@ -131,7 +131,7 @@ pub fn target(node: &Node, machine: &Machine) -> Result<Target, Reply> {
       let login = ssh_target(node)?;
 
       target.ssh_options = login_options(&SSH.batch, &login);
-      target.ssh_args = login_args(machine, &SSH.batch, &login, None);
+      target.ssh_args = login_args(machine, &SSH.batch, &login, None).map_err(|why| Reply::failed(&why))?;
       target.host = Some(login.host);
       target.port = Some(login.port);
       target.user = Some(login.user);

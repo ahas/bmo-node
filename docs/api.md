@@ -147,7 +147,8 @@ then
   them where the node names a key, the same for `ssh`, `sftp` and `scp` alike; and `sshArgs`, the same
   login laid out for `ssh` ahead of the command: each option after `-o`, `-i` and the key with its home
   expanded where the node names one, `-p` and the port, and `user@host` last. `keyPath` is as the row holds
-  it, a leading `~/` meaning the home of the account that reads it;
+  it, a leading `~/` meaning the home of the account that reads it; where `HOME` is unset, a key through the
+  home is refused, naming the path;
 - for a hub node: `hubId`, `hubAddress`, `hubTokenFile`, the file the hub's control token is kept in,
   `agentName`, and `shell`, the language its agent's host takes a command in as the row holds it, read off the
   shells its hub says the agent offers (`docs/nodes.md`, 「What a row holds」), `posix` until a pass has read

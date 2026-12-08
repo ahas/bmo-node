@@ -32,20 +32,20 @@ pub fn login_args(
   login: &Login,
   target: &SshTarget,
   command: Option<&str>,
-) -> Vec<String> {
+) -> Result<Vec<String>, String> {
   let mut args: Vec<String> = login_options(login, target)
     .into_iter()
     .flat_map(|option| ["-o".to_owned(), option])
     .collect();
 
   if let Some(key) = &target.key_path {
-    args.extend(["-i".to_owned(), machine.expand_home(key).to_string_lossy().into_owned()]);
+    args.extend(["-i".to_owned(), machine.expand_home(key)?.to_string_lossy().into_owned()]);
   }
 
   args.extend(["-p".to_owned(), target.port.to_string(), format!("{}@{}", target.user, target.host)]);
   args.extend(command.map(str::to_owned));
 
-  args
+  Ok(args)
 }
 
 /// What a login that ended met, read off its exit and its last words.
@@ -98,13 +98,17 @@ pub async fn run(machine: &Machine, args: &[String]) -> SshRun {
 
 /// One ssh node checked: a key the row names that is not there is said without trying the login.
 pub async fn check(machine: &Machine, target: &SshTarget) -> Met {
+  let args = match login_args(machine, &SSH.batch, target, Some(&SSH.check.command)) {
+    Ok(args) => args,
+    Err(why) => return Met::new(NodeState::Error, why),
+  };
+
   if let Some(key) = &target.key_path
-    && !machine.expand_home(key).exists()
+    && let Ok(path) = machine.expand_home(key)
+    && !path.exists()
   {
     return Met::new(NodeState::Error, format!("no key at {key}"));
   }
-
-  let args = login_args(machine, &SSH.batch, target, Some(&SSH.check.command));
 
   read_run(&run(machine, &args).await)
 }

@@ -117,7 +117,7 @@ impl Drop for Asking {
 #[derive(Clone)]
 pub struct Machine {
   pub ssh: PathBuf,
-  pub home: PathBuf,
+  pub home: Option<PathBuf>,
   pub out: Out,
 }
 
@@ -125,7 +125,7 @@ impl Machine {
   pub fn new(ssh: impl Into<PathBuf>, home: impl Into<PathBuf>) -> Self {
     Self {
       ssh: ssh.into(),
-      home: home.into(),
+      home: Some(home.into()),
       out: Out::default(),
     }
   }
@@ -136,18 +136,30 @@ impl Machine {
     hub_client(url)
   }
 
-  /// This process's own: the PATH's OpenSSH and the home it runs under.
+  /// This process's own: the PATH's OpenSSH and the home it runs under, none where HOME is not set.
   pub fn local() -> Self {
-    Self::new("ssh", std::env::var_os("HOME").unwrap_or_default())
+    Self {
+      ssh: "ssh".into(),
+      home: std::env::var_os("HOME").filter(|home| !home.is_empty()).map(PathBuf::from),
+      out: Out::default(),
+    }
   }
 
-  /// A path as a row writes it, `~/` standing for the home.
-  pub fn expand_home(&self, path: &str) -> PathBuf {
+  /// A path as a row writes it, `~/` standing for the home; a path through the home is refused where the
+  /// machine has none.
+  pub fn expand_home(&self, path: &str) -> Result<PathBuf, String> {
+    let home = || {
+      self
+        .home
+        .clone()
+        .ok_or_else(|| format!("{path} goes through the home, and HOME is not set"))
+    };
+
     match path {
-      "~" => self.home.clone(),
+      "~" => home(),
       _ => match path.strip_prefix("~/") {
-        Some(rest) => self.home.join(rest),
-        None => PathBuf::from(path),
+        Some(rest) => Ok(home()?.join(rest)),
+        None => Ok(PathBuf::from(path)),
       },
     }
   }

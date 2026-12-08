@@ -220,7 +220,15 @@ pub async fn stream(
       } else {
         ("sh -s".to_owned(), Some(script))
       };
-      let args = login_args(&machine, &SSH.batch, target, Some(&command));
+      let args = match login_args(&machine, &SSH.batch, target, Some(&command)) {
+        Ok(args) => args,
+        Err(why) => {
+          return StreamEnd {
+            ok: false,
+            failure: why,
+          };
+        }
+      };
 
       match stream_process(&machine.ssh.to_string_lossy(), &args, stdin, &lines, &stop).await {
         Ok((code, said)) => {
