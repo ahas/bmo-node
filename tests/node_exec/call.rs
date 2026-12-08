@@ -8,7 +8,7 @@ use node_exec_tool::script::Script;
 use node_exec_tool::{Answer, ENTRY, answer};
 use serde_json::{Value, json};
 
-use super::{HUB_TOKEN, administrators_own, frame, handed, held_hub, hub_target, out, owned};
+use super::{HUB_TOKEN, frame, handed, held_hub, hub_target, out, owned};
 use crate::support::binary::built;
 
 fn holds_to_the_output_schema(answer: &Answer) {
@@ -81,7 +81,11 @@ async fn a_stranger_is_refused_before_the_hub_is_asked() {
   .await;
 
   assert!(answered.is_error);
-  assert!(answered.text().starts_with("The node pc-four is account 4's;"), "{}", answered.text());
+  assert!(
+    answered.text().starts_with("The node pc-four is not account 7's:"),
+    "{}",
+    answered.text()
+  );
   assert!(stood.world.execs.lock().unwrap().is_empty());
 }
 
@@ -104,7 +108,7 @@ async fn an_account_with_no_node_is_refused_naming_it_before_the_hub_is_asked() 
   let stood = owned().await;
 
   let answered = answer(
-    &handed("house", &["node.admin"], json!({ "account": "9", "command": "hostname" })),
+    &handed("pc-agent", &[], json!({ "account": "9", "command": "hostname" })),
     &stood.ground,
   )
   .await;
@@ -130,7 +134,11 @@ async fn an_account_s_node_is_judged_for_the_caller_as_a_node_named_is() {
   .await;
 
   assert!(answered.is_error);
-  assert!(answered.text().starts_with("The node pc-four is account 4's;"), "{}", answered.text());
+  assert!(
+    answered.text().starts_with("The node pc-four is not account 7's:"),
+    "{}",
+    answered.text()
+  );
   assert!(stood.world.execs.lock().unwrap().is_empty());
 }
 
@@ -141,7 +149,7 @@ async fn a_call_naming_both_the_node_and_the_account_or_neither_is_refused() {
   let neither = json!({ "command": "true" });
 
   for arguments in [both, neither] {
-    let answered = answer(&handed("house", &["node.admin"], arguments), &stood.ground).await;
+    let answered = answer(&handed("pc-agent", &[], arguments), &stood.ground).await;
 
     assert_eq!(answered.text(), "Name the node by node or by account, one of the two.");
   }
@@ -150,13 +158,13 @@ async fn a_call_naming_both_the_node_and_the_account_or_neither_is_refused() {
 }
 
 #[tokio::test]
-async fn the_administrator_names_the_shell_and_the_distribution_on_a_node_its_account_owns() {
-  let stood = administrators_own().await;
+async fn the_owner_names_the_shell_and_the_distribution_on_its_node() {
+  let stood = owned().await;
 
   *stood.world.frames.lock().unwrap() = vec![frame("exit", json!({ "code": 0 }))];
 
   let arguments = json!({ "node": "pc-four", "command": "uname -a", "shell": "wsl", "distro": "Ubuntu" });
-  let answered = answer(&handed("house", &["node.admin"], arguments), &stood.ground).await;
+  let answered = answer(&handed("pc-agent", &[], arguments), &stood.ground).await;
 
   assert!(!answered.is_error, "{}", answered.text());
   assert_eq!(
@@ -167,9 +175,9 @@ async fn the_administrator_names_the_shell_and_the_distribution_on_a_node_its_ac
 
 #[tokio::test]
 async fn a_shell_the_node_s_host_does_not_run_is_refused_before_the_hub_is_asked() {
-  let stood = administrators_own().await;
+  let stood = owned().await;
   let arguments = json!({ "node": "pc-four", "command": "pwd", "shell": "linux", "cwd": "~" });
-  let refused = answer(&handed("house", &["node.admin"], arguments), &stood.ground).await;
+  let refused = answer(&handed("pc-agent", &[], arguments), &stood.ground).await;
 
   assert!(refused.is_error);
   assert_eq!(
@@ -181,22 +189,25 @@ async fn a_shell_the_node_s_host_does_not_run_is_refused_before_the_hub_is_asked
 
 #[tokio::test]
 async fn an_ssh_node_and_a_node_not_listed_are_refused_by_name() {
-  let stood = administrators_own().await;
+  let stood = owned().await;
   let mut ssh = hub_target("box", &stood.url, "none", LoginShell::Posix);
 
   ssh.kind = NodeKind::Ssh;
   stood.world.targets.lock().unwrap().insert("box".into(), ssh);
 
-  let on_ssh = answer(
-    &handed("house", &["node.admin"], json!({ "node": "box", "command": "true" })),
-    &stood.ground,
-  )
-  .await;
-  let unlisted = answer(
-    &handed("house", &["node.admin"], json!({ "node": "gone", "command": "true" })),
-    &stood.ground,
-  )
-  .await;
+  for node in ["box", "gone"] {
+    stood
+      .world
+      .person_nodes
+      .lock()
+      .unwrap()
+      .push(json!({ "ownerAccount": "4", "node": node, "setAt": 1 }));
+  }
+
+  let on_ssh =
+    answer(&handed("pc-agent", &[], json!({ "node": "box", "command": "true" })), &stood.ground).await;
+  let unlisted =
+    answer(&handed("pc-agent", &[], json!({ "node": "gone", "command": "true" })), &stood.ground).await;
 
   assert!(on_ssh.text().starts_with("The node box is an ssh node"), "{}", on_ssh.text());
   assert!(unlisted.text().starts_with("the node gone could not be read"), "{}", unlisted.text());
@@ -335,7 +346,7 @@ fn the_executable_answers_one_call_on_its_standard_output() {
     "kind": "call",
     "entry": ENTRY,
     "arguments": { "node": "pc-four", "command": "hostname" },
-    "session": { "holderName": "house", "namespaces": ["bmo"], "capabilities": [], "grants": [{ "resource": "node.admin" }] },
+    "session": { "holderName": "pc-agent", "namespaces": ["bmo"], "capabilities": [], "grants": [] },
   });
   let mut child = Command::new(built("node-exec-tool", "node-exec-tool"))
     .env_remove("BMO_DATA_DIR")

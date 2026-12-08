@@ -100,14 +100,14 @@ service's API (`docs/api.md`); nothing else keeps a list of its own.
   node and every personal node whose row names the account it belongs to, and never a personal machine whose
   owner it does not know (`docs/hardware.md`, 「Which machines」); each node answers whether it is
   `monitored`. Whose machine a node is and who may reach it are still two readings: the account is what a
-  screen shows, and reach is the node's owners, read afresh each time (「A person's node」).
+  screen shows, and reach is the node's owners, read afresh each time (「Who reaches a node」).
 - **A hub node takes its ownership from its agent's name when it joins the list.** A person's machine is named
   by the invitation or the pairing that binds it to their account as `u<user>`, the account's id as a decimal
   number, or `u<user>-<tail>`; an agent whose name has that shape is `personal`, its account the number. Every
   other hub node, and every ssh node, is `shared`. The stores made before ownership existed are given the same
   reading of their hub nodes once.
 - **The account is what a screen shows and filters by,** never who may reach the node: a run, a file
-  transfer and every call of the hosted tools read the node's owners afresh each time (「A person's node」,
+  transfer and every call of the hosted tools read the node's owners afresh each time (「Who reaches a node」,
   `docs/tools.md`, 「Who may run a command on which node」).
 - **A PC several accounts were declared to share** (a binding the account service keeps as shared) is still a
   person's PC, and so `personal` here: `shared` means a machine of the platform, not one shared by people.
@@ -148,26 +148,30 @@ service's API (`docs/api.md`); nothing else keeps a list of its own.
   <caller>[+<caller>…]` sets the whole list, and `--callers none` clears it. No route writes it, so a caller
   holding the service's token cannot let itself onto a node; every route and event shows it.
 - **A node's callers do not pass a run or a file transfer on their own:** the node must also be the person's
-  own node it is made for (「A person's node」).
+  own node it is made for (「Who reaches a node」).
 
-## A person's node
+## Who reaches a node
 
-- **A run and a file transfer are made for one person,** named by the account they are for, and only on that
-  person's own node: a node whose owners hold the account. A node another person owns, a shared node, which no
-  one owns, and a node an organisation unit holds with no account designated onto it are refused, and no caller
-  passes by being the administrator: the super-administrator holds nothing on a node its account is not
-  designated onto (agency's `docs/person-nodes.md`, 「Shared nodes and owned nodes」).
-- **Whose node it is, is read and not kept here.** The service asks the owners' read its configuration names
-  (`docs/api.md`, 「Calls the node service makes」) for each run and each file transfer, and holds nothing of
-  what it answers.
-- **Deployed, the owners are agency's:** its access read answers the accounts whose record of a person's node
-  names the node, and for an isolation node the account it is named for (agency's `docs/person-nodes.md`,
-  「Which node is a person's」). The service takes the `owners` alone from the answer, and so judges a run by
-  them, never by agency's `reaches`, which judges a tool session. A person's PC is their node once agency's record binds their account to it,
-  set by the service that binds an account to its machine, or by the owner with `bmo node person add <account>
-  <node>`, and an account's default node among them is chosen with `bmo node person set <account> <node>
-  --default true` (agency's `docs/person-nodes.md`).
-- **Where no owners' read is configured,** no node is anyone's and no run and no file transfer is let through.
+- **Reach is judged by organisation, user and ownership alone.** A node is reached by an account that owns
+  it: an `owner` relation of `user:<account>` on the object `agency/node:<node>` in the account service's
+  relation store, written for the account itself or for an organisation unit the account stands in. The service
+  keeps no rule of its own; no grant, standing or kind of node reaches a node by itself, and the platform's
+  administrator is judged as every account is.
+- **A run and a file transfer are made for one person,** named by the account they are for, and only on a node
+  that account owns. Any other node is refused, naming the account, the node and the object no owner relation
+  stands on.
+- **Whose node it is, is asked and not kept here.** The service posts `POST /relations/check` to the account
+  service its configuration's `[relations]` names (`docs/api.md`, 「Calls the node service makes」) for each run
+  and each file transfer, and holds nothing of what it answers.
+- **The owners are written by agency:** for the account a person's node is designated onto, and for the unit
+  holding an organisation's node (agency's `docs/person-nodes.md`). A person's PC is their node once agency's
+  record binds their account to it, set by the service that binds an account to its machine, or by the owner
+  with `bmo node person add <account> <node>`, and an account's default node among them is chosen with
+  `bmo node person set <account> <node> --default true`.
+- **Adding a node to the list** through the hosted tools is judged on the list itself, `editor` on the object
+  `node/list:nodes`, since no owner stands on a node before it is listed (`docs/tools.md`, 「The node tools」).
+- **Where no account service is configured,** no node is anyone's and no run and no file transfer is let
+  through.
 
 ## How a node's state is known
 
@@ -237,7 +241,7 @@ service's API (`docs/api.md`); nothing else keeps a list of its own.
 - A loopback address is taken at its word, so a node reached through a tunnel ending on this machine's
   loopback is registered by an address of its own instead.
 - **A caller's run and file transfer on this machine are made here,** where its node's login is the user the
-  service runs as, so a program the platform keeps on a person's node runs on the administrator's own machine
+  service runs as, so a program the platform keeps on a person's node runs on this machine
   with no hub agent there and no network between (`docs/api.md`, 「Runs」 and 「File transfer」). Its callers
   and its owners are judged as any node's.
 
@@ -315,11 +319,11 @@ routes do the same (`docs/api.md`). Every noun of the command takes the same ver
 - **A unit that is not a session runs a command on a hub node through a run alone** (`docs/api.md`, 「Runs」)
   **and moves a file's bytes through a file transfer alone** (`docs/api.md`, 「File transfer」): as itself,
   with a token of its own, on a node whose `callers` name it (「A node's callers」), for a person whose own
-  node it is (「A person's node」). The hub's control token is read by the service for that one request and
+  node it is (「Who reaches a node」). The hub's control token is read by the service for that one request and
   handed to no caller.
 - **An agent runs a command on a hub node through the hosted tool `bmo/node_exec` alone** (`docs/tools.md`): the
   hub's exec aimed at the node's agent, with the hub's control token read by the tool and handed to no session,
-  and only for a caller whose account owns the node or that holds the administrator's grant. A hub's own exec checks
+  and only for a caller whose account owns the node. A hub's own exec checks
   no owner, since any holder of its control token runs a command on any agent attached to it, so the tool is the
   one road an agent is given to a hub node.
 - **A node that cannot be reached is told apart from a script that failed:** a login that never happens, a

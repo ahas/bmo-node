@@ -13,7 +13,7 @@ use std::process::ExitCode;
 use bmo_node_client::nodes::{NewNode, Node, NodeChanges, NodeKind, NodeRemoveQuery, NodesQuery};
 use bmo_node_client::{CallError, NodeClient};
 use node_exec_tool::approval::{Asked, Questions};
-use node_exec_tool::caller::{self, Agency, judge};
+use node_exec_tool::caller::{self, Agency, Judged, Owners, judge, judge_adding, judgement};
 use node_server::config::Config;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -23,7 +23,7 @@ use serde_json::{Map, Value, json};
 pub const NAMESPACE: &str = "bmo";
 
 /// The capability a session must hold for the tool host to let it reach these entries at all, which says
-/// nothing of whose nodes a call changes (agency's docs/person-nodes.md, 「Who reaches a node」).
+/// nothing of whose nodes a call changes (docs/tools.md, 「The node tools」).
 pub const CAPABILITY: &str = "nodes.manage";
 
 /// What a record that does not hold the capability is answered, before the node service is asked.
@@ -139,22 +139,33 @@ impl Answer {
   }
 }
 
-/// What a call reaches: agency, whose access read judges the caller on the node, the node service, and the job
-/// service the approval is asked through. A part that could not be read is the reason a call needing it is
-/// refused, and where agency cannot be read no call goes through, the grant included.
+/// What a call reaches: agency, which names the caller's account, the account service, whose relations judge it
+/// on the node, the node service, and the job service the approval is asked through. A part that could not be
+/// read is the reason a call needing it is refused, and where agency or the account service cannot be read no
+/// call goes through.
 pub struct Ground {
   pub nodes: Result<NodeClient, String>,
   pub agency: Result<Agency, String>,
+  pub owners: Result<Owners, String>,
   pub questions: Result<Questions, String>,
 }
 
 impl Ground {
-  /// The node service, agency and the job service as the data root's configuration names them.
+  /// The node service, agency, the account service and the job service as the data root's configuration names
+  /// them.
   pub fn read(data_root: &Path) -> Self {
+    let config = Config::read(&data_root.join("env/node.toml"));
+    let owners = match &config {
+      Ok(config) => config.relations().map(Owners::new).ok_or_else(|| {
+        "the node service's configuration names no account service to say who owns a node".to_owned()
+      }),
+      Err(why) => Err(why.clone()),
+    };
+
     Self {
-      nodes: Config::read(&data_root.join("env/node.toml"))
-        .and_then(|config| NodeClient::new(&config.local_address(), config.token)),
+      nodes: config.and_then(|config| NodeClient::new(&config.local_address(), config.token)),
       agency: Agency::read(data_root),
+      owners,
       questions: Questions::read(data_root),
     }
   }
@@ -165,6 +176,7 @@ impl Ground {
     Self {
       nodes: Err(why.clone()),
       agency: Err(why.clone()),
+      owners: Err(why.clone()),
       questions: Err(why),
     }
   }
@@ -272,7 +284,7 @@ pub async fn answer(handed: &Handed, ground: &Ground) -> Answer {
     },
     "node_show" => match read::<Named>(arguments) {
       Ok(show) => {
-        if let Err(why) = judge(caller, &show.name, ground.agency.as_ref()).await {
+        if let Err(why) = judge(caller, &show.name, ground.agency.as_ref(), ground.owners.as_ref()).await {
           return Answer::refusal(why);
         }
 
@@ -282,9 +294,11 @@ pub async fn answer(handed: &Handed, ground: &Ground) -> Answer {
     },
     "node_add" => match read::<NewNode>(arguments) {
       Ok(add) => {
-        // The name is one the list does not keep, which no record names, so it stands for a caller holding
-        // the administrator's grant alone: registering a new machine is the platform's act.
-        if let Err(why) = judge(caller, &add.name, ground.agency.as_ref()).await {
+        // The name is one the list does not keep, on which no owner stands yet, so the list's own relation
+        // judges it.
+        if let Err(why) =
+          judge_adding(caller, &add.name, ground.agency.as_ref(), ground.owners.as_ref()).await
+        {
           return Answer::refusal(why);
         }
 
@@ -298,10 +312,11 @@ pub async fn answer(handed: &Handed, ground: &Ground) -> Answer {
     },
     "node_remove" => match read::<RemoveNode>(arguments) {
       Ok(remove) => {
-        let reached = match judge(caller, &remove.name, ground.agency.as_ref()).await {
-          Ok(reached) => reached,
-          Err(why) => return Answer::refusal(why),
-        };
+        let reached =
+          match judge(caller, &remove.name, ground.agency.as_ref(), ground.owners.as_ref()).await {
+            Ok(reached) => reached,
+            Err(why) => return Answer::refusal(why),
+          };
 
         return removal(nodes, ground, caller, reached.machine_owner.as_deref(), remove).await;
       }
@@ -313,22 +328,17 @@ pub async fn answer(handed: &Handed, ground: &Ground) -> Answer {
   answered.unwrap_or_else(|error| refused(&error))
 }
 
-/// Whether the caller reaches `node`, as agency's access read answers it for a listing, which answers only the
-/// nodes it does. Where the read cannot be had the node is refused naming it: a listing says nothing of what
+/// Whether the caller reaches `node`, as the account service's relations answer it for a listing, which answers
+/// only the nodes it does. Where it cannot be read the node is refused naming it: a listing says nothing of what
 /// the caller reaches and is never answered short of it (docs/tools.md, 「The node tools」).
 async fn reaches(caller: &caller::Session, node: &str, ground: &Ground) -> Result<bool, String> {
-  let unread = |why: &str| {
-    format!("Whether this session reaches node {node} could not be read, so nobody is let through: {why}")
-  };
-
-  ground
-    .agency
-    .as_ref()
-    .map_err(|why| unread(why))?
-    .access(node, caller)
-    .await
-    .map(|access| access.reaches)
-    .map_err(|why| unread(&why))
+  match judgement(caller, node, ground.agency.as_ref(), ground.owners.as_ref()).await {
+    Ok(Judged::Reached(_)) => Ok(true),
+    Ok(Judged::Refused(_)) => Ok(false),
+    Err(why) => Err(format!(
+      "Whether this session reaches node {node} could not be read, so nobody is let through: {why}"
+    )),
+  }
 }
 
 /// Every node the caller reaches, every page of the list read, each node the list holds judged by the read.
@@ -378,7 +388,7 @@ async fn list(nodes: &NodeClient, ground: &Ground, caller: &caller::Session) -> 
 }
 
 async fn change(nodes: &NodeClient, ground: &Ground, caller: &caller::Session, set: SetNode) -> Answer {
-  if let Err(why) = judge(caller, &set.name, ground.agency.as_ref()).await {
+  if let Err(why) = judge(caller, &set.name, ground.agency.as_ref(), ground.owners.as_ref()).await {
     return Answer::refusal(why);
   }
 

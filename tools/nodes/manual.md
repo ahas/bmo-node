@@ -5,13 +5,12 @@ list: the machines the platform reaches, each an ssh node or a hub node, an agen
 
 ## Who may call them
 
-Every call is judged by node ownership, the one rule that reaches a node: agency's access read is asked for the
-node the call names, before the node service is asked, and the call goes through where it answers that the caller
-reaches it and on nothing else. A session lists, shows, changes and removes the nodes its own account owns and
-nothing of anyone else's; the administrator's grant reaches the platform's shared nodes besides, and no owned
-node whose account is not designated onto it. A registration names a node no record holds yet, which nobody owns,
-so it stands only for a caller holding that grant. Where agency cannot be read nothing goes through, the grant
-included.
+Every call is judged by node ownership, the one rule that reaches a node: the account service is asked whether
+your account holds `owner` on the node the call names, before the node service is asked, and the call goes
+through where it does and on nothing else. A session lists, shows, changes and removes the nodes its own account
+owns and nothing of anyone else's; no grant or standing reaches a node by itself. A registration names a node
+nobody owns yet, so it stands only for an account holding `editor` on the node list, `node/list:nodes`. Where
+agency or the account service cannot be read nothing goes through.
 
 The entries stand behind the `nodes.manage` capability, which is only where the tool host lets a session reach
 this tool and says nothing of whose nodes a call changes. A person's own node records, which nodes an account

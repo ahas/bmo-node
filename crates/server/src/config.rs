@@ -8,7 +8,7 @@ use std::time::Duration;
 use policy::nodes::{PersonalCallers, is_node_name};
 use serde::Deserialize;
 
-use crate::owners::OwnersRead;
+use crate::relations::Relations;
 use crate::stop::DRAIN;
 
 /// A caller with a token of its own, which makes a run as itself (docs/api.md, 「Runs」).
@@ -56,11 +56,11 @@ pub fn declared_callers(folder: &Path) -> Result<BTreeMap<String, CallerConfig>,
   Ok(declared)
 }
 
-/// Where a node's owners are read for a run (docs/nodes.md, 「A person's node」).
+/// The account service whose relations say who owns a node (docs/nodes.md, 「Who reaches a node」).
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct OwnersConfig {
-  /// The address asked, `{nodeName}` and `{caller}` standing for the node's and the caller's names.
+pub struct RelationsConfig {
+  /// The account service's base address, under which `/relations/check` answers.
   pub url: String,
   /// The file holding the bearer token presented there.
   pub token_file: String,
@@ -102,9 +102,10 @@ pub struct Config {
   /// The callers with a token of their own, by name; none makes a run or moves a file where none is set.
   #[serde(default)]
   pub callers: BTreeMap<String, CallerConfig>,
-  /// Where a node's owners are read for a run or a file transfer; nothing is let through where none is set.
+  /// The account service asked whether an account owns a node, for a run, a file transfer and every hosted tool's
+  /// call; nothing is let through where none is set.
   #[serde(default)]
-  pub owners: Option<OwnersConfig>,
+  pub relations: Option<RelationsConfig>,
   /// The folder each caller declares itself in, one `<name>.toml` holding a caller's table; where none is set,
   /// `env/node-callers` under the data root.
   #[serde(default)]
@@ -116,6 +117,10 @@ pub struct Config {
   /// its own row's (docs/hardware.md, 「Which machines」).
   #[serde(default, rename = "monitored_accounts")]
   _monitored_accounts: Option<toml::Value>,
+  /// The owners' read a file written before the relations may still name, read and never used: who owns a node
+  /// is the account service's relations alone.
+  #[serde(default, rename = "owners")]
+  _owners: Option<toml::Value>,
 }
 
 impl Config {
@@ -221,11 +226,11 @@ impl Config {
     )
   }
 
-  /// Where a node's owners are read, where the configuration names it.
-  pub fn owners_read(&self) -> Option<OwnersRead> {
-    self.owners.as_ref().map(|owners| OwnersRead {
-      url: owners.url.clone(),
-      token_file: home_path(&owners.token_file),
+  /// The account service's relations, where the configuration names them.
+  pub fn relations(&self) -> Option<Relations> {
+    self.relations.as_ref().map(|relations| Relations {
+      url: relations.url.clone(),
+      token_file: home_path(&relations.token_file),
     })
   }
 

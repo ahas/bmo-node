@@ -23,6 +23,7 @@ use store::nodes::Node;
 use subtle::ConstantTimeEq;
 
 use crate::Service;
+use crate::relations;
 use crate::reply::Reply;
 
 pub type Shared = State<Arc<Service>>;
@@ -209,7 +210,7 @@ pub async fn let_through(
   };
   let reached = Reached { node, road };
 
-  owned(service, name, caller, account, doing).await?;
+  owned(service, name, account, doing).await?;
 
   Ok(reached)
 }
@@ -245,38 +246,33 @@ fn let_in(node: &Node, caller: &str, doing: Doing) -> Result<(), Reply> {
   )))
 }
 
-/// Whether the node is the person's own whose account is `account`, or the refusal saying whose it is.
-async fn owned(
-  service: &Service,
-  node: &str,
-  caller: &str,
-  account: &str,
-  doing: Doing,
-) -> Result<(), Reply> {
-  let Some(read) = &service.owners else {
+/// Whether the account owns the node, as the account service's relations answer it, or the refusal saying it
+/// does not (docs/nodes.md, 「Who reaches a node」).
+async fn owned(service: &Service, node: &str, account: &str, doing: Doing) -> Result<(), Reply> {
+  let Some(relations) = &service.relations else {
     return Err(forbidden(format!(
-      "No owners' read is configured, so the node {node} is no one's and {} is let through.",
+      "No account service is configured to say who owns the node {node}, so {} is let through.",
       doing.none()
     )));
   };
-  let owners = read
-    .owners(&service.machine.http_to(&read.address(node, caller)), node, caller)
+  let owns = relations
+    .owns(&service.machine.http_to(&relations.check_address()), account, node)
     .await
-    .map_err(|why| upstream(format!("Whose node {node} is could not be read: {why}.")))?;
+    .map_err(|why| {
+      upstream(format!("Whether account {account} owns the node {node} could not be read: {why}."))
+    })?;
 
-  if owners.iter().any(|owner| owner == account) {
+  if owns {
     return Ok(());
   }
 
-  Err(forbidden(match owners.as_slice() {
-    [] => format!(
-      "The node {node} is no person's node, so {} is made on it for account {account}.",
-      doing.none()
-    ),
-    owners => {
-      format!("The node {node} is account {}'s, not account {account}'s.", owners.join(", account "))
-    }
-  }))
+  Err(forbidden(format!(
+    "Account {account} does not own the node {node}: the account service holds no {} relation of it on {}, so {} \
+     is made on it.",
+    relations::OWNER,
+    relations::node_object(node),
+    doing.none()
+  )))
 }
 
 /// A listed node by its name, or the refusal saying none is.

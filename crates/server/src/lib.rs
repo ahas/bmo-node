@@ -7,7 +7,7 @@ pub mod here;
 pub mod hub_nodes;
 mod loops;
 pub mod machines;
-pub mod owners;
+pub mod relations;
 pub mod reply;
 mod routes;
 pub mod stop;
@@ -32,7 +32,7 @@ pub use loops::{machine_look, node_pass, start};
 
 use crate::config::Caller;
 use crate::events::Events;
-use crate::owners::OwnersRead;
+use crate::relations::Relations;
 use crate::this_machine::ThisMachine;
 
 /// A reading taken once, with when it was taken in milliseconds, kept for one period and joined while it
@@ -55,8 +55,9 @@ pub struct Service {
   pub scope_variable: Option<String>,
   /// The callers with a token of their own, which make a run or move a file as themselves.
   pub callers: Vec<Caller>,
-  /// Where a node's owners are read for a run or a file transfer, where the configuration names it.
-  pub owners: Option<OwnersRead>,
+  /// The account service's relations, asked whether a run's or a file transfer's account owns its node, where
+  /// the configuration names them.
+  pub relations: Option<Relations>,
   /// The OpenSSH, the home and the HTTP client a check runs with.
   pub machine: node_check::Machine,
   /// The road a machine is read over.
@@ -90,7 +91,7 @@ impl Service {
         .unwrap_or_else(|| hardware::LOCAL_MACHINE.to_owned()),
       scope_variable: None,
       callers: Vec::new(),
-      owners: None,
+      relations: None,
       machine: node_check::Machine::local(),
       road: Hands::default().stream,
       store,
@@ -111,11 +112,11 @@ impl Service {
     self
   }
 
-  /// The service taking a run and a file transfer from the callers given, their owners read where `owners`
-  /// names.
-  pub fn with_callers(mut self, callers: Vec<Caller>, owners: Option<OwnersRead>) -> Self {
+  /// The service taking a run and a file transfer from the callers given, whether an account owns a node asked of
+  /// `relations`.
+  pub fn with_callers(mut self, callers: Vec<Caller>, relations: Option<Relations>) -> Self {
     self.callers = callers;
-    self.owners = owners;
+    self.relations = relations;
     self
   }
 

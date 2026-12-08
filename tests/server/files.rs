@@ -1,16 +1,17 @@
-//! A file transfer (docs/api.md, 「File transfer」) against a stand-in of the hub and the owners' read on one
-//! port: a caller the node lets writes one file's bytes whole and reads them back whole, under exactly the
-//! judgement a run gets, and what the hub or its agent refuses is answered in the shape the document states.
+//! A file transfer (docs/api.md, 「File transfer」) against a stand-in of the hub and the account service's
+//! relation check on one port: a caller the node lets writes one file's bytes whole and reads them back
+//! whole, under exactly the judgement a run gets, and what the hub or its agent refuses is answered in the
+//! shape the document states.
 
 use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
 
 use axum::body::Body;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Query, State};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::post;
 use axum::{Json, Router};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -18,7 +19,7 @@ use bmo_node_client::NodeClient;
 use bmo_node_client::files::{DownloadQuery, UploadQuery};
 use futures_util::TryStreamExt;
 use node_server::config::Caller;
-use node_server::owners::OwnersRead;
+use node_server::relations::Relations;
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 use store::nodes::SshLogin;
@@ -26,7 +27,7 @@ use store::nodes::SshLogin;
 use super::support::{Stand, Stood, TOKEN, holds_to_contract};
 
 const HUB_TOKEN: &str = "hub-control-token";
-const OWNERS_TOKEN: &str = "owners-read-token";
+const RELATIONS_TOKEN: &str = "relations-token";
 const TESTER: (&str, &str) = ("tester", "tester-token");
 const OTHER: (&str, &str) = ("other-tester", "other-tester-token");
 const NODE: &str = "node-a";
@@ -73,7 +74,7 @@ enum TakeAnswer {
   Agent { code: String, message: String },
 }
 
-/// One owners' read: the node it named and its bearer.
+/// One relation check: the node it named and its bearer.
 type Read = (String, Option<String>);
 
 /// What the stand-in was asked, and how it answers.
@@ -81,7 +82,7 @@ type Read = (String, Option<String>);
 struct Asked {
   puts: Arc<Mutex<Vec<Put>>>,
   takes: Arc<Mutex<Vec<Take>>>,
-  /// Each owners' read.
+  /// Each relation check.
   reads: Arc<Mutex<Vec<Read>>>,
   put: Arc<Mutex<PutAnswer>>,
   take: Arc<Mutex<TakeAnswer>>,
@@ -188,26 +189,30 @@ async fn download(
   }
 }
 
-/// The owners' read: the node is account 4's.
-async fn access(State(asked): State<Asked>, Path(node): Path<String>, headers: HeaderMap) -> Response {
-  asked.reads.lock().unwrap().push((node.clone(), bearer(&headers)));
-  axum::Json(json!({ "node": node, "owners": [4] })).into_response()
+/// The account service's relation check: every node is account 4's, and the node a check named is kept.
+async fn check(State(asked): State<Asked>, headers: HeaderMap, body: axum::Json<Value>) -> Response {
+  let object = body["object"].as_str().unwrap_or_default();
+  let node = object.strip_prefix("agency/node:").unwrap_or(object).to_owned();
+  let allowed = body["subject"] == "user:4" && body["relation"] == "owner";
+
+  asked.reads.lock().unwrap().push((node, bearer(&headers)));
+  axum::Json(json!({ "allowed": allowed })).into_response()
 }
 
 struct Moved {
   stood: Stood,
   asked: Asked,
-  /// The owners' token file, read for each transfer, so it stands as long as the service does.
+  /// The relation check's token file, read for each transfer, so it stands as long as the service does.
   _keys: tempfile::TempDir,
 }
 
-/// The service with two callers and the owners' read, and the hub node `node-a` letting the first caller on.
+/// The service with two callers and the relation check, and the hub node `node-a` letting the first caller on.
 async fn stand() -> Moved {
   let asked = Asked::default();
   let app = Router::new()
     .route("/upload", post(upload))
     .route("/download", post(download))
-    .route("/access/{node}", get(access))
+    .route("/relations/check", post(check))
     .with_state(asked.clone());
   let listener = tokio::net::TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))).await.unwrap();
   let url = format!("http://{}", listener.local_addr().unwrap());
@@ -215,9 +220,9 @@ async fn stand() -> Moved {
   tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
 
   let keys = tempfile::tempdir().unwrap();
-  let owners_token = keys.path().join("owners.token");
+  let relations_token = keys.path().join("relations.token");
 
-  std::fs::write(&owners_token, format!("{OWNERS_TOKEN}\n")).unwrap();
+  std::fs::write(&relations_token, format!("{RELATIONS_TOKEN}\n")).unwrap();
 
   let caller = |(name, token): (&str, &str)| Caller {
     name: name.into(),
@@ -225,9 +230,9 @@ async fn stand() -> Moved {
   };
   let stood = Stand {
     callers: vec![caller(TESTER), caller(OTHER)],
-    owners: Some(OwnersRead {
-      url: format!("{url}/access/{{nodeName}}?agent={{caller}}"),
-      token_file: owners_token,
+    relations: Some(Relations {
+      url: url.clone(),
+      token_file: relations_token,
     }),
     ..Stand::default()
   }
@@ -356,7 +361,7 @@ async fn a_caller_the_node_lets_writes_one_file_whole_and_is_told_what_stands_wr
   assert_eq!(body, json!({ "node": NODE, "path": PATH, "total": FILE.len(), "checksum": CHECKSUM }));
   assert_eq!(
     moved.asked.reads.lock().unwrap().clone(),
-    [(NODE.to_owned(), Some(format!("Bearer {OWNERS_TOKEN}")))]
+    [(NODE.to_owned(), Some(format!("Bearer {RELATIONS_TOKEN}")))]
   );
 
   let asked = moved.put_asked();
@@ -387,7 +392,7 @@ async fn a_caller_the_node_lets_reads_one_file_back_whole_at_the_length_the_agen
   assert_eq!(asked.bearer, Some(format!("Bearer {HUB_TOKEN}")));
   assert_eq!(
     moved.asked.reads.lock().unwrap().clone(),
-    [(NODE.to_owned(), Some(format!("Bearer {OWNERS_TOKEN}")))]
+    [(NODE.to_owned(), Some(format!("Bearer {RELATIONS_TOKEN}")))]
   );
 }
 
@@ -432,7 +437,7 @@ async fn a_caller_the_node_does_not_let_on_and_a_person_whose_node_it_is_not_are
   let body = moved.refusal(&bytes);
 
   assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
-  assert!(body["error"].as_str().unwrap().contains("account 4's, not account 5's"), "{body}");
+  assert!(body["error"].as_str().unwrap().contains("Account 5 does not own the node"), "{body}");
   assert!(moved.asked.puts.lock().unwrap().is_empty());
   assert!(moved.asked.takes.lock().unwrap().is_empty());
 }

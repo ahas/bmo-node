@@ -5,15 +5,12 @@ command's exit code and its output.
 
 ## Who may call it
 
-- Agency judges every call, by its access read, before the node is reached; the tool runs nothing it does not
-  let through, and refuses everyone, the administrator included, where agency cannot be asked.
-- A session reaches the nodes its own account owns: the nodes agency's records name for the account of the
-  agent the session is held by.
-- A session of the administrator's supervisors reaches the platform's shared nodes besides, the ones no account
-  and no organisation unit holds, and an owned node only where the administrator's account is designated onto
-  it. The grant `node.admin` on the record reaches nothing by itself.
-- Any other call is refused before the node is reached, and the refusal names the node and its owners, the
-  units holding it, or that it is a shared node.
+- A session reaches the nodes its own account owns, and nothing else: agency names the account of the agent the
+  session is held by, and the account service answers whether that account holds `owner` on the node, written
+  for the account itself or for an organisation unit it stands in. No grant or standing reaches a node by
+  itself, the administrator's included.
+- Any other call is refused before the node is reached, and the refusal names the node, the account and the
+  relation it lacks. Where agency or the account service cannot be asked, everyone is refused.
 
 ## How a call answers
 
@@ -48,9 +45,7 @@ Never write a key, a token or a password into `command` or `env`. Name the saved
 reads it on the main machine and hands it to the command, so its value passes through nothing you write or
 read.
 
-- Which secrets you reach: with the administrator's grant, the platform's, the data root's `env/`, on a shared
-  node or one the administrator's account owns alone; on a node it co-owns with other accounts, and otherwise,
-  your own account's alone.
+- Which secrets you reach: your own account's alone, on every node, whoever you are.
 - Each item of `secrets` is a name, or an object `{"name": …, "prefix": …, "as": "env" | "file" | "both"}`.
   A name is a plain file name; one that names no secret is refused, naming it.
 - A secret of `KEY=VALUE` lines, such as an account login, is handed as variables, one per field, named by its

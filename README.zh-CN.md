@@ -10,7 +10,7 @@ bmo 的节点服务:管理从这里可以到达的机器,以及关于这些机�
 - **本机:** 每分钟读取一次本机的状态,内存或磁盘压力持续存在时以事件通知(`docs/machine.md`)。是否可以启动某项任务,
   由调用方按自己的策略决定。
 - **隧道入口:** `llm-bridge`,节点的隧道通过 HTTPS 接入这里(`docs/llm-bridge.md`)。
-- **托管工具:** `bmo/node_exec`,为拥有该节点的账户下的调用方,或持有管理员授权的调用方,在 hub 节点上执行命令
+- **托管工具:** `bmo/node_exec`,按账户服务的关系所答,为拥有该节点的账户下的调用方在 hub 节点上执行命令
   (`docs/tools.md`)。
 - **运行(run):** 非会话单元以自身身份在 hub 节点上执行的命令;仅当节点自身的设置允许,且该节点属于它所代表的人时才会
   执行(`docs/api.md`,「Runs」)。
@@ -41,8 +41,8 @@ bmo 的节点服务:管理从这里可以到达的机器,以及关于这些机�
 
 `docs/api.md` 是完整的契约:服务响应的路由、发布的事件、发布的客户端和 harness 插件,以及配置。`docs/openapi.json`
 以 OpenAPI 3.1 描述同一契约,由代码生成;Rust 客户端 `bmo-node-client`(`crates/client`)和 TypeScript 客户端
-(`packages/node-client`)都以它为基础。服务不直接指名任何其他单元:运行会向配置中指定的所有者查询入口询问节点归属
-(`docs/nodes.md`,「A person's node」),托管工具则向 agency 询问节点和调用方各自属于谁(`docs/tools.md`)。
+(`packages/node-client`)都以它为基础。服务不直接指名任何其他单元:运行会向配置中指定的账户服务询问该账户是否拥有节点
+(`docs/nodes.md`,「Who reaches a node」),托管工具则向 agency 询问调用方属于谁,并向账户服务询问节点归属(`docs/tools.md`)。
 `docs/store.md` 说明它保存什么、保存在哪里。
 
 `PERSONAL-DATA.md` 规定了任何文件都不得包含的个人数据:属于谁、哪些算在内、这类值应当放在哪里,以及保证这一点的检查。

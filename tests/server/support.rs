@@ -16,7 +16,7 @@ use hardware::live::Road;
 use hardware::roads::StreamEnd;
 use node_server::Service;
 use node_server::config::Caller;
-use node_server::owners::OwnersRead;
+use node_server::relations::Relations;
 use node_server::stop::{self, DRAIN, Drained};
 use node_server::this_machine::ThisMachine;
 use reqwest::{Method, StatusCode};
@@ -113,8 +113,8 @@ pub struct Stand {
   pub drain: Duration,
   /// The callers with a token of their own, which make a run or move a file.
   pub callers: Vec<Caller>,
-  /// Where a node's owners are read for a run or a file transfer.
-  pub owners: Option<OwnersRead>,
+  /// The account service asked whether an account owns a node, for a run or a file transfer.
+  pub relations: Option<Relations>,
 }
 
 impl Default for Stand {
@@ -126,7 +126,7 @@ impl Default for Stand {
       ssh_gated: false,
       drain: DRAIN,
       callers: Vec::new(),
-      owners: None,
+      relations: None,
     }
   }
 }
@@ -139,7 +139,7 @@ impl Stand {
     let store = Arc::new(Store::open_in(&data).unwrap());
     let mut service = Service::new(store, &self.token, data, Some("Lab machine".into()))
       .with_scope_variable(Some(SCOPE.into()))
-      .with_callers(self.callers, self.owners);
+      .with_callers(self.callers, self.relations);
     let ssh = dir.path().join("ssh");
 
     // A gated login reads the gate, a named pipe, which holds it until the test opens the pipe's other end.

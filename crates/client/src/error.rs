@@ -119,8 +119,8 @@ impl ErrorCode {
       }
       Self::Failed => "the service failed; the error is the failure as a sentence",
       Self::UpstreamFailed => {
-        "what a run or a file transfer needed did not answer: the node's hub, its agent, or the owners' read; \
-         the error names which and why"
+        "what a run or a file transfer needed did not answer: the node's hub, its agent, or the account \
+         service's relation check; the error names which and why"
       }
     }
   }

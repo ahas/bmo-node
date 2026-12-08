@@ -1,11 +1,11 @@
 //! A command that changes a machine runs as soon as its caller reaches the node (docs/tools.md, 「A command that
 //! changes a machine」): reaching the node is the whole of the permission, so nobody is asked again, whether the
-//! caller is the machine's own person's agent, a job at its item or the administrator designated onto it.
+//! caller is the machine's own person's agent, a job at its item or another account designated onto it.
 
 use node_exec_tool::answer;
 use serde_json::json;
 
-use super::{Stood, administered, frame, handed, owned, working};
+use super::{Stood, co_owned, frame, handed, owned, working};
 
 // The hub's stream of a command that starts and ends cleanly.
 fn ends_cleanly(stood: &Stood) {
@@ -46,8 +46,8 @@ async fn a_command_that_changes_the_machine_runs_at_once_and_asks_nobody() {
 }
 
 #[tokio::test]
-async fn the_administrator_designated_onto_a_machine_runs_a_change_at_once_too() {
-  let stood = administered().await;
+async fn another_account_designated_onto_a_machine_runs_a_change_at_once_too() {
+  let stood = co_owned().await;
 
   ends_cleanly(&stood);
 

@@ -1,6 +1,7 @@
-//! A run (docs/api.md, 「Runs」) against a stand-in of the hub and the owners' read on one port: a caller the
-//! node lets on runs a command for the person whose node it is, and a caller the node does not let on, a
-//! person whose node it is not and a node the service does not hold are refused before the hub is asked.
+//! A run (docs/api.md, 「Runs」) against a stand-in of the hub and the account service's relation check on
+//! one port: a caller the node lets on runs a command for the person whose node it is, and a caller the
+//! node does not let on, a person whose node it is not and a node the service does not hold are refused
+//! before the hub is asked.
 
 use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddr};
@@ -8,14 +9,14 @@ use std::sync::{Arc, Mutex};
 
 use axum::Router;
 use axum::body::Body;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Query, State};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::post;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use node_server::config::Caller;
-use node_server::owners::OwnersRead;
+use node_server::relations::Relations;
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 use store::nodes::SshLogin;
@@ -23,7 +24,7 @@ use store::nodes::SshLogin;
 use super::support::{Stand, Stood, TOKEN};
 
 const HUB_TOKEN: &str = "hub-control-token";
-const OWNERS_TOKEN: &str = "owners-read-token";
+const RELATIONS_TOKEN: &str = "relations-token";
 const GRANTED: (&str, &str) = ("desk-driver", "desk-driver-token");
 const OTHER: (&str, &str) = ("other-driver", "other-driver-token");
 const AGENT: &str = "pc-four";
@@ -31,10 +32,10 @@ const AGENT: &str = "pc-four";
 /// One exec the hub was asked: its agent, its bearer and its body.
 type Exec = (Option<String>, Option<String>, Value);
 
-/// One owners' read: the node it named and its bearer.
+/// One relation check: the node it named and its bearer.
 type Read = (String, Option<String>);
 
-/// What the stand-in was asked: each exec, and each owners' read.
+/// What the stand-in was asked: each exec, and each relation check.
 #[derive(Clone, Default)]
 struct Asked {
   execs: Arc<Mutex<Vec<Exec>>>,
@@ -72,26 +73,30 @@ async fn exec(
   ([("content-type", "text/event-stream")], Body::from(stream)).into_response()
 }
 
-/// The owners' read: the node is account 4's.
-async fn access(State(asked): State<Asked>, Path(node): Path<String>, headers: HeaderMap) -> Response {
-  asked.reads.lock().unwrap().push((node.clone(), bearer(&headers)));
-  axum::Json(json!({ "node": node, "owners": [4] })).into_response()
+/// The account service's relation check: every node is account 4's, and the node a check named is kept.
+async fn check(State(asked): State<Asked>, headers: HeaderMap, body: axum::Json<Value>) -> Response {
+  let object = body["object"].as_str().unwrap_or_default();
+  let node = object.strip_prefix("agency/node:").unwrap_or(object).to_owned();
+  let allowed = body["subject"] == "user:4" && body["relation"] == "owner";
+
+  asked.reads.lock().unwrap().push((node, bearer(&headers)));
+  axum::Json(json!({ "allowed": allowed })).into_response()
 }
 
 struct Ran {
   stood: Stood,
   asked: Asked,
   node: String,
-  /// The owners' token file, read for each run, so it stands as long as the service does.
+  /// The relation check's token file, read for each run, so it stands as long as the service does.
   _keys: tempfile::TempDir,
 }
 
-/// The service with two callers and the owners' read, and the hub node `pc-four` letting the first caller on.
+/// The service with two callers and the relation check, and the hub node `pc-four` letting the first caller on.
 async fn stand() -> Ran {
   let asked = Asked::default();
   let app = Router::new()
     .route("/exec", post(exec))
-    .route("/access/{node}", get(access))
+    .route("/relations/check", post(check))
     .with_state(asked.clone());
   let listener = tokio::net::TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))).await.unwrap();
   let url = format!("http://{}", listener.local_addr().unwrap());
@@ -99,9 +104,9 @@ async fn stand() -> Ran {
   tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
 
   let keys = tempfile::tempdir().unwrap();
-  let owners_token = keys.path().join("owners.token");
+  let relations_token = keys.path().join("relations.token");
 
-  std::fs::write(&owners_token, format!("{OWNERS_TOKEN}\n")).unwrap();
+  std::fs::write(&relations_token, format!("{RELATIONS_TOKEN}\n")).unwrap();
 
   let caller = |(name, token): (&str, &str)| Caller {
     name: name.into(),
@@ -109,9 +114,9 @@ async fn stand() -> Ran {
   };
   let stood = Stand {
     callers: vec![caller(GRANTED), caller(OTHER)],
-    owners: Some(OwnersRead {
-      url: format!("{url}/access/{{nodeName}}?agent={{caller}}"),
-      token_file: owners_token,
+    relations: Some(Relations {
+      url: url.clone(),
+      token_file: relations_token,
     }),
     ..Stand::default()
   }
@@ -160,7 +165,7 @@ async fn a_caller_the_node_lets_on_runs_a_command_for_the_person_whose_node_it_i
   );
   assert_eq!(
     ran.asked.reads.lock().unwrap().clone(),
-    [(AGENT.to_owned(), Some(format!("Bearer {OWNERS_TOKEN}")))]
+    [(AGENT.to_owned(), Some(format!("Bearer {RELATIONS_TOKEN}")))]
   );
 
   let execs = ran.asked.execs.lock().unwrap().clone();
@@ -185,7 +190,7 @@ async fn a_caller_the_node_does_not_let_on_and_a_person_whose_node_it_is_not_are
   let (status, body) = ran.run(GRANTED.1, &ran.node, "5").await;
 
   assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
-  assert!(body["error"].as_str().unwrap().contains("account 4's, not account 5's"), "{body}");
+  assert!(body["error"].as_str().unwrap().contains("Account 5 does not own the node"), "{body}");
   assert!(ran.asked.execs.lock().unwrap().is_empty());
 }
 
@@ -216,55 +221,49 @@ async fn a_node_the_service_does_not_hold_is_not_found() {
   assert!(ran.asked.execs.lock().unwrap().is_empty());
 }
 
-#[test]
-fn the_owners_read_names_the_node_and_the_caller_as_written_escaping_only_what_a_segment_cannot_hold() {
-  let read = OwnersRead {
-    url: "http://agency/nodes/{nodeName}/access?agent={caller}".into(),
-    token_file: "owners.token".into(),
-  };
-
-  assert_eq!(
-    read.address("u1-cdd7da85", "ms-teams"),
-    "http://agency/nodes/u1-cdd7da85/access?agent=ms-teams"
-  );
-  assert_eq!(read.address("a/b c", "x&y"), "http://agency/nodes/a%2Fb%20c/access?agent=x%26y");
-}
-
 #[tokio::test]
-async fn an_owners_read_that_fails_names_what_it_answered_rather_than_naming_no_owner() {
+async fn a_relation_check_that_fails_names_what_it_answered_and_an_account_naming_no_user_holds_nothing() {
   let app = Router::new()
     .route(
-      "/refused/{node}",
-      get(|| async {
+      "/refused/relations/check",
+      post(|| async {
         (
           axum::http::StatusCode::BAD_REQUEST,
-          axum::Json(json!({ "code": "invalid", "error": "an agent is required" })),
+          axum::Json(json!({ "code": "invalid", "error": "a subject is required" })),
         )
       }),
     )
-    .route("/listless/{node}", get(|| async { axum::Json(json!({ "node": "pc-four" })) }));
+    .route(
+      "/shapeless/relations/check",
+      post(|| async { axum::Json(json!({ "subject": "user:4" })) }),
+    );
   let listener = tokio::net::TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))).await.unwrap();
   let url = format!("http://{}", listener.local_addr().unwrap());
   let served = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
   let keys = tempfile::tempdir().unwrap();
-  let token_file = keys.path().join("owners.token");
+  let token_file = keys.path().join("relations.token");
 
-  std::fs::write(&token_file, OWNERS_TOKEN).unwrap();
+  std::fs::write(&token_file, RELATIONS_TOKEN).unwrap();
 
-  let read = |path: &str| OwnersRead {
-    url: format!("{url}/{path}/{{nodeName}}"),
+  let relations = |path: &str| Relations {
+    url: format!("{url}/{path}/"),
     token_file: token_file.clone(),
   };
   let http = reqwest::Client::new();
-  let refused = read("refused").owners(&http, AGENT, GRANTED.0).await;
-  let listless = read("listless").owners(&http, AGENT, GRANTED.0).await;
+  let refused = relations("refused").owns(&http, "4", AGENT).await;
+  let shapeless = relations("shapeless").owns(&http, "4", AGENT).await;
+  let nameless = relations("nowhere").owns(&http, "tester", AGENT).await;
 
   served.abort();
-  assert_eq!(refused, Err("the owners' read answered 400: an agent is required".to_owned()));
   assert_eq!(
-    listless,
-    Err(r#"the owners' read answered no owners list: {"node":"pc-four"}"#.to_owned())
+    refused,
+    Err("the account service answered the relation check 400: a subject is required".to_owned())
   );
+  assert_eq!(
+    shapeless,
+    Err(r#"the account service answered the relation check no allowed: {"subject":"user:4"}"#.to_owned())
+  );
+  assert_eq!(nameless, Ok(false));
 }
 
 /// The user the service runs as, which a node that is this machine must log in as to be run on here.
@@ -300,7 +299,7 @@ async fn a_run_on_the_node_that_is_this_machine_is_made_here_as_the_service_s_ow
   assert_eq!(body["stdout"], format!("out {} said", folder.path().display()));
   assert_eq!(body["stderr"], "err");
   assert!(ran.asked.execs.lock().unwrap().is_empty(), "no hub is asked for this machine");
-  assert_eq!(ran.asked.reads.lock().unwrap().len(), 1, "its owners are read as any node's");
+  assert_eq!(ran.asked.reads.lock().unwrap().len(), 1, "its owner is checked as any node's");
 }
 
 #[tokio::test]

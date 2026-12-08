@@ -11,8 +11,8 @@ The node service of bmo: the machines reachable from here and what is known of t
 - **The machine:** this machine's standing read every minute, with memory or disk pressure that stands told
   as an event (`docs/machine.md`). Whether a launch may start is the caller's own policy.
 - **The tunnel door:** `llm-bridge`, which a node's tunnel dials in by over HTTPS (`docs/llm-bridge.md`).
-- **The hosted tool:** `bmo/node_exec`, a command run on a hub node for a caller agency's access read lets
-  through: one whose account owns the node, or the administrator's supervisors on a shared node (`docs/tools.md`).
+- **The hosted tool:** `bmo/node_exec`, a command run on a hub node for a caller whose account owns the node,
+  as the account service's relations answer it (`docs/tools.md`).
 - **A run:** a command a unit that is not a session runs on a hub node as itself, where the node's own setting
   lets it and the node is the person's it acts for (`docs/api.md`, 「Runs」).
 
@@ -44,9 +44,10 @@ The version is the set's, read off the git tags when a build is made (`docs/api.
 `docs/api.md` is the whole contract: the routes the service answers, the events it publishes, the clients
 and the harness plugin it publishes, and its configuration. `docs/openapi.json` states it in OpenAPI 3.1,
 generated from the code; the Rust client `bmo-node-client` (`crates/client`) and the TypeScript client
-(`packages/node-client`) stand on it. The service names no other unit: a run asks the owners' read its
-configuration names whose node it is (`docs/nodes.md`, 「A person's node」), and the hosted tool asks agency
-whose node it is and whose the caller is (`docs/tools.md`). `docs/store.md` says what it keeps and where.
+(`packages/node-client`) stand on it. The service names no other unit: a run asks the account service its
+configuration names whether the account owns the node (`docs/nodes.md`, 「Who reaches a node」), and the hosted
+tool asks agency whose the caller is and the account service whether that account owns the node
+(`docs/tools.md`). `docs/store.md` says what it keeps and where.
 
 `PERSONAL-DATA.md` states the personal data no file may hold: whose it is, what counts, where a value belongs
 instead, and the checks that hold it.

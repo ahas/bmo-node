@@ -1,5 +1,5 @@
 # The node service's hosted tool (docs/tools.md): one entry, `bmo/node_exec`, which runs a command on a hub node
-# through the node's jake hub for a caller agency's access read lets through, and answers the command's exit
+# through the node's jake hub for a caller whose account owns the node, and answers the command's exit
 # code and output. The hub's control token is read by the executable alone.
 
 [tool]

@@ -59,8 +59,7 @@
   a call naming no `cwd` runs in the root, and a call's `cwd` names a folder under the root, relative to it,
   which the tool joins onto the root with `/`. A `cwd` that is absolute, that starts with `~` or a drive letter,
   or that holds a `..` part is refused, naming it and the root. Where the answer carries no root, the
-  administrator's call and an owner's run in the call's `cwd` as it names it, or the agent's own folder where it
-  names none.
+  command runs in the call's `cwd` as it names it, or the agent's own folder where it names none.
 - **The folder a command starts in within a root is looked for first,** by a command of its own on the node
   before the call's command, in the shell the call names: `test -d` in bash, `Test-Path` with `-PathType
   Container` in PowerShell. The tool makes no folder: where the folder does not stand, the call is refused
@@ -100,44 +99,29 @@
 
 ## Who may run a command on which node
 
-- **One rule reaches a node for every caller, the owner included:** a caller reaches the nodes its account
-  owns, and the administrator's supervisors the platform's shared nodes besides. Nothing else reaches a node,
-  the super-administrator included: a node another company or person owns is never reached by default (agency's
-  `docs/person-nodes.md`, 「Shared nodes and owned nodes」 and 「Who reaches a node」). Agency, the issuer of the
-  session records, judges it; each hosted tool asks for every call, whether it runs a command on a node or
-  changes the node list (「The node tools」), and does nothing agency does not let through.
-- **The judgement is agency's access read,** `GET /nodes/{nodeName}/access` (agency's `docs/api.md`,
-  「person-nodes」), asked for every call before the node service or the hub is asked anything, with the caller
-  named as its session record names it: `agent`, the record's holder, `holderName`, and `role` and `checkout`,
-  the record's `labels` of those names, where the record holds them. Its answer names the node's `owners`,
-  whether it is `shared`, the `units` holding it, the caller's `account`, whether the caller holds the
-  administrator's grant, `administrator`, whether it reaches the node, `reaches`, the caller's workplace root
-  there, `root`, and the account the machine belongs to, `machineOwner`.
-- **A call is let through where `reaches` is true, and on nothing else.** Agency answers `reaches` true where the
-  caller's account is among the node's owners, and where the caller holds the administrator's grant and the node
-  is shared or that account is among its owners. **The grant stands on an account.** Every supervisor is filed
-  under an account or an organisation unit, and agency answers `administrator` true only of a supervisor of the
-  administrator's own account, whose account the answer's `account` names. How it is let through decides whose
-  secrets it reads (「Secrets handed by name」):
-  - **as the administrator,** where `administrator` is true and the node is shared or the caller's account is its
-    one owner, so no other account's programs run there;
-  - **as the owner of that account,** where `administrator` is true and the node is owned by it together with
-    other accounts, whose programs run on it as the same user; where the answer names no account on such a node,
-    or names one that is not among the owners, the call is refused saying so;
-  - **as the owner,** the account the answer names, where `administrator` is false.
-- **The administrator's grant on the record reaches nothing by itself.** The record's `grants` may hold
-  `node.admin`; the tool does not read it, and a caller holding it is judged by the access read as every other
-  caller is. An owned node takes the administrator only where the administrator's account is designated onto it.
-- **A caller the read does not let through is refused before the node is reached,** with a reason naming the
-  node's owners, or the units holding it where no account is designated onto it, or that it is a shared node,
-  which only the administrator's grant reaches; naming the caller's account or that it belongs to none, and
-  whether it holds the grant; and, for an owned node, that the administrator holds nothing on it unless its
-  account is designated onto it.
+- **A node is reached by an account that owns it, and by nothing else.** Ownership is a relation tuple of the
+  account service's relation store: `owner` on the object `agency/node:<node>`, which agency
+  writes for the account a person's node is designated onto and for the organisation unit holding a node, whose
+  members it reaches (agency's `docs/person-nodes.md`, 「An organisation's nodes」). The tool keeps no rule of
+  its own: no grant, standing or kind of node reaches a node by itself, and the platform's administrator reaches
+  a node only as an owner, as every account does.
+- **The caller's account is read from agency,** its access read `GET /nodes/{nodeName}/access` (agency's
+  `docs/api.md`, 「person-nodes」), asked for every call before the node service or the hub is asked anything,
+  with the caller named as its session record names it: `agent`, the record's holder, `holderName`, and `role`
+  and `checkout`, the record's `labels` of those names, where the record holds them. The tool reads three fields
+  of its answer: the caller's `account`, the caller's workplace root there, `root`, and the account the machine
+  belongs to, `machineOwner`.
+- **Then the account service is asked** `POST /relations/check` of `user:<account>`, `owner` and
+  `agency/node:<node>`, at the address and with the token the node service's `[relations]` names
+  (`docs/api.md`, 「Configuration」). The call goes through where it answers `allowed` true, and on nothing else.
+- **A caller that is not let through is refused before the node is reached,** with a reason naming the node, the
+  caller's account and the object no owner relation of it stands on; a session whose holder belongs to no account
+  is refused as reaching no node, and the account service is not asked.
 - **Agency is reached on its control port** with its control token, both read from the data root's
   `env/agency.env` (`AGENCY_CONTROL_PORT`, and `AGENCY_CONTROL_TOKEN` or the file `AGENCY_CONTROL_TOKEN_FILE`
-  names), a variable the tool's own environment holds standing first. Where agency cannot be asked, or answers
-  something that does not read as the access read's answer, the call is refused saying so, naming the status and
-  what agency's answer said, and nobody is let through, the administrator included: no reach is guessed.
+  names), a variable the tool's own environment holds standing first. Where agency or the account service cannot
+  be asked, or answers something that does not read, the call is refused saying so, naming the status and what
+  the answer said, and nobody is let through: no reach is guessed.
 - **Where the data root stands** is the record's `BMO_DATA_DIR` variable, handed to the call's environment; a
   call whose environment names none is refused.
 
@@ -147,12 +131,10 @@
   `name`, and optionally `prefix` and `as`. The tool reads each named file on this machine and hands what it holds
   to the command as variables, as a file on the node, or both, so a value passes through neither the caller's
   text, the hub's record of the command, nor the answer.
-- **Whose secrets a call reads follows how its caller was let through** (「Who may run a command on which
-  node」): the administrator reads the platform's space, the data root's `env/`, which reaches only a shared node
-  or a node the administrator's account owns alone, and a caller let through as the node's owner, the
-  administrator on a node its account co-owns with others among them, reads its own account's space,
-  `env/users/<account>/`, and never the platform's (bmo-web's
-  `docs/accounts.md`, 「The secret store」). The secrets are read after the caller is judged and before the node
+- **A call reads its own account's secrets and no one else's:** the space `env/users/<account>/` under the data
+  root, the account being the caller's as agency answers it (「Who may run a command on which node」), the same
+  for every account, the administrator's included (bmo-web's `docs/accounts.md`, 「The secret store」). No call
+  reads the data root's `env/` itself or another account's space. The secrets are read after the caller is judged and before the node
   service or the hub is asked, so a caller the node refuses learns nothing of which names stand.
 - **A name is a plain file name:** no slash or backslash, no leading dot and no `.previous` ending; any other is
   refused naming it. A name its space holds no regular file under is refused naming it and the space, a link or a
@@ -210,22 +192,18 @@
   `bmo/node_remove` to a session holding `nodes.manage`: the node list read and changed in the grammar every
   noun of the platform takes, as the command does (`docs/nodes.md`, 「Registering and changing a node」).
 - **Every call is judged by node ownership,** the one rule that reaches a node (「Who may run a command on
-  which node」), the owner included: agency's access read is asked for the node the call names, before the node
-  service is asked, and the call goes through where it answers `reaches` true and on nothing else. A person
-  lists, shows, changes and removes the nodes their own account owns and nothing of anyone else's; the
-  administrator's grant reaches the platform's shared nodes besides, and no owned node whose account is not
-  designated onto it. Where agency cannot be read nothing goes through, the grant included.
+  which node」): the account service is asked for the node the call names, before the node service is asked, and
+  the call goes through where the caller's account holds `owner` on it and on nothing else. A person lists, shows,
+  changes and removes the nodes their own account owns and nothing of anyone else's. Where agency or the account
+  service cannot be read nothing goes through.
   - **A call naming a node** (`node_show`, `node_set`, `node_remove`) is judged on that node, exactly as
     `node_exec` judges a command run on it.
-  - **`node_list`** answers only the nodes the caller reaches, each of them judged by that read; a node the
-    read cannot answer is refused naming it, and a listing is never answered short of what the caller reaches.
-  - **`node_add`** is judged on the name the new node would take. No record names a name the list does not
-    keep, so agency answers it as a node nobody owns and only a caller holding the administrator's grant is let
-    through: registering a new machine stays the platform's act.
+  - **`node_list`** answers only the nodes the caller reaches, each of them judged by that check; a node the
+    check cannot answer is refused naming it, and a listing is never answered short of what the caller reaches.
+  - **`node_add`** is judged on the node list itself, since no owner stands on a node before it is listed: the
+    caller's account must hold `editor` on the object `node/list:nodes`, a relation written for it as any other.
 - **The capability says which calls the tool host lets reach the tool, never whose nodes they change.**
-  `nodes.manage` is one of the capabilities that operate the platform, which agency writes into the record of a
-  supervisor of no account or of the administrator's account alone (agency's `docs/person-nodes.md`, 「Who
-  reaches a node」), so the tool host refuses a session without it before the tool runs. The tool refuses a
+  The tool host refuses a session whose record does not hold `nodes.manage` before the tool runs. The tool refuses a
   record that does not hold it, and one held by nobody, before the service is asked, each in its own words: a
   session held by nobody reaches no node, since every call is judged by the account its record names.
 - **Each call is one route of the service's,** asked with the service's token read from its configuration,

@@ -1,13 +1,14 @@
 //! The hosted tool `nodes` (docs/tools.md, 「The node tools」): the node list read and changed against the
-//! node service stood up, agency stood in beside it the way `node_exec` stands it in (its access read
-//! judging every call by node ownership), and the job service stood in for, a removal running only once a
-//! person settled the question it asks.
+//! node service stood up, agency and the account service stood in beside it the way `node_exec` stands them in
+//! (the relations judging every call by node ownership), and the job service stood in for, a removal running only
+//! once a person settled the question it asks.
 
 use std::net::{Ipv4Addr, SocketAddr};
 
 use bmo_node_client::NodeClient;
 use node_exec_tool::approval::Questions;
-use node_exec_tool::caller::Agency;
+use node_exec_tool::caller::{Agency, Owners};
+use node_server::relations::Relations;
 use nodes_tool::{
   Answer, CAPABILITY, Ground, Handed, KEEP, NO_CAPABILITY, NO_HOLDER, REMOVE, Session, answer, removal_text,
 };
@@ -16,7 +17,7 @@ use serde_json::{Value, json};
 use store::Store;
 use store::nodes::{NodeChanges, SshLogin};
 
-use crate::node_exec::{ADMINISTRATOR_ACCOUNT, World, serve_at};
+use crate::node_exec::{World, serve_at};
 use crate::server::support::{Stand, Stood, TOKEN};
 
 /// The account the PC `desk` belongs to in the stand-in of agency.
@@ -25,15 +26,21 @@ const OWNER_ACCOUNT: &str = "4";
 /// An account that owns no node here.
 const OTHER_ACCOUNT: &str = "9";
 
+/// The account the supervisor `house` stands under, which holds what the relations written for it say alone.
+const HOUSE_ACCOUNT: &str = "5";
+
 /// The node service stood up, agency and the job service stood in for, and the ground a call reaches them
 /// over.
 struct Stage {
   stood: Stood,
-  /// What the stand-in of agency holds: whose node is whose, and every access read it was asked.
+  /// What the stand-in of agency and the account service holds: whose node is whose, and every read it was
+  /// asked.
   agency: World,
   ground: Ground,
   /// The stand-in's task, aborted with the test so its port is held no further.
   served: tokio::task::JoinHandle<()>,
+  /// The folder the account service's token file stands in.
+  _keys: tempfile::TempDir,
 }
 
 impl Drop for Stage {
@@ -51,9 +58,17 @@ impl Stage {
     let agency = World::default();
     let (addr, served) = serve_at(&agency, SocketAddr::from((Ipv4Addr::LOCALHOST, 0))).await;
     let url = format!("http://{addr}");
+    let keys = tempfile::tempdir().unwrap();
+
+    std::fs::write(keys.path().join("relations.token"), "relations-token").unwrap();
+
     let ground = Ground {
       nodes: NodeClient::new(&stood.base, TOKEN),
       agency: Ok(Agency::new(&url, "agency-token")),
+      owners: Ok(Owners::new(Relations {
+        url: url.clone(),
+        token_file: keys.path().join("relations.token"),
+      })),
       questions: Ok(Questions::new(&url, "job-token")),
     };
 
@@ -62,6 +77,7 @@ impl Stage {
       agency,
       ground,
       served,
+      _keys: keys,
     }
   }
 
@@ -77,8 +93,7 @@ impl Stage {
     self
   }
 
-  /// Agency's record of the caller `holder` acts for `account`; of no account, or of the administrator's, it
-  /// holds the administrator's grant.
+  /// Agency's record of the caller `holder` acts for `account`, or for none.
   fn supervisor(&self, holder: &str, account: Value) {
     self.agency.supervisors.lock().unwrap().insert(holder.into(), account);
   }
@@ -105,19 +120,29 @@ impl Stage {
       .push(json!({ "ownerAccount": account, "node": name, "setAt": 1 }));
   }
 
-  /// A machine of the platform: the list holds it shared, and no record names it.
+  /// A machine the list holds shared, which no record names, so no relation names an owner of it.
   fn machine(&self, name: &str) {
     self.store().add_node(name, None, None, SshLogin::new("192.0.2.21", "someone")).unwrap();
   }
 
-  /// Agency's record that the administrator's account is designated onto `node` beside its other owners.
-  fn designated(&self, node: &str) {
+  /// Agency's record that `account` is designated onto `node`, beside any other owners, which stands in the
+  /// account service as its `owner` relation of the node.
+  fn designated(&self, node: &str, account: &str) {
     self.agency.person_nodes.lock().unwrap().push(json!({
-      "ownerAccount": ADMINISTRATOR_ACCOUNT,
+      "ownerAccount": account,
       "node": node,
       "coOwned": true,
       "setAt": 2,
     }));
+  }
+
+  /// The account service's relation letting `account` add to the node list.
+  fn lister(&self, account: &str) {
+    self.agency.relations.lock().unwrap().push((
+      format!("user:{account}"),
+      "editor".into(),
+      "node/list:nodes".into(),
+    ));
   }
 
   /// One entry, called under `holder`'s record.
@@ -229,7 +254,7 @@ async fn a_caller_whose_account_owns_a_node_lists_shows_changes_and_removes_it()
     let refused = stage.call("pc-agent", entry, arguments).await;
 
     assert!(
-      refused.is_error && refused.text().contains(&format!("account {OTHER_ACCOUNT}'s")),
+      refused.is_error && refused.text().contains("no owner relation of it on agency/node:other-pc"),
       "{entry}: {}",
       refused.text()
     );
@@ -238,7 +263,7 @@ async fn a_caller_whose_account_owns_a_node_lists_shows_changes_and_removes_it()
   let shared = stage.call("pc-agent", "node_remove", json!({ "name": "lab" })).await;
 
   assert!(
-    shared.is_error && shared.text().contains("only the administrator's grant reaches"),
+    shared.is_error && shared.text().contains("no owner relation of it on agency/node:lab"),
     "{}",
     shared.text()
   );
@@ -266,13 +291,13 @@ async fn a_caller_that_owns_nothing_sees_no_nodes_and_is_refused_every_node_it_n
     let refused = stage.call("stranger", entry, arguments).await;
 
     assert!(
-      refused.is_error && refused.text().contains(&format!("account {OWNER_ACCOUNT}'s")),
+      refused.is_error && refused.text().contains(&format!("is not account {OTHER_ACCOUNT}'s")),
       "{entry}: {}",
       refused.text()
     );
   }
 
-  // A name no record holds yet is a machine of the platform, which only the grant reaches.
+  // A name the list does not hold yet is added only by an editor of the list.
   let added = stage
     .call(
       "stranger",
@@ -282,7 +307,7 @@ async fn a_caller_that_owns_nothing_sees_no_nodes_and_is_refused_every_node_it_n
     .await;
 
   assert!(
-    added.is_error && added.text().contains("only the administrator's grant reaches"),
+    added.is_error && added.text().contains("no editor relation of it on node/list:nodes"),
     "{}",
     added.text()
   );
@@ -295,23 +320,46 @@ async fn a_caller_that_owns_nothing_sees_no_nodes_and_is_refused_every_node_it_n
     "a name no record names reaches nothing"
   );
   assert!(stage.questions().is_empty(), "no question is asked for a call that reaches nothing");
-  assert!(!stage.agency.accessed.lock().unwrap().is_empty(), "every call was judged by agency");
+  assert!(
+    !stage.agency.checked.lock().unwrap().is_empty(),
+    "every call was judged by the relations"
+  );
 }
 
 #[tokio::test]
-async fn the_administrator_s_grant_reaches_the_shared_nodes_and_an_owned_one_only_once_designated() {
+async fn an_account_reaches_a_node_once_a_relation_names_it_and_adds_one_as_an_editor_of_the_list() {
   let stage = Stage::new().await;
 
   stage.machine("lab");
   stage.pc("desk", OWNER_ACCOUNT);
-  stage.supervisor("house", json!(ADMINISTRATOR_ACCOUNT));
+  stage.supervisor("house", json!(HOUSE_ACCOUNT));
 
-  let listed = stage.call("house", "node_list", json!({})).await;
+  assert_eq!(names(&stage.call("house", "node_list", json!({})).await), Vec::<String>::new());
 
-  assert!(!listed.is_error, "{}", listed.text());
-  assert_eq!(names(&listed), ["lab"], "the platform's own, and nobody's PC");
+  let unlisted = stage
+    .call("house", "node_add", json!({ "name": "bench", "host": "192.0.2.31", "user": "someone" }))
+    .await;
 
-  // Registering a machine of the platform is the act the grant stands for.
+  assert!(unlisted.is_error, "{}", unlisted.text());
+
+  for entry in ["node_show", "node_set", "node_remove"] {
+    let arguments = match entry {
+      "node_set" => json!({ "name": "desk", "fields": { "label": "Mine" } }),
+      _ => json!({ "name": "desk" }),
+    };
+    let refused = stage.call("house", entry, arguments).await;
+
+    assert!(
+      refused.is_error && refused.text().contains(&format!("is not account {HOUSE_ACCOUNT}'s")),
+      "{entry}: {}",
+      refused.text()
+    );
+  }
+  assert_eq!(stage.store().node("desk").unwrap().unwrap().label, "desk");
+
+  // The relations are the one way through, and then the node answers as any other.
+  stage.lister(HOUSE_ACCOUNT);
+
   let added = stage
     .call("house", "node_add", json!({ "name": "bench", "host": "192.0.2.31", "user": "someone" }))
     .await;
@@ -319,23 +367,9 @@ async fn the_administrator_s_grant_reaches_the_shared_nodes_and_an_owned_one_onl
   assert!(!added.is_error, "{}", added.text());
   assert!(stage.store().node("bench").unwrap().is_some());
 
-  for entry in ["node_show", "node_set", "node_remove"] {
-    let arguments = match entry {
-      "node_set" => json!({ "name": "desk", "fields": { "label": "Platform's" } }),
-      _ => json!({ "name": "desk" }),
-    };
-    let refused = stage.call("house", entry, arguments).await;
-
-    assert!(
-      refused.is_error && refused.text().contains("the administrator holds nothing on an owned node"),
-      "{entry}: {}",
-      refused.text()
-    );
+  for node in ["lab", "desk", "bench"] {
+    stage.designated(node, HOUSE_ACCOUNT);
   }
-  assert_eq!(stage.store().node("desk").unwrap().unwrap().label, "desk");
-
-  // The account designated onto the node is the one way through, and then the node answers as any other.
-  stage.designated("desk");
 
   let shown = stage.call("house", "node_show", json!({ "name": "desk" })).await;
 
@@ -345,13 +379,14 @@ async fn the_administrator_s_grant_reaches_the_shared_nodes_and_an_owned_one_onl
 }
 
 #[tokio::test]
-async fn where_agency_cannot_be_read_no_call_goes_through_the_grant_included() {
+async fn where_agency_cannot_be_read_no_call_goes_through() {
   let stage = Stage::new().await.unreadable_agency();
 
   stage.pc("desk", OWNER_ACCOUNT);
   stage.machine("lab");
   stage.supervisor("pc-agent", json!(OWNER_ACCOUNT));
-  stage.supervisor("house", json!(ADMINISTRATOR_ACCOUNT));
+  stage.supervisor("house", json!(HOUSE_ACCOUNT));
+  stage.lister(HOUSE_ACCOUNT);
 
   for holder in ["pc-agent", "house"] {
     for (entry, arguments) in [
@@ -366,7 +401,8 @@ async fn where_agency_cannot_be_read_no_call_goes_through_the_grant_included() {
       assert!(
         refused.is_error
           && refused.text().contains("could not be read")
-          && refused.text().contains("nobody is let through"),
+          && (refused.text().contains("nobody is let through")
+            || refused.text().contains("nobody adds it")),
         "{holder} {entry}: {}",
         refused.text()
       );
@@ -383,7 +419,7 @@ async fn a_record_that_holds_no_capability_or_is_held_by_nobody_is_refused_in_th
   let stage = Stage::new().await;
 
   stage.machine("lab");
-  stage.supervisor("house", json!(ADMINISTRATOR_ACCOUNT));
+  stage.supervisor("house", json!(HOUSE_ACCOUNT));
 
   for (session, said) in [
     (record("", &[CAPABILITY]), NO_HOLDER),
@@ -402,7 +438,7 @@ async fn a_record_that_holds_no_capability_or_is_held_by_nobody_is_refused_in_th
   }
 
   assert!(
-    stage.agency.accessed.lock().unwrap().is_empty(),
+    stage.agency.accessed.lock().unwrap().is_empty() && stage.agency.checked.lock().unwrap().is_empty(),
     "a record the tool refuses itself reaches no judgement"
   );
 }
@@ -411,13 +447,15 @@ async fn a_record_that_holds_no_capability_or_is_held_by_nobody_is_refused_in_th
 async fn a_registration_lists_shows_and_renames_a_node_by_its_label_keeping_its_name() {
   let stage = Stage::new().await;
 
-  stage.supervisor("house", json!(ADMINISTRATOR_ACCOUNT));
+  stage.supervisor("house", json!(HOUSE_ACCOUNT));
+  stage.lister(HOUSE_ACCOUNT);
 
   let added = stage
     .call("house", "node_add", json!({ "name": "desk", "host": "192.0.2.5", "user": "someone" }))
     .await;
 
   assert!(!added.is_error, "{}", added.text());
+  stage.designated("desk", HOUSE_ACCOUNT);
 
   let renamed = stage
     .call("house", "node_set", json!({ "name": "desk", "fields": { "label": "Front desk" } }))
@@ -442,13 +480,17 @@ async fn a_change_naming_the_key_the_callers_or_nothing_and_a_refusal_of_the_ser
  {
   let stage = Stage::new().await;
 
-  stage.supervisor("house", json!(ADMINISTRATOR_ACCOUNT));
+  stage.supervisor("house", json!(HOUSE_ACCOUNT));
   stage.machine("lab");
 
   stage
     .store()
     .add_node("desk", None, None, SshLogin::new("192.0.2.5", "someone"))
     .unwrap();
+
+  for node in ["desk", "gone"] {
+    stage.designated(node, HOUSE_ACCOUNT);
+  }
 
   for (fields, said) in [
     (json!({ "name": "bench" }), "rename desk by setting its label"),
@@ -468,7 +510,8 @@ async fn a_change_naming_the_key_the_callers_or_nothing_and_a_refusal_of_the_ser
   assert!(taken.is_error && taken.text().contains("label-taken"), "{}", taken.text());
   assert!(taken.text().contains("node set lab --label"), "{}", taken.text());
 
-  // A node no record names, which the grant reaches, is the service's to say it has no row.
+  // A node a relation names the caller owner of, yet the list does not hold, is the service's to say it has no
+  // row.
   let missing = stage.call("house", "node_show", json!({ "name": "gone" })).await;
 
   assert!(
@@ -482,9 +525,13 @@ async fn a_change_naming_the_key_the_callers_or_nothing_and_a_refusal_of_the_ser
 async fn a_node_is_removed_only_once_a_person_settled_that_very_question_to_remove_it() {
   let stage = Stage::new().await;
 
-  stage.supervisor("house", json!(ADMINISTRATOR_ACCOUNT));
+  stage.supervisor("house", json!(HOUSE_ACCOUNT));
   stage.machine("desk");
   stage.machine("lab");
+
+  for node in ["desk", "lab"] {
+    stage.designated(node, HOUSE_ACCOUNT);
+  }
 
   let first = stage.call("house", "node_remove", json!({ "name": "desk" })).await;
 
@@ -496,9 +543,10 @@ async fn a_node_is_removed_only_once_a_person_settled_that_very_question_to_remo
     assert_eq!(asked[0]["choices"], json!([REMOVE, KEEP]));
     assert_eq!(asked[0]["recommendation"]["answer"], KEEP);
     assert_eq!(asked[0]["askerName"], "house");
-    assert!(
-      asked[0].get("addresseeAccount").is_none(),
-      "a shared machine is no account's to approve"
+    assert_eq!(
+      asked[0]["addresseeAccount"],
+      HOUSE_ACCOUNT.to_string(),
+      "the removal is put to the account the machine belongs to"
     );
   }
 
@@ -538,8 +586,9 @@ async fn a_node_is_removed_only_once_a_person_settled_that_very_question_to_remo
 async fn a_hub_node_is_removed_with_its_agent_sent_a_leave_unless_the_call_says_otherwise() {
   let stage = Stage::new().await;
 
-  stage.supervisor("house", json!(ADMINISTRATOR_ACCOUNT));
+  stage.supervisor("house", json!(HOUSE_ACCOUNT));
   stage.store().add_agent(store::HUB_SEED.0, "box").unwrap();
+  stage.designated("box", HOUSE_ACCOUNT);
   stage.call("house", "node_remove", json!({ "name": "box" })).await;
   stage.reply(1, REMOVE);
 

@@ -1195,7 +1195,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description `upstream-failed`: what a run or a file transfer needed did not answer: the node's hub, its agent, or the owners' read; the error names which and why */
+        /** @description `upstream-failed`: what a run or a file transfer needed did not answer: the node's hub, its agent, or the account service's relation check; the error names which and why */
         UpstreamFailed: {
             headers: {
                 [name: string]: unknown;

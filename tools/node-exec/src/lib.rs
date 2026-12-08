@@ -1,7 +1,8 @@
 //! The hosted tool `node-exec` (docs/tools.md): one entry, `bmo/node_exec`, which runs a command on a hub
-//! node through its hub for a caller agency's access read lets through (docs/tools.md, 「Who may run a
-//! command on which node」), and answers the command's exit code and output. One call is handed on standard input and answered on
-//! standard output (bmo-pocket's `docs/api.md`, 「The call protocol」).
+//! node through its hub for a caller whose account owns it, as the account service's relations say
+//! (docs/tools.md, 「Who may run a command on which node」), and answers the command's exit code and output.
+//! One call is handed on standard input and answered on standard output (bmo-pocket's `docs/api.md`, 「The
+//! call protocol」).
 
 pub mod approval;
 pub mod caller;
@@ -23,7 +24,7 @@ use node_server::config::Config;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::caller::{Agency, Caller, Session, account, judge, node_of};
+use crate::caller::{Agency, Owners, Reached, Session, account, judge, node_of};
 use crate::script::{Script, folder_id};
 use crate::secrets::{Handing, Named, read};
 
@@ -152,25 +153,33 @@ impl Answer {
   }
 }
 
-/// What a call reaches: the node service, agency, the data root's `env/` the secrets stand in, and this
-/// machine's hub requests and home. Each is read where it is first needed, and a part that could not be read is
-/// the reason a call needing it is refused.
+/// What a call reaches: the node service, agency, the account service's relations, the data root's `env/`
+/// the secrets stand in, and this machine's hub requests and home. Each is read where it is first needed,
+/// and a part that could not be read is the reason a call needing it is refused.
 pub struct Ground {
   pub nodes: Result<NodeClient, String>,
   pub agency: Result<Agency, String>,
+  pub owners: Result<Owners, String>,
   pub secrets: Result<PathBuf, String>,
   pub machine: Machine,
 }
 
 impl Ground {
-  /// The node service and agency as the data root's configuration names them.
+  /// The node service, agency and the account service's relations as the data root's configuration names them.
   pub fn read(data_root: &Path) -> Self {
-    let nodes = Config::read(&data_root.join("env/node.toml"))
-      .and_then(|config| NodeClient::new(&config.local_address(), config.token));
+    let config = Config::read(&data_root.join("env/node.toml"));
+    let owners = match &config {
+      Ok(config) => config.relations().map(Owners::new).ok_or_else(|| {
+        "the node service's configuration names no account service to say who owns a node".to_owned()
+      }),
+      Err(why) => Err(why.clone()),
+    };
+    let nodes = config.and_then(|config| NodeClient::new(&config.local_address(), config.token));
 
     Self {
       nodes,
       agency: Agency::read(data_root),
+      owners,
       secrets: Ok(data_root.join("env")),
       machine: Machine::local(),
     }
@@ -183,6 +192,7 @@ impl Ground {
     Self {
       nodes: Err(why.clone()),
       agency: Err(why.clone()),
+      owners: Err(why.clone()),
       secrets: Err(why),
       machine: Machine::local(),
     }
@@ -233,7 +243,7 @@ fn write(answer: &Answer) -> ExitCode {
 
 /// The secrets a call names, read from the space its caller reads and laid beside its own variables; none
 /// where it names none.
-fn handing(ask: &Ask, caller: &Caller, ground: &Ground) -> Result<Handing, String> {
+fn handing(ask: &Ask, caller: &Reached, ground: &Ground) -> Result<Handing, String> {
   if ask.secrets.is_empty() {
     return Ok(Handing::default());
   }
@@ -262,7 +272,7 @@ pub async fn answer(handed: &Handed, ground: &Ground) -> Answer {
     Err(why) => return Answer::refusal(why),
   };
 
-  let reached = match judge(&handed.session, &node, ground.agency.as_ref()).await {
+  let reached = match judge(&handed.session, &node, ground.agency.as_ref(), ground.owners.as_ref()).await {
     Ok(reached) => reached,
     Err(why) => return Answer::refusal(why),
   };
@@ -270,7 +280,7 @@ pub async fn answer(handed: &Handed, ground: &Ground) -> Answer {
     Ok(cwd) => cwd,
     Err(why) => return Answer::refusal(why),
   };
-  let handing = match handing(&ask, &reached.caller, ground) {
+  let handing = match handing(&ask, &reached, ground) {
     Ok(handing) => handing,
     Err(why) => return Answer::refusal(why),
   };

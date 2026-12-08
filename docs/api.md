@@ -49,7 +49,7 @@ What the service adds to it:
 | 422 | `incomplete` | the node's row lacks a field its connection type needs |
 | 422 | `not-a-hub-node` | a run or a file transfer names an ssh node, which is reached over its own login |
 | 500 | `failed` | the service failed; the error is the failure as a sentence |
-| 502 | `upstream-failed` | what a run or a file transfer needed did not answer: the node's hub, its agent, or the owners' read; the error names which and why |
+| 502 | `upstream-failed` | what a run or a file transfer needed did not answer: the node's hub, its agent, or the account service's relation check; the error names which and why |
 
 ## The clients and the harness plugin
 
@@ -88,8 +88,8 @@ its own.
   name, and `body` for a route that takes one; a refusal comes back as a tool error whose text is the
   status, `code` and `error`.
 - **The hosted tool, `node-exec`** (`tools/node-exec`, `docs/tools.md`): the tool host's entry `bmo/node_exec`,
-  which runs one command on a hub node through its hub for a caller agency's access read lets through, a caller
-  whose account owns the node or, on a shared node, the administrator's supervisors, handing it the caller's saved secrets by name where the call names them, and answers
+  which runs one command on a hub node through its hub for a caller whose account owns the node, as the
+  account service's relations answer it, handing it the caller's saved secrets by name where the call names them, and answers
   its exit code and output. It is not among the plugin's tools, which know
   no caller, and neither is a run (「Runs」) or a file transfer (「File transfer」), each of which a caller
   makes as itself with a token of its own.
@@ -97,8 +97,8 @@ its own.
   `bmo/node_list`, `bmo/node_show`, `bmo/node_add`, `bmo/node_set` and `bmo/node_remove`, which list, show,
   register, change and remove nodes through the routes above. Every call is judged by node ownership the way
   a run is (`docs/tools.md`, 「Who may run a command on which node」): the listing answers the nodes the caller
-  reaches, each call naming a node is judged on that node, and registering a new machine stands only for a
-  caller holding the administrator's grant. A removal runs only once the person the machine belongs to approved
+  reaches, each call naming a node is judged on that node, and registering a new machine stands only for an
+  account holding `editor` on the node list, `node/list:nodes`. A removal runs only once the person the machine belongs to approved
   it.
 - This document is the canonical statement: where the document, the code and the clients disagree, the
   code is repaired and both clients generated again.
@@ -188,11 +188,11 @@ nothing: the service records no run.
   3. an ssh node is `not-a-hub-node`: it is reached over its own login with its target's `sshArgs`. The one
      ssh node a run goes to is the node that is this machine (`docs/nodes.md`, 「This machine」) whose login
      `user` is the user the service runs as, which is reached here (below);
-  4. the node's owners are read (`docs/nodes.md`, 「A person's node」), and a node whose owners do not hold
-     `account` is `forbidden`, the error naming the node, its owners or that it has none, and the account. An
-     owners' read that is not configured lets no run through and is `forbidden` saying so; one that does not
-     answer, or answers something that does not read, is `upstream-failed`, the error naming the status and
-     what the answer said, and never that the node is no one's.
+  4. the account service is asked whether `account` owns the node (`docs/nodes.md`, 「Who reaches a node」),
+     and a node it does not own is `forbidden`, the error naming the account, the node and the object no owner
+     relation stands on. An account service that is not configured lets no run through and is `forbidden`
+     saying so; one that does not answer, or answers something that does not read, is `upstream-failed`, the
+     error naming the status and what the answer said, and never that the node is no one's.
 - **A run on the node that is this machine is made here,** as the service's own user, with no hub between: the
   command in that user's login shell (`bash -lc`), its `cwd` and `env` laid over the service's environment,
   its whole tree in a process group of its own, and the last 64 KiB of each stream kept, as a hub's Linux
@@ -230,11 +230,11 @@ holds no file, no part of one, and no record of a transfer.
   2. a node whose `callers` do not name the caller is `forbidden`, the error naming the node and the caller;
   3. an ssh node is `not-a-hub-node`: it is reached over its own login with its target's `sshArgs`, but for
      the node that is this machine reached as the service's own user, as on a run;
-  4. the node's owners are read (`docs/nodes.md`, 「A person's node」), and a node whose owners do not hold
-     `account` is `forbidden`, the error naming the node, its owners or that it has none, and the account. An
-     owners' read that is not configured lets no transfer through and is `forbidden` saying so; one that does
-     not answer, or answers something that does not read, is `upstream-failed`, the error naming the status and
-     what the answer said, and never that the node is no one's.
+  4. the account service is asked whether `account` owns the node (`docs/nodes.md`, 「Who reaches a node」),
+     and a node it does not own is `forbidden`, the error naming the account, the node and the object no owner
+     relation stands on. An account service that is not configured lets no transfer through and is `forbidden`
+     saying so; one that does not answer, or answers something that does not read, is `upstream-failed`, the
+     error naming the status and what the answer said, and never that the node is no one's.
 - **The hub is asked its own transfer,** with the control token read out of the node's hub's token file for
   that one request: the hub's `POST /upload` for an upload, and its `POST /download` for a download, each
   aimed at the node's agent. The agent writes an upload at a temporary path and moves it into place only once
@@ -420,14 +420,14 @@ each release links to it as `node.toml`; the unit does not start where the data 
 | drain | `drain_ms` | how long a call under way is given to finish once the service is told to stop, in milliseconds (「Stopping」); where none is set, thirty seconds |
 | callers | `[callers.<name>]` | one table for each caller with a token of its own, keyed by its name, lowercase letters, digits and hyphens of at most 32: `token_file`, the file holding the caller's bearer token, its surrounding whitespace dropped; and `personal_nodes`, `true` where every personal hub node is written with the caller as it joins the list (`docs/nodes.md`, 「A node's callers」), `false` where not given; where none is set, no caller makes a run or moves a file |
 | callers' folder | `callers_dir` | the folder each caller declares itself in, one `<name>.toml` holding the same table as `[callers.<name>]`; where none is set, `env/node-callers` under the data root. A name both the folder and `[callers]` hold is the table's; a declaration that does not read stops the service from starting |
-| owners' read | `[owners]` | where a node's owners are read for a run or a file transfer (`docs/nodes.md`, 「A person's node」): `url`, an address in which `{nodeName}` stands for the node's name and `{caller}` for the caller's, each written with every character but the ones RFC 3986 leaves unreserved escaped, so a node's name reaches agency, which matches a path segment as written, exactly as its records hold it; and `token_file`, the file holding the bearer token presented there; where none is set, no run and no file transfer is let through |
+| account service | `[relations]` | the account service asked whether an account owns a node, for a run or a file transfer (`docs/nodes.md`, 「Who reaches a node」): `url`, its base address, to which `/relations/check` is posted; and `token_file`, the file holding the bearer token presented there; where none is set, no run and no file transfer is let through. A file that still holds the former `[owners]` table is read and that table never used |
 
 - **`monitored_accounts`, a key a file may still hold,** is read and never used: whether a node is monitored is
   its own row's (`docs/hardware.md`, 「Which machines」), so a file holding it starts the service all the same.
 - **The callers' tokens and declarations are read once, at start,** and the service does not start where a file cannot be read,
   holds no token, or holds the service's own token or another caller's. A changed token is taken up by a
   restart.
-- **The owners' read's token is read for each run and each file transfer,** so a token changed where it is
+- **The account service's token is read for each run and each file transfer,** so a token changed where it is
   kept is taken up at once, and it goes nowhere else: not into an answer, an event or a log line.
 - A path in either may start `~/`, the home of the account the service runs as.
 - **The service's token is the install's token `node.service`,** in `env/node.token` under the data root, written
@@ -440,8 +440,8 @@ each release links to it as `node.toml`; the unit does not start where the data 
   is not reached.
 - **A caller's own token is its own install's,** declared and rotated by the caller's repository under the
   caller's token name; the service reads it at start, so a rotated one is taken up by the service's restart.
-- **The owners' read's token, `env/node-owners.token`, is agency's control token,** carried into that file by
-  `bmo install --rotate agency.control`, and read afresh for each call.
+- **The account service's token, `env/node-relations.token`, is the account service's server token,** carried
+  into that file by `bmo install --rotate web.server`, and read afresh for each call.
 
 ## Calls the node service makes
 
@@ -454,18 +454,19 @@ gives:
   `POST /exec?agent=<agent>` to run a command on an agent's machine, a run's among them, and
   `POST /upload?agent=<agent>` and `POST /download?agent=<agent>` to move one file's bytes on it, a file
   transfer's among them;
-- **the owners' read,** for a run or a file transfer alone: a `GET` of the address `[owners]` names, with its token, answered by a
-  JSON object whose `owners` lists the accounts that own the node, each a number or a string, none for a shared
-  node or one a unit holds with no account designated onto it (`docs/nodes.md`, 「A person's node」). Deployed, it
-  is agency's `GET /nodes/{nodeName}/access?agent={caller}` on its control port, with its control token, and the
-  service reads `owners` alone of the answer.
+- **the account service,** for a run or a file transfer alone: a `POST /relations/check` at the base address
+  `[relations]` names, with its token, of `{"subject": "user:<account>", "relation": "owner", "object":
+  "agency/node:<node>"}`, answered by a JSON object whose `allowed` says whether the account owns the node
+  (`docs/nodes.md`, 「Who reaches a node」). An account that is no decimal id names no user and owns nothing.
 
 The hosted tool is no part of the service and makes calls of its own (`docs/tools.md`): the service's
 `GET /nodes/{nodeName}/target`, a hub's `POST /exec?agent=<agent>`, and agency's
-`GET /nodes/{nodeName}/access?agent=<holder>&role=<role>&checkout=<checkout>` to know whether the caller reaches
-the node, and `GET /person-nodes` for the node a call names by its account. The node tools call the service's `GET /nodes`,
+`GET /nodes/{nodeName}/access?agent=<holder>&role=<role>&checkout=<checkout>` for the caller's account, its
+workplace root and the machine's owner, the account service's `POST /relations/check` for whether that account
+owns the node, and `GET /person-nodes` for the node a call names by its account. The node tools call the service's `GET /nodes`,
 `GET /nodes/{nodeName}`, `POST /nodes`, `PATCH /nodes/{nodeName}` and `DELETE /nodes/{nodeName}` with its
-token, the same access read for every node a call names or lists and for the name a registration would give,
+token, the same access read and relation check for every node a call names or lists, `editor` on
+`node/list:nodes` for a registration,
 and the job service's `POST /questions` and `GET /questions/{id}` with its replies for the approval of a
 node's removal; a command run on a node asks no question.
 
