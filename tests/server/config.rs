@@ -67,3 +67,22 @@ fn a_file_still_holding_monitored_accounts_reads() {
     "monitoring follows each node's row, so the key is read and left unused"
   );
 }
+
+#[test]
+fn a_path_under_the_home_with_no_home_set_stops_the_read_naming_home() {
+  let dir = tempfile::tempdir().unwrap();
+  let path = dir.path().join("node.toml");
+
+  std::fs::write(&path, "listen = \"127.0.0.1:0\"\ntoken = \"t\"\ndata_root = \"~/data\"\n").unwrap();
+
+  let done = std::process::Command::new(crate::support::binary::built("node-server", "bmo-node"))
+    .args(["health", "--config", path.to_str().unwrap()])
+    .env_remove("HOME")
+    .stdin(std::process::Stdio::null())
+    .output()
+    .unwrap();
+  let said = String::from_utf8_lossy(&done.stderr);
+
+  assert_eq!(done.status.code(), Some(2), "{said}");
+  assert!(said.contains("~/data") && said.contains("HOME"), "{said}");
+}

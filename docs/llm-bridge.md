@@ -35,7 +35,7 @@ flowchart LR
   echo in place of SSH. A port of 0 is one the system chooses, named in the line the door prints as it
   starts listening.
 - `BMO_DATA_DIR` names the data root the door's list is read under, `~/.local/share/bmo/data` where it is
-  unset.
+  unset. Where `HOME` is unset too, the door does not start, naming both.
 - Each setting is also a flag of the same name (`--listen`, `--target`, `--data-root`), and the flag
   stands over the variable.
 

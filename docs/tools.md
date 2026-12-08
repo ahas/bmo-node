@@ -127,8 +127,9 @@
   `admin` for the platform's own — or saying the node has no owner at all; a session whose holder belongs to no
   account is refused as reaching no node, and the account service is not asked.
 - **Agency is reached on its control port** with its control token, both read from the data root's
-  `env/agency.env` (`AGENCY_CONTROL_PORT`, and `AGENCY_CONTROL_TOKEN` or the file `AGENCY_CONTROL_TOKEN_FILE`
-  names), a variable the tool's own environment holds standing first. Where agency or the account service cannot
+  `env/agency.env` (`AGENCY_CONTROL_PORT`, 3220 where it names none as agency's `docs/api.md` declares in 「The
+  control port」, and `AGENCY_CONTROL_TOKEN` or the file `AGENCY_CONTROL_TOKEN_FILE` names), a variable the tool's
+  own environment holds standing first; a file that cannot be read refuses the call, naming it. Where agency or the account service cannot
   be asked, or answers something that does not read, the call is refused saying so, naming the status and what
   the answer said, and nobody is let through: no reach is guessed.
 - **Where the data root stands** is the record's `BMO_DATA_DIR` variable, handed to the call's environment; a

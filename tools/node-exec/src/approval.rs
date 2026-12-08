@@ -34,7 +34,7 @@ impl Questions {
       token: token.to_owned(),
       http: bmo_app_transport::apply(reqwest::Client::builder().timeout(Duration::from_secs(20)), base)
         .build()
-        .unwrap_or_default(),
+        .expect("a client with no TLS always builds"),
     }
   }
 
@@ -43,7 +43,7 @@ impl Questions {
     let file = data_root.join("env/agency.env");
     let mut pairs: Vec<(String, String)> = match dotenvy::from_path_iter(&file) {
       Ok(pairs) => pairs.filter_map(Result::ok).collect(),
-      Err(_) => Vec::new(),
+      Err(why) => return Err(format!("{} cannot be read: {why}", file.display())),
     };
 
     pairs.extend(std::env::vars());
@@ -57,7 +57,7 @@ impl Questions {
     let http =
       bmo_app_transport::apply(reqwest::Client::builder().timeout(Duration::from_secs(20)), base.as_str())
         .build()
-        .unwrap_or_default();
+        .expect("a client with no TLS always builds");
 
     Ok(Self {
       base: base.trim_end_matches('/').to_owned(),

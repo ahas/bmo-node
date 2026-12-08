@@ -122,7 +122,7 @@ impl Agency {
     let file = data_root.join("env/agency.env");
     let mut pairs: Vec<(String, String)> = match dotenvy::from_path_iter(&file) {
       Ok(pairs) => pairs.filter_map(Result::ok).collect(),
-      Err(_) => Vec::new(),
+      Err(why) => return Err(format!("{} cannot be read: {why}", file.display())),
     };
 
     pairs.extend(std::env::vars());

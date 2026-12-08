@@ -66,7 +66,7 @@ pub async fn settle_relations(config_path: &Path, http: &reqwest::Client) -> Res
     .get("data_root")
     .and_then(toml::Value::as_str)
     .ok_or_else(|| format!("the configuration {} names no data_root", path.display()))?;
-  let root = home_path(data_root);
+  let root = home_path(data_root)?;
   let address = web_address(&root.join(WEB_ENV))?;
 
   if !root.join(WEB_TOKEN).is_file() {
@@ -304,13 +304,13 @@ fn read_set(testbed_env: &Path) -> Result<Option<Set>, String> {
     };
 
     match key.as_str() {
-      "BMO_TESTBED_SET" => set = Some(home_path(value.trim())),
+      "BMO_TESTBED_SET" => set = Some(home_path(value.trim())?),
       "BMO_TESTBED_SET_WITH" => {
         with = value
           .split(':')
           .filter(|part| !part.trim().is_empty())
           .map(|part| home_path(part.trim()))
-          .collect();
+          .collect::<Result<_, _>>()?;
       }
       _ => {}
     }
@@ -403,7 +403,7 @@ fn deploy_tree(checkout: &Path) -> Result<Option<PathBuf>, String> {
     .and_then(toml::Value::as_str)
     .unwrap_or("deploy");
 
-  Ok(root.map(|root| home_path(root).join(link)))
+  root.map(|root| Ok(home_path(root)?.join(link))).transpose()
 }
 
 // The names a checkout goes by: its testbed declaration's `name`, its deploy tree's folder, each unit its

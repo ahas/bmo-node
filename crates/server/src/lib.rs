@@ -74,22 +74,27 @@ pub struct Service {
 }
 
 impl Service {
-  /// The service over its store, every other part this machine's own.
+  /// The service over its store, every other part this machine's own, shown by `label` or, where none is
+  /// set, by the system's host name; or why it cannot stand: no label and no host name, or a node list that
+  /// cannot be read.
   pub fn new(
     store: Arc<Store>,
     token: impl Into<String>,
     data_root: PathBuf,
     label: Option<String>,
-  ) -> Self {
+  ) -> Result<Self, String> {
     let here = ThisMachine::read();
-    let seen = Mutex::new(node_views(&store, &here).unwrap_or_default());
+    let label = label.or_else(|| here.host_name.clone()).ok_or_else(|| {
+      "the configuration sets no machine_label and the system names no host name to show this machine by"
+        .to_owned()
+    })?;
+    let seen = node_views(&store, &here)
+      .map_err(|why| format!("the node list the events are told against could not be read: {why}"))?;
 
-    Self {
+    Ok(Self {
       record: store::live_record_path(&data_root),
       proc_root: hardware::machine::proc_root(),
-      label: label
-        .or_else(|| here.host_name.clone())
-        .unwrap_or_else(|| hardware::LOCAL_MACHINE.to_owned()),
+      label,
       scope_variable: None,
       callers: Vec::new(),
       relations: None,
@@ -103,8 +108,8 @@ impl Service {
       stopping: CancellationToken::new(),
       ready: AtomicBool::new(false),
       once: Mutex::new(HashMap::new()),
-      seen,
-    }
+      seen: Mutex::new(seen),
+    })
   }
 
   /// The service reading each process's scope from the variable named.

@@ -359,3 +359,37 @@ async fn the_targets_connection_ends_when_the_websocket_closes() {
 
   until("the target's connection to end", || echo.ended() == 1).await;
 }
+
+#[tokio::test]
+async fn a_door_with_no_data_root_and_no_home_does_not_start_and_names_both() {
+  let dir = tempfile::tempdir().unwrap();
+  let said = dir.path().join("door.err");
+  let mut child = command()
+    .env_remove("BMO_DATA_DIR")
+    .env_remove("HOME")
+    .env("LLM_BRIDGE_LISTEN", "127.0.0.1:0")
+    .stdin(Stdio::null())
+    .stdout(Stdio::null())
+    .stderr(std::fs::File::create(&said).unwrap())
+    .process_group(0)
+    .spawn()
+    .expect("the door starts");
+  let bound = Instant::now() + Duration::from_secs(15);
+  let status = loop {
+    if let Some(status) = child.try_wait().unwrap() {
+      break status;
+    }
+    if Instant::now() >= bound {
+      unsafe {
+        libc::kill(-(child.id() as i32), libc::SIGKILL);
+      }
+      let _ = child.wait();
+      panic!("the door went on with no data root");
+    }
+    tokio::time::sleep(Duration::from_millis(20)).await;
+  };
+  let said = std::fs::read_to_string(&said).unwrap();
+
+  assert!(!status.success());
+  assert!(said.contains("BMO_DATA_DIR") && said.contains("HOME"), "it said {said}");
+}

@@ -11,8 +11,8 @@ pub use bmo_node_client::nodes::{NodeState, Ownership, Tone};
 pub trait StateTone {
   /// How the state reads on a shared node.
   fn tone(self) -> Tone;
-  /// How the state reads on a node of that ownership: a personal node's own tone where the state declares
-  /// one, the state's tone otherwise.
+  /// How the state reads on a node of that ownership: a shared node's tone or a personal node's, as the state
+  /// declares each.
   fn tone_on(self, ownership: Ownership) -> Tone;
 }
 
@@ -26,7 +26,7 @@ impl StateTone for NodeState {
 
     match ownership {
       Ownership::Shared => declared.tone,
-      Ownership::Personal => declared.personal_tone.unwrap_or(declared.tone),
+      Ownership::Personal => declared.personal_tone,
     }
   }
 }
@@ -36,9 +36,8 @@ impl StateTone for NodeState {
 #[serde(deny_unknown_fields)]
 pub struct Declared {
   pub tone: Tone,
-  /// How the state reads on a personal node, where it reads otherwise than on a shared one.
-  #[serde(default)]
-  pub personal_tone: Option<Tone>,
+  /// How the state reads on a personal node.
+  pub personal_tone: Tone,
 }
 
 crate::part!(pub NODE_STATES: BTreeMap<NodeState, Declared> = "node-states.toml");

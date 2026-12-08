@@ -212,14 +212,17 @@ fn node_of(row: &Row<'_>) -> rusqlite::Result<Node> {
   Ok(Node {
     name: row.get(0)?,
     label: row.get(1)?,
-    kind: NodeKind::of_code(&kind).unwrap_or(NodeKind::Ssh),
+    kind: coded(2, "kind", &kind, NodeKind::of_code)?,
     host: row.get(3)?,
     port: row.get(4)?,
     user: row.get(5)?,
     key_path: row.get(6)?,
-    shell: shell
-      .filter(|shell| LOGIN_SHELLS.contains(&shell.as_str()))
-      .unwrap_or_else(|| DEFAULT_LOGIN_SHELL.to_owned()),
+    shell: match shell {
+      Some(shell) => {
+        coded(7, "shell", &shell, |code| LOGIN_SHELLS.contains(&code).then(|| code.to_owned()))?
+      }
+      None => DEFAULT_LOGIN_SHELL.to_owned(),
+    },
     agent: row.get(8)?,
     hub_url: row.get(9)?,
     machine: row.get(21)?,
@@ -234,6 +237,23 @@ fn node_of(row: &Row<'_>) -> rusqlite::Result<Node> {
     detail: row.get(14)?,
     checked_at: row.get(15)?,
     connected_at: row.get(16)?,
+  })
+}
+
+/// What a coded column holds, read by `of_code`, or a failed read naming the column and the code where it names
+/// nothing this build knows.
+fn coded<T>(
+  index: usize,
+  column: &str,
+  code: &str,
+  of_code: impl Fn(&str) -> Option<T>,
+) -> rusqlite::Result<T> {
+  of_code(code).ok_or_else(|| {
+    rusqlite::Error::FromSqlConversionFailure(
+      index,
+      rusqlite::types::Type::Text,
+      format!("the nodes column {column} holds {code:?}, which names none this build knows").into(),
+    )
   })
 }
 

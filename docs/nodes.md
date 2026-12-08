@@ -250,7 +250,7 @@ service's API (`docs/api.md`); nothing else keeps a list of its own.
 `node-states.toml` gives each its tone at a glance: `good` for `connected`, `unknown` for `unknown`, and
 `bad` for every other. A personal node's PC is switched off as a matter of course, so its `disconnected` and
 `unreachable` are `unknown` instead, as the policy's `personal_tone` gives them; its `auth`, `hostkey` and
-`error` stay `bad`. The service hands the state and its tone; a caller words them.
+`error` stay `bad`. Every state names both tones, `tone` and `personal_tone`. The service hands the state and its tone; a caller words them.
 
 ## A node's link
 

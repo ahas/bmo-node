@@ -688,3 +688,23 @@ fn an_agent_whose_name_another_node_is_shown_by_is_named_apart_and_labelled_by_i
 
   assert_eq!((added.label.as_str(), added.agent.as_deref()), ("box-2", Some("box")));
 }
+
+#[test]
+fn a_row_holding_a_kind_or_shell_this_build_does_not_know_fails_to_read_naming_the_column_and_the_code() {
+  let scratch = scratch();
+  let store = &scratch.store;
+  let database = scratch.dir.path().join("node/node.db");
+
+  for (column, code) in [("kind", "boat"), ("shell", "fish")] {
+    store.add_node("lab", None, None, login("192.0.2.4")).unwrap();
+    rusqlite::Connection::open(&database)
+      .unwrap()
+      .execute(&format!("UPDATE nodes SET {column} = ?1 WHERE name = 'lab'"), [code])
+      .unwrap();
+
+    let said = store.node("lab").unwrap_err().to_string();
+
+    assert!(said.contains(column) && said.contains(code), "{said}");
+    rusqlite::Connection::open(&database).unwrap().execute("DELETE FROM nodes", []).unwrap();
+  }
+}

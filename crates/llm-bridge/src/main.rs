@@ -29,15 +29,27 @@ struct Cli {
   target: String,
 }
 
-fn own_data_root() -> PathBuf {
-  let home = std::env::var_os("HOME").filter(|home| !home.is_empty()).unwrap_or_else(|| "/".into());
-  PathBuf::from(home).join(".local/share/bmo/data")
+/// The data root where neither `--data-root` nor `BMO_DATA_DIR` names one: `~/.local/share/bmo/data`
+/// (docs/llm-bridge.md, 「Its settings」), or why it cannot be had.
+fn own_data_root() -> Result<PathBuf, String> {
+  std::env::var_os("HOME")
+    .filter(|home| !home.is_empty())
+    .map(|home| PathBuf::from(home).join(".local/share/bmo/data"))
+    .ok_or_else(|| {
+      "no data root: neither BMO_DATA_DIR nor HOME is set, and --data-root names none".to_owned()
+    })
 }
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
   let cli = Cli::parse();
-  let data_root = cli.data_root.unwrap_or_else(own_data_root);
+  let data_root = match cli.data_root.map_or_else(own_data_root, Ok) {
+    Ok(data_root) => data_root,
+    Err(why) => {
+      eprintln!("llm-bridge: {why}");
+      return ExitCode::FAILURE;
+    }
+  };
   let door = Arc::new(Door {
     list: data_root.join("env").join("tunnel-door.keys"),
     target: cli.target,

@@ -73,12 +73,23 @@ pub struct Caller {
   pub token: String,
 }
 
-/// A path as a setting writes it, `~/` standing for the home.
-pub fn home_path(path: &str) -> PathBuf {
-  match path.strip_prefix("~/") {
-    Some(rest) => PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(rest),
-    None => PathBuf::from(path),
+/// A path as a setting writes it, `~/` standing for the home, or why it cannot be had: a path under `~/` where
+/// the environment names no `HOME`.
+pub fn home_path(path: &str) -> Result<PathBuf, String> {
+  let Some(rest) = path.strip_prefix("~/") else {
+    return Ok(PathBuf::from(path));
+  };
+
+  match std::env::var_os("HOME").filter(|home| !home.is_empty()) {
+    Some(home) => Ok(PathBuf::from(home).join(rest)),
+    None => Err(format!("the path {path} stands under ~/, and the environment names no HOME")),
   }
+}
+
+/// A path setting with its `~/` read as the home, written back as the path it stands for.
+fn resolved(path: &mut String) -> Result<(), String> {
+  *path = home_path(path)?.to_string_lossy().into_owned();
+  Ok(())
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -132,6 +143,14 @@ impl Config {
     let mut config: Self = toml::from_str(&text)
       .map_err(|why| format!("the configuration {} does not read: {why}", path.display()))?;
 
+    resolved(&mut config.data_root)?;
+    if let Some(dir) = &mut config.callers_dir {
+      resolved(dir)?;
+    }
+    if let Some(relations) = &mut config.relations {
+      resolved(&mut relations.token_file)?;
+    }
+
     config.declared = declared_callers(&config.callers_folder())?;
     Ok(config)
   }
@@ -139,7 +158,7 @@ impl Config {
   /// The folder each caller declares itself in.
   pub fn callers_folder(&self) -> PathBuf {
     match &self.callers_dir {
-      Some(dir) => home_path(dir),
+      Some(dir) => PathBuf::from(dir),
       None => self.data_root().join(CALLERS_FOLDER),
     }
   }
@@ -168,9 +187,9 @@ impl Config {
     self.drain_ms.map_or(DRAIN, Duration::from_millis)
   }
 
-  /// The data root, `~/` standing for the home.
+  /// The data root, its `~/` read as the home when the file was read.
   pub fn data_root(&self) -> PathBuf {
-    home_path(&self.data_root)
+    PathBuf::from(&self.data_root)
   }
 
   /// Every caller with its token read out of its file, or why the service does not start: a name the rule
@@ -186,7 +205,7 @@ impl Config {
         ));
       }
 
-      let path = home_path(&caller.token_file);
+      let path = home_path(&caller.token_file)?;
       let token = std::fs::read_to_string(&path)
         .map_err(|why| {
           format!("the caller {name}'s token file {} could not be read: {why}", path.display())
@@ -230,7 +249,7 @@ impl Config {
   pub fn relations(&self) -> Option<Relations> {
     self.relations.as_ref().map(|relations| Relations {
       url: relations.url.clone(),
-      token_file: home_path(&relations.token_file),
+      token_file: PathBuf::from(&relations.token_file),
     })
   }
 

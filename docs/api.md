@@ -423,7 +423,7 @@ each release links to it as `node.toml`; the unit does not start where the data 
 | listen address | `listen` | where the service answers, as `host:port` |
 | token | `token` | the bearer token every caller presents |
 | data root | `data_root` | the shared data root; node's own files stand in its `node/` folder (`docs/store.md`) |
-| this machine's name | `machine_label` | how this machine is shown, where none is set the system's host name |
+| this machine's name | `machine_label` | how this machine is shown, where none is set the system's host name; where neither is had, the service does not start |
 | scope variable | `scope_variable` | the environment variable a process's scope is read from (`docs/machine.md`, 「What is read」); where none is set, no process has a scope |
 | drain | `drain_ms` | how long a call under way is given to finish once the service is told to stop, in milliseconds (「Stopping」); where none is set, thirty seconds |
 | callers | `[callers.<name>]` | one table for each caller with a token of its own, keyed by its name, lowercase letters, digits and hyphens of at most 32: `token_file`, the file holding the caller's bearer token, its surrounding whitespace dropped; and `personal_nodes`, `true` where every personal hub node is written with the caller as it joins the list (`docs/nodes.md`, 「A node's callers」), `false` where not given; where none is set, no caller makes a run or moves a file |
@@ -437,7 +437,8 @@ each release links to it as `node.toml`; the unit does not start where the data 
   restart.
 - **The account service's token is read for each run and each file transfer,** so a token changed where it is
   kept is taken up at once, and it goes nowhere else: not into an answer, an event or a log line.
-- A path in either may start `~/`, the home of the account the service runs as.
+- A path in either may start `~/`, the home of the account the service runs as; where `HOME` is unset, such a
+  path stops the service from starting, naming it.
 - **The service's token is the install's token `node.service`,** in `env/node.token` under the data root, written
   as `sk-bmo-` followed by 64 hexadecimal digits so the platform's secret shapes find it by its prefix. The install
   never rewrites a token file that stands and the service compares the whole value, so a token made before in

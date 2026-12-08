@@ -138,6 +138,7 @@ impl Stand {
     let data = dir.path().join("data");
     let store = Arc::new(Store::open_in(&data).unwrap());
     let mut service = Service::new(store, &self.token, data, Some("Lab machine".into()))
+      .unwrap()
       .with_scope_variable(Some(SCOPE.into()))
       .with_callers(self.callers, self.relations);
     let ssh = dir.path().join("ssh");
