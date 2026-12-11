@@ -479,8 +479,8 @@ The install writes `env/node.toml` only where it does not stand, so an install m
 - **The service's design is `relations.toml`,** at the repository's root and compiled into the binary: each
   `[[relation]]` is a unit that calls it, the relation it holds and why, or a `# no relation:` comment for an access
   that is not between two units of the platform. Where `[relations]` is configured, the service declares it on the
-  account service in the background as it starts, under its key (`env/identity/node.token` of the data root, made by
-  `bmo-testbed identity node`), asking again every five seconds while the account service does not answer, and logs
+  account service in the background as it starts, under its key (`env/identity/node.token` of the data root, made by the
+  `identity` deploy step), asking again every five seconds while the account service does not answer, and logs
   a refusal once. With no account service configured it declares nothing and takes the tokens alone.
 - **A bearer that is no token is a key.** The account service says which unit it belongs to and whether the unit holds
   the relation the route asks, `viewer` for a read and `editor` for any other method, on the object of the route's
