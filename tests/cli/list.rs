@@ -27,7 +27,7 @@ fn stand() -> (tempfile::TempDir, Store, Machine) {
 #[tokio::test]
 async fn registers_changes_and_removes_a_node_and_refuses_what_the_table_refuses() {
   let (_dir, store, machine) = stand();
-  let run = |words: &'static [&'static str]| nodes(&store, &machine, args(words));
+  let run = |words: &'static [&'static str]| nodes(&store, &machine, None, args(words));
 
   let added =
     run(&["add", "pc-node", "--ssh", "someone@192.0.2.82", "--port", "2222", "--label", "home pc"])
@@ -106,29 +106,31 @@ async fn lists_and_removes_a_hub_and_checks_a_hub_node_now_through_it_printing_n
   std::fs::write(&token_file, "JAKE_CONTROL_TOKEN=do-not-print-me\n").unwrap();
 
   // A hub address nothing listens on, so the check meets a refused connection at once.
-  let listed = nodes(&store, &machine, args(&["hub", "add", "http://[::1]:1", "--token-file", &token]))
-    .await
-    .unwrap();
+  let listed =
+    nodes(&store, &machine, None, args(&["hub", "add", "http://[::1]:1", "--token-file", &token]))
+      .await
+      .unwrap();
 
   assert_eq!(listed, [format!("hub 2 http://[::1]:1, token file {token}")]);
   assert!(
-    nodes(&store, &machine, args(&["hub", "add", "http://[::1]:1", "--token-file", &token]))
+    nodes(&store, &machine, None, args(&["hub", "add", "http://[::1]:1", "--token-file", &token]))
       .await
       .unwrap_err()
       .contains("already listed")
   );
   store.add_agent("http://[::1]:1", "far_box").unwrap();
 
-  let checked = nodes(&store, &machine, args(&["check", "far-box"])).await.unwrap();
+  let checked = nodes(&store, &machine, None, args(&["check", "far-box"])).await.unwrap();
 
   assert!(checked[0].contains("unreachable"), "{checked:?}");
   assert!(!checked.concat().contains("do-not-print-me"));
   assert_eq!(store.node("far-box").unwrap().unwrap().state, NodeState::Unreachable);
-  assert!(nodes(&store, &machine, args(&[])).await.unwrap()[0].contains("hub 2 http://[::1]:1"));
+  assert!(nodes(&store, &machine, None, args(&[])).await.unwrap()[0].contains("hub 2 http://[::1]:1"));
   assert!(
     nodes(
       &store,
       &machine,
+      None,
       args(&["hub", "remove", "http://[::1]:1", "--confirm", "http://[::1]:1"])
     )
     .await
@@ -137,7 +139,7 @@ async fn lists_and_removes_a_hub_and_checks_a_hub_node_now_through_it_printing_n
   );
   assert!(store.node("far-box").unwrap().is_none());
   assert_eq!(
-    nodes(&store, &machine, args(&["check", "gone"])).await.unwrap_err(),
+    nodes(&store, &machine, None, args(&["check", "gone"])).await.unwrap_err(),
     "no node named gone: node list shows the nodes there are"
   );
 }

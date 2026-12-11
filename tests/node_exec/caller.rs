@@ -1,7 +1,9 @@
-//! Who may run a command on which node: the account service's relations judge every call. A caller reaches a node
-//! its account holds `owner` of, its own relation or one of a unit it stands in, and nothing else, whatever its
-//! session record holds; each refusal names the caller's account and the relation it lacks, or what was answered
-//! where agency or the account service could not be read.
+//! Who may run a command on which node: the account service's relations judge every call. A caller reaches a
+//! node its account holds `owner` of, its own relation or one of a unit it stands in; a node the platform owns
+//! is reached by an account the account service holds an `admin` of; a node nobody owns is reached by nobody;
+//! and nothing else reaches any of them, whatever a session record holds. Each refusal names the caller's
+//! account and the relation it lacks, or what was answered where agency or the account service could not be
+//! read.
 
 use std::collections::HashMap;
 
@@ -69,9 +71,8 @@ async fn the_access_read_names_the_record_s_holder_and_its_role_and_checkout_lab
   );
 }
 
-/// No standing on the platform reaches a node: a node no relation names an owner of, and a node another account
-/// owns, refuse every caller alike, whatever grants its session record holds (docs/tools.md, 「Who may run a
-/// command on which node」).
+/// No standing on the platform reaches a node: a node another account owns refuses every caller alike,
+/// whatever grants its session record holds (docs/tools.md, 「Who may run a command on which node」).
 #[tokio::test]
 async fn a_node_no_relation_names_the_caller_s_account_owner_of_refuses_it_whatever_its_record_holds() {
   let stood = stood().await;
@@ -87,15 +88,69 @@ async fn a_node_no_relation_names_the_caller_s_account_owner_of_refuses_it_whate
   let (agency, owners) = (stood.ground.agency.as_ref(), stood.ground.owners.as_ref());
   let caller = session("house", &["node.admin"]);
 
-  for node in ["gpu-box", "pc-four"] {
-    assert_eq!(
-      judge(&caller, node, agency, owners).await,
-      Err(format!(
-        "The node {node} is not account 1's: this session's agent house is account 1's, and the account service \
-         holds no owner relation of it on agency/node:{node}."
-      ))
-    );
-  }
+  assert_eq!(
+    judge(&caller, "pc-four", agency, owners).await,
+    Err(
+      "The node pc-four is not account 1's: this session's agent house is account 1's, and the account service \
+       holds no owner relation of it on agency/node:pc-four."
+        .into()
+    )
+  );
+}
+
+/// A node nobody owns is reached by nobody, whatever its caller holds: no standing on the platform, and no
+/// relation but `owner`, reaches an ownerless node (docs/nodes.md, 「Who reaches a node」).
+#[tokio::test]
+async fn a_node_nobody_owns_is_reached_by_nobody() {
+  let stood = stood().await;
+
+  stood.world.supervisors.lock().unwrap().insert("house".into(), json!(1));
+  stood.world.admins.lock().unwrap().push("1".into());
+
+  let (agency, owners) = (stood.ground.agency.as_ref(), stood.ground.owners.as_ref());
+
+  assert_eq!(
+    judge(&session("house", &["node.admin"]), "gpu-box", agency, owners).await,
+    Err(
+      "The node gpu-box has no owner: the account service holds no owner relation on agency/node:gpu-box, and \
+       a node nobody owns is reached by nobody."
+        .into()
+    )
+  );
+}
+
+/// A node the platform owns is reached by the administrators the account service answers, and by no other
+/// account: `owner` belongs to the recorded owners alone, and no administrator holds one written for
+/// themselves (docs/nodes.md, 「Who reaches a node」).
+#[tokio::test]
+async fn a_node_the_platform_owns_is_reached_by_its_administrators_alone() {
+  let stood = stood().await;
+
+  stood
+    .world
+    .supervisors
+    .lock()
+    .unwrap()
+    .extend([("house".to_owned(), json!(1)), ("stranger".to_owned(), json!(9))]);
+  stood.world.system_nodes.lock().unwrap().push("gpu-box".into());
+  stood.world.admins.lock().unwrap().push("1".into());
+
+  let (agency, owners) = (stood.ground.agency.as_ref(), stood.ground.owners.as_ref());
+
+  assert_eq!(
+    judge(&session("house", &[]), "gpu-box", agency, owners)
+      .await
+      .map(|reached| reached.account),
+    Ok("1".into())
+  );
+  assert_eq!(
+    judge(&session("stranger", &[]), "gpu-box", agency, owners).await,
+    Err(
+      "The node gpu-box is the platform's own: this session's agent stranger is account 9's, and the account \
+       service holds no admin relation of it on agency/node:gpu-box."
+        .into()
+    )
+  );
 }
 
 #[tokio::test]
@@ -231,6 +286,15 @@ async fn an_access_read_or_a_relation_check_that_fails_lets_nobody_through() {
           axum::Json(json!({ "error": "sumida is down" })),
         )
       }),
+    )
+    .route(
+      "/relations/subjects",
+      axum::routing::post(|| async {
+        (
+          axum::http::StatusCode::SERVICE_UNAVAILABLE,
+          axum::Json(json!({ "error": "sumida is down" })),
+        )
+      }),
     );
   let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
   let url = format!("http://{}", listener.local_addr().unwrap());
@@ -261,7 +325,7 @@ async fn an_access_read_or_a_relation_check_that_fails_lets_nobody_through() {
     unchecked,
     Err(
       "Whether this session reaches node odd-box could not be read, so nobody is let through: the account \
-       service answered the relation check 503: sumida is down"
+       service answered the relation subjects 503: sumida is down"
         .into()
     )
   );

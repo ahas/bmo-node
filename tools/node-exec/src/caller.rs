@@ -1,11 +1,14 @@
 //! Who may run a command on which node (docs/tools.md, 「Who may run a command on which node」): the account
-//! service's relations judge every call, a caller reaching a node its account owns and no other, whoever it is.
-//! Agency names the caller's account, the machine's owner and the workplace root, and the node a call names by its
-//! account (docs/tools.md, 「A call」).
+//! service's relations judge every call — a caller reaches a node its account owns, or governs as an
+//! administrator where the platform owns it, and no other, whoever it is. Agency names the caller's account,
+//! the machine's owner and the workplace root, and the node a call names by its account (docs/tools.md, 「A
+//! call」).
 
 use std::path::{Path, PathBuf};
 
-use node_server::relations::{EDITOR, NODE_LIST, OWNER, Relations, encoded, node_object, said};
+use node_server::relations::{
+  ADMIN, EDITOR, NODE_LIST, OWNER, Relations, SYSTEM_ROOT, encoded, node_object, said,
+};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -255,9 +258,30 @@ impl Owners {
     Self { relations, http }
   }
 
-  /// Whether `account` owns `node`, or why it could not be read.
-  pub async fn owns(&self, account: &str, node: &str) -> Result<bool, String> {
-    self.relations.owns(&self.http, account, node).await
+  /// The subjects holding `owner` on `node`: a `user:<id>`, a `unit:<id>` or `system:root` where the platform
+  /// owns it; empty where nobody does.
+  pub async fn owners_of(&self, node: &str) -> Result<Vec<String>, String> {
+    self.relations.owners_of(&self.http, node).await
+  }
+
+  /// The subjects holding `member` on `node`: its service users.
+  pub async fn members_of(&self, node: &str) -> Result<Vec<String>, String> {
+    self.relations.members_of(&self.http, node).await
+  }
+
+  /// Whether `account` holds `relation` on `object`, or why it could not be read.
+  pub async fn holds(&self, account: &str, relation: &str, object: &str) -> Result<bool, String> {
+    self.relations.holds(&self.http, account, relation, object).await
+  }
+
+  /// Writes `subject` as a service user of `node`, or why the account service refused.
+  pub async fn grant_member(&self, node: &str, subject: &str) -> Result<(), String> {
+    self.relations.grant_member(&self.http, node, subject).await
+  }
+
+  /// Takes `subject` off the service users of `node`, or why the account service refused.
+  pub async fn revoke_member(&self, node: &str, subject: &str) -> Result<(), String> {
+    self.relations.revoke_member(&self.http, node, subject).await
   }
 
   /// Whether `account` may add to the node list, or why it could not be read.
@@ -273,9 +297,10 @@ pub enum Judged {
   Refused(String),
 }
 
-/// How the session's caller stands on `node`: let through where the account service holds its account an
-/// `owner` of the node, the account's own relation or one of a unit it stands in, and refused otherwise; or the
-/// reason it could not be read, where agency or the account service did not answer. Nobody holds a node by any
+/// How the session's caller stands on `node`: a node the platform owns is reached by an account the account
+/// service holds an `admin` of it, a node a person or a unit owns by an account it holds an `owner` of — the
+/// account's own relation or one of a unit it stands in — and a node nobody owns by nobody. Or the reason the
+/// answer could not be read, where agency or the account service did not answer. Nobody holds a node by any
 /// standing on the platform (docs/tools.md, 「Who may run a command on which node」).
 pub async fn judgement(
   session: &Session,
@@ -292,11 +317,29 @@ pub async fn judgement(
       "This session's agent {agent} belongs to no account, and a node is reached only by an account that owns it."
     )));
   };
+  let holders = owners.owners_of(node).await?;
 
-  if !owners.owns(&account, node).await? {
+  if holders.is_empty() {
     return Ok(Judged::Refused(format!(
-      "The node {node} is not account {account}'s: this session's agent {agent} is account {account}'s, and the \
-       account service holds no {OWNER} relation of it on {}.",
+      "The node {node} has no owner: the account service holds no {OWNER} relation on {}, and a node nobody \
+       owns is reached by nobody.",
+      node_object(node)
+    )));
+  }
+
+  // The platform's own nodes are governed by their administrators; `owner` belongs to the recorded owners
+  // alone, and the platform's administrators hold no owner written for themselves (docs/nodes.md, 「Who
+  // reaches a node」).
+  let system = holders.iter().any(|one| one == SYSTEM_ROOT);
+  let relation = if system { ADMIN } else { OWNER };
+
+  if !owners.holds(&account, relation, &node_object(node)).await? {
+    let not_its_own = format!("not account {account}'s");
+    let standing = if system { "the platform's own" } else { not_its_own.as_str() };
+
+    return Ok(Judged::Refused(format!(
+      "The node {node} is {standing}: this session's agent {agent} is account {account}'s, and the account \
+       service holds no {relation} relation of it on {}.",
       node_object(node)
     )));
   }

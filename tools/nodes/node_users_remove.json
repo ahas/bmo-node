@@ -1,0 +1,12 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "subject"],
+  "properties": {
+    "name": { "type": "string", "description": "The node's name, its key, as node_list shows it." },
+    "subject": {
+      "type": "string",
+      "description": "Who is taken off the people assigned to use the services that run on the node: `user:<id>` or `unit:<id>`, as assigned."
+    }
+  }
+}

@@ -60,3 +60,37 @@ manual = "manual.md"
 input = "node_remove.json"
 hints = { read_only = false, destructive = true }
 capabilities = ["nodes.manage"]
+
+# The service-user entries stand behind the chat line's capability, not the administrator's: the node's own
+# owner governs who may use the services on it, and needs no administrator's reach to the list for that
+# (docs/nodes.md, 「Who reaches a node」).
+
+[[entry]]
+namespace = "bmo"
+name = "node_users_list"
+title = "List a node's service users"
+description = "List the accounts and units assigned to use the services that run on a node you govern."
+manual = "manual.md"
+input = "node_users_list.json"
+hints = { read_only = true }
+capabilities = ["room.tools"]
+
+[[entry]]
+namespace = "bmo"
+name = "node_users_add"
+title = "Assign a node's service user"
+description = "Assign an account or an organisation unit to use the services that run on a node you govern."
+manual = "manual.md"
+input = "node_users_add.json"
+hints = { read_only = false }
+capabilities = ["room.tools"]
+
+[[entry]]
+namespace = "bmo"
+name = "node_users_remove"
+title = "Take off a node's service user"
+description = "Take an account or an organisation unit off the people assigned to use the services that run on a node you govern."
+manual = "manual.md"
+input = "node_users_remove.json"
+hints = { read_only = false }
+capabilities = ["room.tools"]

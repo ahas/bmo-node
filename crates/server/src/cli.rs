@@ -1,7 +1,9 @@
 //! The `bmo-node node` and `bmo-node hardware-setup` commands (docs/nodes.md, 「Registering and changing a
 //! node」; docs/hardware.md, 「The Windows side」): the node list read and changed against the store in the verbs
 //! every noun takes, `list`, `show`, `add`, `set` and `remove`, a node checked now, a node's target printed for a
-//! tool, and the Windows of each node made readable in full. No line holds a credential, only where one is kept.
+//! tool, the platform's own owner written on a node and taken back, each node's service users listed, assigned
+//! and taken off against the account service's relations, and the Windows of each node made readable in full. No
+//! line holds a credential, only where one is kept.
 
 use clap::{Args, Parser, Subcommand};
 use hardware::roads::{Source, stream};
@@ -17,6 +19,7 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use crate::hub_nodes::{self, HubNode};
+use crate::relations::{self, Relations, SYSTEM_ROOT, is_service_subject, node_object};
 use crate::views;
 
 /// The nouns `bmo` dispatches to this command, each marked `home`: both act on the node list the service
@@ -30,6 +33,11 @@ pub const NODES_USAGE: &str = "usage: bmo-node --config <file> node [list]
        bmo-node --config <file> node add <name> --hub <control url> --agent <agent> [--label <label>] [--role <service>]
        bmo-node --config <file> node set <name> [--label <label>] [--role <service>|none] [--callers <caller>[+<caller>]|none] [--ownership shared|personal] [--account <id>|none] [--ssh <user@host>] [--port <n>] [--key <path>|none] [--shell posix|powershell]
        bmo-node --config <file> node remove <name> --confirm <name> [--leave]
+       bmo-node --config <file> node system add <name>
+       bmo-node --config <file> node system remove <name>
+       bmo-node --config <file> node users list <name>
+       bmo-node --config <file> node users add <name> <user:<id>|unit:<id>>
+       bmo-node --config <file> node users remove <name> <user:<id>|unit:<id>>
        bmo-node --config <file> node hub list
        bmo-node --config <file> node hub add <control url> --token-file <path> [--label <label>]
        bmo-node --config <file> node hub remove <control url> --confirm <control url>
@@ -70,10 +78,47 @@ pub enum NodeVerb {
     #[command(subcommand)]
     verb: HubVerb,
   },
+  /// Makes a node the platform's own, or takes that back (docs/nodes.md, 「Who reaches a node」).
+  System {
+    #[command(subcommand)]
+    verb: SystemVerb,
+  },
+  /// Lists, assigns and takes off the people and units that use the services on a node.
+  Users {
+    #[command(subcommand)]
+    verb: UsersVerb,
+  },
   /// Checks every node, or the one named, now.
   Check { name: Option<String> },
   /// Prints a node's target as JSON.
   Target { name: String },
+}
+
+/// The verbs of `node system`.
+#[derive(Subcommand, Debug, Clone)]
+pub enum SystemVerb {
+  /// Writes the platform's own owner on a node no person or unit owns yet.
+  Add { name: String },
+  /// Takes the platform's owner off again, and the node's service users with it.
+  Remove { name: String },
+}
+
+/// The verbs of `node users`.
+#[derive(Subcommand, Debug, Clone)]
+pub enum UsersVerb {
+  List {
+    name: String,
+  },
+  Add {
+    name: String,
+    /// The account or unit to assign, `user:<id>` or `unit:<id>`.
+    subject: String,
+  },
+  Remove {
+    name: String,
+    /// The account or unit to take off, `user:<id>` or `unit:<id>`.
+    subject: String,
+  },
 }
 
 /// The verbs of `node hub`.
@@ -175,6 +220,19 @@ pub enum NodeCommand {
     label: Option<String>,
   },
   RemoveHub(String),
+  /// Writes the platform's own owner on a node no person or unit owns yet.
+  SystemOwn(String),
+  /// Takes the platform's owner off a node again, and its service users with it.
+  SystemRelease(String),
+  UsersList(String),
+  UsersAdd {
+    name: String,
+    subject: String,
+  },
+  UsersRemove {
+    name: String,
+    subject: String,
+  },
   Check(Option<String>),
   Target(String),
 }
@@ -366,6 +424,15 @@ impl NodesArgs {
           Ok(NodeCommand::RemoveHub(url))
         }
       },
+      NodeVerb::System { verb } => match verb {
+        SystemVerb::Add { name } => Ok(NodeCommand::SystemOwn(name)),
+        SystemVerb::Remove { name } => Ok(NodeCommand::SystemRelease(name)),
+      },
+      NodeVerb::Users { verb } => match verb {
+        UsersVerb::List { name } => Ok(NodeCommand::UsersList(name)),
+        UsersVerb::Add { name, subject } => Ok(NodeCommand::UsersAdd { name, subject }),
+        UsersVerb::Remove { name, subject } => Ok(NodeCommand::UsersRemove { name, subject }),
+      },
       NodeVerb::Check { name } => Ok(NodeCommand::Check(name)),
       NodeVerb::Target { name } => Ok(NodeCommand::Target(name)),
     }
@@ -453,8 +520,40 @@ fn store_refusal(error: store::StoreError) -> String {
   }
 }
 
-/// One run of `bmo-node node`: the lines it prints, or the refusal it ends with.
-pub async fn nodes(store: &Store, machine: &Machine, args: NodesArgs) -> Result<Vec<String>, String> {
+/// The refusal of a step the account service's relations carry and the configuration names no account
+/// service for.
+fn no_account_service() -> String {
+  "the configuration names no account service: its [relations] table holds the url and token_file the node's \
+   owners and service users are written at"
+    .to_owned()
+}
+
+/// The reason an account service call failed, for a refusal.
+fn unreadable(why: String) -> String {
+  format!("the account service could not be asked: {why}")
+}
+
+/// Whether `subject` names someone a node may take as a service user, or the refusal saying the shape.
+fn service_subject(subject: &str) -> Result<(), String> {
+  if is_service_subject(subject) {
+    return Ok(());
+  }
+
+  Err(format!(
+    "\"{subject}\" is no service subject; one is user:<id>, an account's id as a decimal number, or unit:<id>, \
+     an organisation unit's"
+  ))
+}
+
+/// One run of `bmo-node node`: the lines it prints, or the refusal it ends with. The system owner and the
+/// service users are the account service's relations, written through `relations` where the configuration
+/// names it; the node's own fields are the store's (docs/nodes.md, 「Who reaches a node」).
+pub async fn nodes(
+  store: &Store,
+  machine: &Machine,
+  relations: Option<&Relations>,
+  args: NodesArgs,
+) -> Result<Vec<String>, String> {
   let command = args.command().map_err(|why| format!("{why}\n{NODES_USAGE}"))?;
 
   Ok(match command {
@@ -544,12 +643,152 @@ pub async fn nodes(store: &Store, machine: &Machine, args: NodesArgs) -> Result<
         _ => {}
       }
 
+      // The tuples this service wrote on the node's object go with it: its service users and the platform's own
+      // owner, so a name taken up again by another machine carries none of them over. The owners agency wrote
+      // for a person or a unit are agency's. Where the account service cannot be reached the removal is refused
+      // and the node stays listed with its relations whole (docs/nodes.md, 「Who reaches a node」).
+      if let Some(relations) = relations {
+        relations
+          .clear_node(&machine.http_to(&relations.check_address()), &name)
+          .await
+          .map_err(|why| {
+            format!(
+              "the relations written for the node {name} could not be cleared, so it stays listed: {why}"
+            )
+          })?;
+      }
+
       if !store.remove_node(&name).map_err(store_refusal)? {
         return Err(format!("no node named {name}: node list shows the nodes there are"));
       }
 
       said.insert(0, format!("removed {name}"));
       said
+    }
+    NodeCommand::SystemOwn(name) => {
+      known(store, &name)?;
+      let relations = relations.ok_or(no_account_service())?;
+      let http = machine.http_to(&relations.check_address());
+      let holders = relations.owners_of(&http, &name).await.map_err(unreadable)?;
+      let others: Vec<&String> = holders.iter().filter(|one| one.as_str() != SYSTEM_ROOT).collect();
+
+      if !others.is_empty() {
+        return Err(format!(
+          "the node {name} is owned by {}; only a node no person or unit owns can be made the platform's own: \
+           its owner gives it up first, and node users list {name} shows who may use its services meanwhile",
+          others.iter().map(|one| one.as_str()).collect::<Vec<_>>().join(", ")
+        ));
+      }
+
+      if holders.iter().any(|one| one == SYSTEM_ROOT) {
+        return Ok(vec![format!(
+          "{name} is the platform's own already: {SYSTEM_ROOT} holds {} on {}",
+          relations::OWNER,
+          node_object(&name)
+        )]);
+      }
+
+      relations.grant_system_owner(&http, &name).await.map_err(unreadable)?;
+
+      vec![format!(
+        "{name} is the platform's own now: {SYSTEM_ROOT} holds {} on {}; its administrators reach it, and its \
+         service users are assigned with node users add {name} <user:<id>|unit:<id>>",
+        relations::OWNER,
+        node_object(&name)
+      )]
+    }
+    NodeCommand::SystemRelease(name) => {
+      known(store, &name)?;
+      let relations = relations.ok_or(no_account_service())?;
+      let http = machine.http_to(&relations.check_address());
+      let holders = relations.owners_of(&http, &name).await.map_err(unreadable)?;
+
+      if !holders.iter().any(|one| one == SYSTEM_ROOT) {
+        return Err(match holders.is_empty() {
+          true => format!(
+            "no one owns {name}: there is no platform owner to take back; node users list {name} shows its \
+             service users",
+          ),
+          false => format!(
+            "the node {name} is owned by {}, not by the platform: only they govern its service users",
+            holders.join(", ")
+          ),
+        });
+      }
+
+      // The service users were assigned while the platform owned the node; a node the platform no longer owns
+      // keeps none of them, and whoever its owner turns out to be assigns their own.
+      let users = relations.members_of(&http, &name).await.map_err(unreadable)?;
+
+      for subject in &users {
+        relations.revoke_member(&http, &name, subject).await.map_err(unreadable)?;
+      }
+
+      relations.revoke_system_owner(&http, &name).await.map_err(unreadable)?;
+
+      let mut said = vec![format!(
+        "{name} is the platform's own no more: no {SYSTEM_ROOT} owner stands on {}",
+        node_object(&name)
+      )];
+
+      if !users.is_empty() {
+        said.push(format!(
+          "its {} service users were taken off with it: {}",
+          users.len(),
+          users.join(", ")
+        ));
+      }
+
+      said
+    }
+    NodeCommand::UsersList(name) => {
+      known(store, &name)?;
+      let relations = relations.ok_or(no_account_service())?;
+      let http = machine.http_to(&relations.check_address());
+      let users = relations.members_of(&http, &name).await.map_err(unreadable)?;
+
+      match users.is_empty() {
+        true => vec![format!("(no service users on {name})")],
+        false => users,
+      }
+    }
+    NodeCommand::UsersAdd { name, subject } => {
+      known(store, &name)?;
+      let relations = relations.ok_or(no_account_service())?;
+      service_subject(&subject)?;
+      let http = machine.http_to(&relations.check_address());
+
+      // A node nobody owns is reached by nobody and serves nobody, so it takes no service user either.
+      if relations.owners_of(&http, &name).await.map_err(unreadable)?.is_empty() {
+        return Err(format!(
+          "{name} has no owner: a node nobody owns takes no service user. Record its owner first — agency's \
+           person-node records for a person's node, or node system add {name} for the platform's own."
+        ));
+      }
+
+      relations.grant_member(&http, &name, &subject).await.map_err(unreadable)?;
+
+      vec![format!(
+        "{subject} may use the services on {name} now: {} on {}",
+        relations::MEMBER,
+        node_object(&name)
+      )]
+    }
+    NodeCommand::UsersRemove { name, subject } => {
+      known(store, &name)?;
+      let relations = relations.ok_or(no_account_service())?;
+      service_subject(&subject)?;
+      let http = machine.http_to(&relations.check_address());
+
+      // Taking one off asks nothing of the node's owners: what a governor could not assign — a node nobody
+      // owns takes no service user — an operator may still clear here.
+      relations.revoke_member(&http, &name, &subject).await.map_err(unreadable)?;
+
+      vec![format!(
+        "{subject} is no longer a service user of {name}: no {} relation of it stands on {}",
+        relations::MEMBER,
+        node_object(&name)
+      )]
     }
     NodeCommand::Target(name) => {
       let node = known(store, &name)?;

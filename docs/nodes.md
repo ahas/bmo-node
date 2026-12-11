@@ -157,17 +157,43 @@ service's API (`docs/api.md`); nothing else keeps a list of its own.
   relation store, written for the account itself or for an organisation unit the account stands in. The service
   keeps no rule of its own; no grant, standing or kind of node reaches a node by itself, and the platform's
   administrator is judged as every account is.
-- **A run and a file transfer are made for one person,** named by the account they are for, and only on a node
-  that account owns. Any other node is refused, naming the account, the node and the object no owner relation
-  stands on.
-- **Whose node it is, is asked and not kept here.** The service posts `POST /relations/check` to the account
-  service its configuration's `[relations]` names (`docs/api.md`, 「Calls the node service makes」) for each run
-  and each file transfer, and holds nothing of what it answers.
+- **A node the platform owns is reached by its administrators.** Where the account service answers `system:root`
+  as the node's owner — written by `node system add` alone (「Registering and changing a node」) — the node is
+  reached by an account the account service holds an `admin` on the same object, which it answers for the
+  platform's administrators alone. No administrator holds an `owner` written for themselves: `owner` stays the
+  recorded owners' relation, and on a node a person or a unit owns an administrator is judged as every account
+  is and reaches nothing they do not own.
+- **A node nobody owns is reached by nobody.** No `owner` stands on its object and the platform does not own
+  it: no run, no file transfer, no command on it and no node tool call goes through, whoever asks.
+- **A run and a file transfer are made for one person,** named by the account they are for, and pass where that
+  account owns the node or stands among its service users. Any other account is refused, naming the account,
+  the node and the object no owner or member relation stands on.
+- **A node's service users are the accounts and units assigned to use the services that run on it:** `member`
+  tuples of `user:<id>` or `unit:<id>` on the node's object. `member` stands alone — it reaches no node by
+  itself, carries nothing beside a run and a file transfer, and no owner holds it — so an assigned person uses
+  the services and does not reach the node or read its permissions.
+- **Who governs them: the node's owner, or its administrators where the platform owns it.** On a node a person
+  or a unit owns, its owners assign service users and take them off, and no one else; on a system node the
+  platform's administrators do. A node nobody owns takes none. The paths are the command and the hosted entries
+  an owner's own session reaches (`docs/tools.md`, 「The node tools」).
+- **A service that works on a node for a person asks first, and refuses without an answer.** Before it builds,
+  feeds, asks or runs anything on a node for one person, a service asks the account service whether that person
+  holds `owner` or `member` on `agency/node:<node>`; where it answers no, or does not answer, the service
+  refuses. A unit that works through the node service's run and file-transfer routes is judged there by the
+  same relations and asks no second time.
+- **Whose node it is, is asked and not kept here.** The service posts `POST /relations/checks` of `owner` and
+  `member` to the account service its configuration's `[relations]` names (`docs/api.md`, 「Calls the node
+  service makes」) for each run and each file transfer, and holds nothing of what it answers.
 - **The owners are written by agency:** for the account a person's node is designated onto, and for the unit
   holding an organisation's node (agency's `docs/person-nodes.md`). A person's PC is their node once agency's
   record binds their account to it, set by the service that binds an account to its machine, or by the owner
   with `bmo node person add <account> <node>`, and an account's default node among them is chosen with
   `bmo node person set <account> <node> --default true`.
+- **The platform's own owner and the service users are written by this service:** `node system add|remove` and
+  `node users add|remove` through the command, and the hosted service-user entries (`docs/tools.md`, 「The node
+  tools」), each posting `PUT /relations` or `DELETE /relations`. A removal of the node takes the tuples this
+  service wrote with it, refused whole where the account service cannot be reached; the owners agency wrote are
+  agency's and stay, and the pass that drops a departed agent's node writes nothing.
 - **Adding a node to the list** through the hosted tools is judged on the list itself, `editor` on the object
   `node/list:nodes`, since no owner stands on a node before it is listed (`docs/tools.md`, 「The node tools」).
 - **Where no account service is configured,** no node is anyone's and no run and no file transfer is let
@@ -284,6 +310,17 @@ routes do the same (`docs/api.md`). Every noun of the command takes the same ver
   says why. Without a leave the node is removed alone and its agent goes on running on its machine, attached
   to its hub and unlisted. An ssh node takes no leave. `DELETE /nodes/{nodeName}` does the same through the
   service, with `leave=true` to send the leave first.
+- `node system add <name>` writes the platform's own owner on a node — `system:root` as `owner` on the node's
+  object at the account service — and `node system remove <name>` takes it back. A node a person or a unit
+  already owns is refused naming its owners: only a node nobody owns becomes the platform's own, and only the
+  platform's own is taken back. Taking it back takes the node's service users with it, so whoever its owner
+  turns out to be assigns their own. Both, and the `node users` verbs, need the configuration's `[relations]`
+  account service (「Who reaches a node」).
+- `node users list <name>` prints the node's service users; `node users add <name> <user:<id>|unit:<id>>`
+  assigns one and `node users remove <name> <user:<id>|unit:<id>>` takes one off. A subject is an account's id
+  or an organisation unit's, and a node nobody owns takes none. An owner governs the service users of their own
+  node through the hosted entries an owner session reaches, without the command (`docs/tools.md`, 「The node
+  tools」); the command is the path on the machine the service stands on.
 - `node hub list` lists the hubs; `node hub add <control url> --token-file <path> [--label <label>]` lists a
   hub; `node hub remove <control url> --confirm <control url>` removes it with every hub node reached
   through it, confirmed as a node's removal is.
@@ -318,9 +355,9 @@ routes do the same (`docs/api.md`). Every noun of the command takes the same ver
   already gets and keep nothing of the file themselves (`docs/api.md`, 「File transfer」).
 - **A unit that is not a session runs a command on a hub node through a run alone** (`docs/api.md`, 「Runs」)
   **and moves a file's bytes through a file transfer alone** (`docs/api.md`, 「File transfer」): as itself,
-  with a token of its own, on a node whose `callers` name it (「A node's callers」), for a person whose own
-  node it is (「Who reaches a node」). The hub's control token is read by the service for that one request and
-  handed to no caller.
+  with a token of its own, on a node whose `callers` name it (「A node's callers」), for a person who owns the
+  node or stands among its service users (「Who reaches a node」). The hub's control token is read by the
+  service for that one request and handed to no caller.
 - **An agent runs a command on a hub node through the hosted tool `bmo/node_exec` alone** (`docs/tools.md`): the
   hub's exec aimed at the node's agent, with the hub's control token read by the tool and handed to no session,
   and only for a caller whose account owns the node. A hub's own exec checks

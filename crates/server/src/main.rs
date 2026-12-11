@@ -118,8 +118,12 @@ async fn main() -> ExitCode {
       return settled(path, &config, dry_run).await;
     }
     Step::Node(args) => {
+      let relations = config.relations();
+
       return command(&config, |store| async move {
-        nodes(&store, &Machine::local(), *args).await.map(|lines| (lines, 0))
+        nodes(&store, &Machine::local(), relations.as_ref(), *args)
+          .await
+          .map(|lines| (lines, 0))
       })
       .await;
     }

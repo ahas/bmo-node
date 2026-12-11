@@ -1,0 +1,12 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "subject"],
+  "properties": {
+    "name": { "type": "string", "description": "The node's name, its key, as node_list shows it." },
+    "subject": {
+      "type": "string",
+      "description": "Who is assigned to use the services that run on the node: `user:<id>` for one account, or `unit:<id>` for an organisation unit, whose people the account service reaches."
+    }
+  }
+}

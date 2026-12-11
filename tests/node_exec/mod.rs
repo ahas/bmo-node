@@ -18,7 +18,7 @@ use axum::body::Body;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use bmo_node_client::NodeClient;
@@ -63,6 +63,11 @@ pub struct World {
   /// Relations written in the account service beside the owners agency's records stand as, each
   /// `(subject, relation, object)`.
   pub relations: Arc<Mutex<Vec<(String, String, String)>>>,
+  /// The nodes the platform itself owns, which the stand-in answers `system:root` owns.
+  pub system_nodes: Arc<Mutex<Vec<String>>>,
+  /// The accounts that are platform administrators, whom the stand-in answers holding `admin` on every
+  /// object, as the account service derives it.
+  pub admins: Arc<Mutex<Vec<String>>>,
   /// Every relation check the account service was asked.
   pub checked: Arc<Mutex<Vec<Checked>>>,
   /// The nodes' workplace roots by node, under which a co-owned record's account has a root of its own.
@@ -158,16 +163,10 @@ async fn access(
     .into_response()
 }
 
-/// The account service's relation check (`POST /relations/check`): a user holds `owner` of a
-/// node agency's records name its account on, or a unit it stands in on, and any relation written beside them.
-async fn check(
-  State(world): State<World>,
-  headers: HeaderMap,
-  axum::Json(body): axum::Json<Value>,
-) -> Response {
-  let bearer = headers.get("authorization").and_then(|value| value.to_str().ok()).map(str::to_owned);
-  let text = |key: &str| body[key].as_str().unwrap_or_default().to_owned();
-  let (subject, relation, object) = (text("subject"), text("relation"), text("object"));
+/// Whether the stand-in holds `subject` on `object` by `relation`: `owner` of a node agency's records name its
+/// account on, or a unit its account stands in on, any relation written beside them, and `admin` held by the
+/// platform's administrators, whom the account service derives.
+fn holds(world: &World, subject: &str, relation: &str, object: &str) -> bool {
   let account = subject.strip_prefix("user:").unwrap_or_default().to_owned();
   let node = object.strip_prefix("agency/node:");
   let owns_by_record = node.is_some_and(|node| {
@@ -188,11 +187,150 @@ async fn check(
           })
       }))
   });
-  let written = world.relations.lock().unwrap().contains(&(subject, relation, object));
+  let written =
+    world
+      .relations
+      .lock()
+      .unwrap()
+      .contains(&(subject.to_owned(), relation.to_owned(), object.to_owned()));
+  let admin = relation == "admin" && world.admins.lock().unwrap().contains(&account);
+
+  owns_by_record || written || admin
+}
+
+/// The subjects the stand-in holds `relation` on `object` by: the owners agency's records stand as, the
+/// platform's own subject for a node the platform owns, the administrators for `admin`, and the written
+/// tuples. Users, then units, then `system:root`, as the account service answers them.
+fn subjects_holding(world: &World, relation: &str, object: &str) -> Vec<String> {
+  let mut users: Vec<String> = world
+    .relations
+    .lock()
+    .unwrap()
+    .iter()
+    .filter(|(_, one, on)| one == relation && on == object)
+    .map(|(subject, _, _)| subject.clone())
+    .collect();
+  let mut units = Vec::new();
+  let mut system = Vec::new();
+
+  if let (Some(node), "owner") = (object.strip_prefix("agency/node:"), relation) {
+    users.extend(
+      world
+        .person_nodes
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|record| record["node"] == json!(node))
+        .filter_map(|record| node_exec_tool::caller::account(record.get("ownerAccount")))
+        .map(|account| format!("user:{account}")),
+    );
+    units.extend(
+      world
+        .unit_nodes
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|record| record["node"] == json!(node))
+        .filter_map(|record| record["unit"].as_i64())
+        .map(|unit| format!("unit:{unit}")),
+    );
+
+    if world.system_nodes.lock().unwrap().iter().any(|one| one == node) {
+      system.push("system:root".to_owned());
+    }
+  }
+
+  if relation == "admin" {
+    users.extend(world.admins.lock().unwrap().iter().map(|account| format!("user:{account}")));
+  }
+
+  users.sort();
+  users.dedup();
+  units.sort();
+  units.dedup();
+  users.extend(units);
+  users.extend(system);
+  users
+}
+
+fn tuple_of(body: &Value) -> (String, String, String) {
+  (
+    body["subject"].as_str().unwrap_or_default().to_owned(),
+    body["relation"].as_str().unwrap_or_default().to_owned(),
+    body["object"].as_str().unwrap_or_default().to_owned(),
+  )
+}
+
+/// The account service's relation check (`POST /relations/check`).
+async fn check(
+  State(world): State<World>,
+  headers: HeaderMap,
+  axum::Json(body): axum::Json<Value>,
+) -> Response {
+  let bearer = headers.get("authorization").and_then(|value| value.to_str().ok()).map(str::to_owned);
+  let (subject, relation, object) = tuple_of(&body);
 
   world.checked.lock().unwrap().push((bearer, body.clone()));
 
-  axum::Json(json!({ "allowed": owns_by_record || written })).into_response()
+  axum::Json(json!({ "allowed": holds(&world, &subject, &relation, &object) })).into_response()
+}
+
+/// The account service's batched check (`POST /relations/checks`): each answer in the order asked.
+async fn checks(
+  State(world): State<World>,
+  headers: HeaderMap,
+  axum::Json(body): axum::Json<Value>,
+) -> Response {
+  let bearer = headers.get("authorization").and_then(|value| value.to_str().ok()).map(str::to_owned);
+  let asked = body["checks"].as_array().cloned().unwrap_or_default();
+
+  world.checked.lock().unwrap().push((bearer, body.clone()));
+
+  let allowed: Vec<bool> = asked
+    .iter()
+    .map(|one| {
+      holds(
+        &world,
+        one["subject"].as_str().unwrap_or_default(),
+        one["relation"].as_str().unwrap_or_default(),
+        one["object"].as_str().unwrap_or_default(),
+      )
+    })
+    .collect();
+
+  axum::Json(json!({ "allowed": allowed })).into_response()
+}
+
+/// The account service's subjects read (`POST /relations/subjects`).
+async fn subjects(State(world): State<World>, axum::Json(body): axum::Json<Value>) -> Response {
+  let subjects = subjects_holding(
+    &world,
+    body["relation"].as_str().unwrap_or_default(),
+    body["object"].as_str().unwrap_or_default(),
+  );
+
+  axum::Json(json!({ "subjects": subjects })).into_response()
+}
+
+/// `PUT /relations`: a tuple written stands, and one that stands already changes nothing.
+async fn write_relation(State(world): State<World>, axum::Json(body): axum::Json<Value>) -> Response {
+  let tuple = tuple_of(&body);
+  let mut relations = world.relations.lock().unwrap();
+
+  if !relations.contains(&tuple) {
+    relations.push(tuple);
+  }
+
+  StatusCode::NO_CONTENT.into_response()
+}
+
+/// `DELETE /relations`: a tuple goes, and one that does not stand changes nothing.
+async fn remove_relation(State(world): State<World>, axum::Json(body): axum::Json<Value>) -> Response {
+  let tuple = tuple_of(&body);
+
+  world.relations.lock().unwrap().retain(|one| *one != tuple);
+
+  StatusCode::NO_CONTENT.into_response()
 }
 
 async fn target(State(world): State<World>, Path(name): Path<String>) -> Response {
@@ -342,6 +480,9 @@ pub async fn serve_at(world: &World, addr: SocketAddr) -> (SocketAddr, JoinHandl
     .route("/person-nodes", get(person_nodes))
     .route("/nodes/{name}/access", get(access))
     .route("/relations/check", post(check))
+    .route("/relations/checks", post(checks))
+    .route("/relations/subjects", post(subjects))
+    .route("/relations", put(write_relation).delete(remove_relation))
     .route("/nodes/{name}/target", get(target))
     .route("/exec", post(exec))
     .route("/questions", post(ask))

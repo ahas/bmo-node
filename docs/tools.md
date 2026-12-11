@@ -6,8 +6,8 @@
   the schemas its entries name, its manual and the Rust crate of its executable, a member of the workspace:
   - **`node-exec`,** whose one entry, **`bmo/node_exec`**, runs one command on a hub node through the node's
     jake hub and answers the command's exit code and output;
-  - **`nodes`,** whose entries list, show, register, change and remove the nodes themselves (「The node
-    tools」).
+  - **`nodes`,** whose entries list, show, register, change and remove the nodes themselves, and list, assign
+    and take off each node's service users (「The node tools」).
 - **It is declared in the tool host's manifest format,** protocol 1, a process per call: the host hands the
   executable the call and the session record on its standard input and reads one tool result on its standard
   output (bmo-pocket's `docs/api.md`, 「The call protocol」).
@@ -99,24 +99,33 @@
 
 ## Who may run a command on which node
 
-- **A node is reached by an account that owns it, and by nothing else.** Ownership is a relation tuple of the
-  account service's relation store: `owner` on the object `agency/node:<node>`, which agency
-  writes for the account a person's node is designated onto and for the organisation unit holding a node, whose
-  members it reaches (agency's `docs/person-nodes.md`, 「An organisation's nodes」). The tool keeps no rule of
-  its own: no grant, standing or kind of node reaches a node by itself. `owner` is held only where it is written,
-  so the platform's administrator reaches a node only as an owner, as every account does.
+- **A node is reached by an account that owns it, and by nothing else — except the platform's own nodes, which
+  are reached by their administrators.** Ownership is a relation tuple of the account service's relation store:
+  `owner` on the object `agency/node:<node>`, which agency writes for the account a person's node is designated
+  onto and for the organisation unit holding a node, whose members it reaches (agency's
+  `docs/person-nodes.md`, 「An organisation's nodes」), and which this service's command writes as `system:root`
+  for a node the platform keeps (`docs/nodes.md`, 「Who reaches a node」). The tool keeps no rule of its own: no
+  grant, standing or kind of node reaches a node by itself. `owner` is held only where it is written, so the
+  platform's administrator reaches a node a person owns only as an owner, as every account does; on a node the
+  platform owns the administrator is judged by `admin` on the same object, which the account service answers
+  for the platform's administrators.
+- **A node nobody owns is reached by nobody:** where no `owner` stands on its object, every caller is refused,
+  whatever it holds.
 - **The caller's account is read from agency,** its access read `GET /nodes/{nodeName}/access` (agency's
   `docs/api.md`, 「person-nodes」), asked for every call before the node service or the hub is asked anything,
   with the caller named as its session record names it: `agent`, the record's holder, `holderName`, and `role`
   and `checkout`, the record's `labels` of those names, where the record holds them. The tool reads three fields
   of its answer: the caller's `account`, the caller's workplace root there, `root`, and the account the machine
   belongs to, `machineOwner`.
-- **Then the account service is asked** `POST /relations/check` of `user:<account>`, `owner` and
-  `agency/node:<node>`, at the address and with the token the node service's `[relations]` names
-  (`docs/api.md`, 「Configuration」). The call goes through where it answers `allowed` true, and on nothing else.
+- **Then the account service is asked,** at the address and with the token the node service's `[relations]`
+  names (`docs/api.md`, 「Configuration」): first `POST /relations/subjects` of `owner` and `agency/node:<node>`,
+  which tells the ownerless node from the platform's own and from an owned one; then `POST /relations/check` of
+  `user:<account>`, `admin` and the node's object for a platform's own node, `owner` for an owned one. The call
+  goes through where the check answers `allowed` true, and on nothing else.
 - **A caller that is not let through is refused before the node is reached,** with a reason naming the node, the
-  caller's account and the object no owner relation of it stands on; a session whose holder belongs to no account
-  is refused as reaching no node, and the account service is not asked.
+  caller's account and the object no relation of it stands on — `owner` for a node a person or a unit owns,
+  `admin` for the platform's own — or saying the node has no owner at all; a session whose holder belongs to no
+  account is refused as reaching no node, and the account service is not asked.
 - **Agency is reached on its control port** with its control token, both read from the data root's
   `env/agency.env` (`AGENCY_CONTROL_PORT`, and `AGENCY_CONTROL_TOKEN` or the file `AGENCY_CONTROL_TOKEN_FILE`
   names), a variable the tool's own environment holds standing first. Where agency or the account service cannot
@@ -192,10 +201,14 @@
 
 - **`tools/nodes`** declares `bmo/node_list`, `bmo/node_show`, `bmo/node_add`, `bmo/node_set` and
   `bmo/node_remove` to a session holding `nodes.manage`: the node list read and changed in the grammar every
-  noun of the platform takes, as the command does (`docs/nodes.md`, 「Registering and changing a node」).
+  noun of the platform takes, as the command does (`docs/nodes.md`, 「Registering and changing a node」). It
+  declares `bmo/node_users_list`, `bmo/node_users_add` and `bmo/node_users_remove` to a session holding
+  `room.tools`: each node's service users, the people and units assigned to use the services that run on it
+  (`docs/nodes.md`, 「Who reaches a node」).
 - **Every call is judged by node ownership,** the one rule that reaches a node (「Who may run a command on
   which node」): the account service is asked for the node the call names, before the node service is asked, and
-  the call goes through where the caller's account holds `owner` on it and on nothing else. A person lists, shows,
+  the call goes through where the caller's account holds `owner` on an owned node, or `admin` on one the
+  platform owns, and on nothing else — a node nobody owns is reached by nobody. A person lists, shows,
   changes and removes the nodes their own account owns and nothing of anyone else's. Where agency or the account
   service cannot be read nothing goes through.
   - **A call naming a node** (`node_show`, `node_set`, `node_remove`) is judged on that node, exactly as
@@ -206,10 +219,22 @@
     caller's account must hold `editor` on the object `node/list:nodes`, as the account service answers it by its
     own relations: a relation written for the account, or one the account service derives, such as its
     superuser's.
+- **The service-user entries are governed, not reached:** the same judgement opens them, so the owner of an
+  owned node and the administrators of a system node assign and take off service users and nobody else does.
+  They speak the account service directly, not the node service's routes: `node_users_list` reads the `member`
+  subjects of the node's object by `POST /relations/subjects`, and `node_users_add` and `node_users_remove`
+  write and remove one `member` tuple of `user:<id>` or `unit:<id>` by `PUT /relations` and
+  `DELETE /relations`. The subject is checked for that shape before anything is written, the node is checked
+  against the list, and a node nobody owns takes no assignment. A service user uses the services on the node
+  through a run and a file transfer and reaches the node no more than that: these entries are the governors'
+  path, not the members'.
 - **The capability says which calls the tool host lets reach the tool, never whose nodes they change.**
-  The tool host refuses a session whose record does not hold `nodes.manage` before the tool runs. The tool refuses a
-  record that does not hold it, and one held by nobody, before the service is asked, each in its own words: a
-  session held by nobody reaches no node, since every call is judged by the account its record names.
+  The tool host refuses a session whose record does not hold the capability the entry names before the tool
+  runs: `nodes.manage` for the node entries, `room.tools` for the service-user entries, which is the chat
+  line's own so that an ordinary owner governs their own node without the administrator's reach to the list. The
+  tool refuses a record that does not hold the entry's capability, and one held by nobody, before any service is
+  asked, each in its own words: a session held by nobody reaches no node, since every call is judged by the
+  account its record names.
 - **Each call is one route of the service's,** asked with the service's token read from its configuration,
   `env/node.toml` under the data root the record's `BMO_DATA_DIR` names: the listing `GET /nodes`, the show
   `GET /nodes/{nodeName}`, the add `POST /nodes` with an ssh node's login or a hub node's hub and agent, the change
@@ -230,5 +255,5 @@
   while it goes on attaching, until a hand registration brings it back (`docs/nodes.md`, 「What a node is」).
   Its entry is marked destructive.
 - **It is placed and registered as `node-exec` is,** its own `.placed/` folder and its own `bmo pocket put …
-  --placed --service bmo-node --allow nodes.manage`, both in `testbed.toml`.
+  --placed --service bmo-node --allow nodes.manage --allow room.tools`, both in `testbed.toml`.
 

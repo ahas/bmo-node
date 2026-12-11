@@ -70,15 +70,17 @@ cp bin/nodes-tool tools/nodes/tool.toml tools/nodes/*.json tools/nodes/manual.md
 '''
 
 # The tools are registered with the tool host once the service answers ready, as this service's own, so a session
-# reaches a command on a node with `bmo use bmo/node_exec` and the node list verbs with `bmo use bmo/node_list` and
-# its kin, each call judged by node ownership.
+# reaches a command on a node with `bmo use bmo/node_exec`, the node list verbs with `bmo use bmo/node_list` and
+# its kin, and a node's service users with `bmo use bmo/node_users_list` and its kin, each call judged by node
+# ownership. The nodes tool asks for both capabilities: its node entries stand behind the administrator's
+# `nodes.manage` and its service-user entries behind the chat line's `room.tools`, which owner sessions hold.
 [[deploy.step]]
 id = "register-tools"
 phase = "after-health"
 command = '''
 set -eu
 bmo pocket put tools/node-exec/.placed --placed --service bmo-node --allow room.tools
-bmo pocket put tools/nodes/.placed --placed --service bmo-node --allow nodes.manage
+bmo pocket put tools/nodes/.placed --placed --service bmo-node --allow nodes.manage --allow room.tools
 '''
 
 # This service's standing line in every agent's brain, declared once the service is up (the brain's

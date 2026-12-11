@@ -138,6 +138,23 @@ fn nothing_lists_and_each_verb_reads_its_own_fields() {
   assert_eq!(command(&["check"]), Ok(NodeCommand::Check(None)));
   assert_eq!(command(&["check", "pc-node"]), Ok(NodeCommand::Check(Some("pc-node".into()))));
   assert_eq!(command(&["target", "pc-node"]), Ok(NodeCommand::Target("pc-node".into())));
+  assert_eq!(command(&["system", "add", "n2"]), Ok(NodeCommand::SystemOwn("n2".into())));
+  assert_eq!(command(&["system", "remove", "n2"]), Ok(NodeCommand::SystemRelease("n2".into())));
+  assert_eq!(command(&["users", "list", "desk"]), Ok(NodeCommand::UsersList("desk".into())));
+  assert_eq!(
+    command(&["users", "add", "desk", "user:7"]),
+    Ok(NodeCommand::UsersAdd {
+      name: "desk".into(),
+      subject: "user:7".into()
+    })
+  );
+  assert_eq!(
+    command(&["users", "remove", "desk", "unit:3"]),
+    Ok(NodeCommand::UsersRemove {
+      name: "desk".into(),
+      subject: "unit:3".into()
+    })
+  );
   assert_eq!(
     command(&["add", "desk", "--hub", "http://h", "--agent", "u60-desk", "--label", "Desk PC"]),
     Ok(NodeCommand::AddAgent(HubNode {
@@ -187,6 +204,13 @@ fn refuses_what_it_cannot_make_sense_of() {
     &["remove", "x"],
     &["remove", "x", "--confirm", "y"],
     &["hub", "remove", "http://h"],
+    &["system"],
+    &["system", "add"],
+    &["system", "add", "x", "--confirm", "x"],
+    &["users"],
+    &["users", "list"],
+    &["users", "add", "desk"],
+    &["users", "remove", "desk"],
   ] {
     assert!(command(args).is_err(), "{args:?} was read");
   }

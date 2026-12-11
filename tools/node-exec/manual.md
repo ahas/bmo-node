@@ -9,8 +9,12 @@ command's exit code and its output.
   session is held by, and the account service answers whether that account holds `owner` on the node, written
   for the account itself or for an organisation unit it stands in. No grant or standing reaches a node by
   itself, the administrator's included.
+- A node the platform owns — `system:root` its owner — is reached by the platform's administrators, whom the
+  account service answers holding `admin` on it; no other account reaches it, and no administrator holds an
+  `owner` written for themselves. A node nobody owns is reached by nobody.
 - Any other call is refused before the node is reached, and the refusal names the node, the account and the
-  relation it lacks. Where agency or the account service cannot be asked, everyone is refused.
+  relation it lacks, or that the node has no owner. Where agency or the account service cannot be asked,
+  everyone is refused.
 
 ## How a call answers
 

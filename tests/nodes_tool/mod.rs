@@ -10,7 +10,8 @@ use node_exec_tool::approval::Questions;
 use node_exec_tool::caller::{Agency, Owners};
 use node_server::relations::Relations;
 use nodes_tool::{
-  Answer, CAPABILITY, Ground, Handed, KEEP, NO_CAPABILITY, NO_HOLDER, REMOVE, Session, answer, removal_text,
+  Answer, CAPABILITY, Ground, Handed, KEEP, NO_CAPABILITY, NO_HOLDER, NO_USERS_CAPABILITY, REMOVE, Session,
+  USERS_CAPABILITY, answer, removal_text,
 };
 use policy::nodes::Ownership;
 use serde_json::{Value, json};
@@ -150,6 +151,12 @@ impl Stage {
     answer(&handed(holder, entry, arguments), &self.ground).await
   }
 
+  /// One service-user entry, called under `holder`'s record with the chat line's capability, which is what
+  /// opens these entries to an ordinary owner.
+  async fn users_call(&self, holder: &str, entry: &str, arguments: Value) -> Answer {
+    answer(&handed_with(holder, &[USERS_CAPABILITY], entry, arguments), &self.ground).await
+  }
+
   /// The questions the job service was asked, in order.
   fn questions(&self) -> Vec<Value> {
     self
@@ -184,10 +191,15 @@ fn record(holder: &str, capabilities: &[&str]) -> Session {
 /// A call of `entry` by a session held by `holder` whose record holds the capability the entries stand
 /// behind.
 fn handed(holder: &str, entry: &str, arguments: Value) -> Handed {
+  handed_with(holder, &[CAPABILITY], entry, arguments)
+}
+
+/// A call of `entry` by a session held by `holder` whose record holds the capabilities named.
+fn handed_with(holder: &str, capabilities: &[&str], entry: &str, arguments: Value) -> Handed {
   Handed {
     entry: format!("bmo/{entry}"),
     arguments,
-    session: record(holder, &[CAPABILITY]),
+    session: record(holder, capabilities),
   }
 }
 
@@ -263,7 +275,7 @@ async fn a_caller_whose_account_owns_a_node_lists_shows_changes_and_removes_it()
   let shared = stage.call("pc-agent", "node_remove", json!({ "name": "lab" })).await;
 
   assert!(
-    shared.is_error && shared.text().contains("no owner relation of it on agency/node:lab"),
+    shared.is_error && shared.text().contains("has no owner") && shared.text().contains("agency/node:lab"),
     "{}",
     shared.text()
   );
@@ -437,10 +449,153 @@ async fn a_record_that_holds_no_capability_or_is_held_by_nobody_is_refused_in_th
     }
   }
 
+  // The service-user entries stand behind the chat line's capability alone: the administrator's record does
+  // not open them, as the chat line's does not open the node entries.
+  for entry in ["node_users_list", "node_users_add", "node_users_remove"] {
+    let refused = answer(
+      &handed_with("house", &[CAPABILITY], entry, json!({ "name": "lab", "subject": "user:7" })),
+      &stage.ground,
+    )
+    .await;
+
+    assert!(refused.is_error, "{entry} answered {}", refused.text());
+    assert_eq!(refused.text(), NO_USERS_CAPABILITY);
+  }
+
   assert!(
     stage.agency.accessed.lock().unwrap().is_empty() && stage.agency.checked.lock().unwrap().is_empty(),
     "a record the tool refuses itself reaches no judgement"
   );
+}
+
+#[tokio::test]
+async fn an_owner_assigns_and_takes_off_the_service_users_of_their_own_node() {
+  let stage = Stage::new().await;
+
+  stage.pc("desk", OWNER_ACCOUNT);
+  stage.machine("lab");
+  stage.supervisor("pc-agent", json!(OWNER_ACCOUNT));
+  stage.supervisor("stranger", json!(OTHER_ACCOUNT));
+
+  let empty = stage.users_call("pc-agent", "node_users_list", json!({ "name": "desk" })).await;
+
+  assert!(!empty.is_error && empty.text().contains("no one is assigned"), "{}", empty.text());
+
+  let added = stage
+    .users_call("pc-agent", "node_users_add", json!({ "name": "desk", "subject": "user:7" }))
+    .await;
+
+  assert!(!added.is_error, "{}", added.text());
+  assert!(
+    stage.agency.relations.lock().unwrap().contains(&(
+      "user:7".into(),
+      "member".into(),
+      "agency/node:desk".into()
+    )),
+    "the assignment stands as a member tuple on the node's object"
+  );
+
+  let listed = stage.users_call("pc-agent", "node_users_list", json!({ "name": "desk" })).await;
+
+  assert_eq!(listed.structured.as_ref().unwrap()["items"], json!(["user:7"]));
+
+  let removed = stage
+    .users_call("pc-agent", "node_users_remove", json!({ "name": "desk", "subject": "user:7" }))
+    .await;
+
+  assert!(!removed.is_error, "{}", removed.text());
+  assert!(stage.agency.relations.lock().unwrap().is_empty());
+
+  // What is nobody else's to do: a stranger reaches the node no more than the ownerless one takes an
+  // assignment, and the platform's own subject is no service user.
+  let foreign = stage
+    .users_call("stranger", "node_users_add", json!({ "name": "desk", "subject": "user:7" }))
+    .await;
+
+  assert!(
+    foreign.is_error && foreign.text().contains(&format!("is not account {OTHER_ACCOUNT}'s")),
+    "{}",
+    foreign.text()
+  );
+
+  let ownerless = stage
+    .users_call("pc-agent", "node_users_add", json!({ "name": "lab", "subject": "user:7" }))
+    .await;
+
+  assert!(ownerless.is_error && ownerless.text().contains("has no owner"), "{}", ownerless.text());
+
+  let shapeless = stage
+    .users_call("pc-agent", "node_users_add", json!({ "name": "desk", "subject": "system:root" }))
+    .await;
+
+  assert!(
+    shapeless.is_error && shapeless.text().contains("no service subject"),
+    "{}",
+    shapeless.text()
+  );
+
+  // A relation naming an owner of a name the list does not hold is the node service's to say it has no row:
+  // a service user is written only on a listed node.
+  stage.designated("gone", OWNER_ACCOUNT);
+
+  let unlisted = stage
+    .users_call("pc-agent", "node_users_add", json!({ "name": "gone", "subject": "user:7" }))
+    .await;
+
+  assert!(
+    unlisted.is_error && unlisted.text().contains("shows the nodes there are"),
+    "{}",
+    unlisted.text()
+  );
+  assert!(
+    stage.agency.relations.lock().unwrap().is_empty(),
+    "nothing is written for a name the list lacks"
+  );
+}
+
+#[tokio::test]
+async fn an_administrator_governs_the_service_users_of_a_system_node_alone() {
+  let stage = Stage::new().await;
+
+  stage.machine("n2");
+  stage.supervisor("house", json!(HOUSE_ACCOUNT));
+  stage.supervisor("pc-agent", json!(OWNER_ACCOUNT));
+  stage.agency.system_nodes.lock().unwrap().push("n2".into());
+  stage.agency.admins.lock().unwrap().push(HOUSE_ACCOUNT.into());
+
+  let added = stage
+    .users_call("house", "node_users_add", json!({ "name": "n2", "subject": "unit:3" }))
+    .await;
+
+  assert!(!added.is_error, "{}", added.text());
+  assert!(
+    stage.agency.relations.lock().unwrap().contains(&(
+      "unit:3".into(),
+      "member".into(),
+      "agency/node:n2".into()
+    )),
+    "an organisation unit stands as a service user beside accounts"
+  );
+
+  let listed = stage.users_call("house", "node_users_list", json!({ "name": "n2" })).await;
+
+  assert_eq!(listed.structured.as_ref().unwrap()["items"], json!(["unit:3"]));
+
+  // An account the account service does not answer an administrator of the platform's node governs nothing
+  // of it, and the node's members reach it no more than they govern it.
+  let refused = stage.users_call("pc-agent", "node_users_list", json!({ "name": "n2" })).await;
+
+  assert!(refused.is_error && refused.text().contains("the platform's own"), "{}", refused.text());
+
+  stage.agency.relations.lock().unwrap().push((
+    format!("user:{OWNER_ACCOUNT}"),
+    "member".into(),
+    "agency/node:n2".into(),
+  ));
+
+  let member = stage.users_call("pc-agent", "node_users_list", json!({ "name": "n2" })).await;
+
+  assert!(member.is_error && member.text().contains("the platform's own"), "{}", member.text());
 }
 
 #[tokio::test]

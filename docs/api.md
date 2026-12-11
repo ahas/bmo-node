@@ -172,8 +172,8 @@ alone, or by the configuration as a personal node joins, never by a route, so no
 ### Runs
 
 A run is one command a caller runs on a hub node through the node's hub, or here on the node that is this
-machine, for a person whose own node it is, answered with the command's end. It is a computation that keeps
-nothing: the service records no run.
+machine, for a person whose own node it is or who stands among its service users, answered with the command's
+end. It is a computation that keeps nothing: the service records no run.
 
 - **The caller is named by its own token,** one of the callers the configuration lists (「Configuration」). The
   service's own token names no caller and is refused here `forbidden`; a token neither is `unauthorized`.
@@ -188,11 +188,12 @@ nothing: the service records no run.
   3. an ssh node is `not-a-hub-node`: it is reached over its own login with its target's `sshArgs`. The one
      ssh node a run goes to is the node that is this machine (`docs/nodes.md`, 「This machine」) whose login
      `user` is the user the service runs as, which is reached here (below);
-  4. the account service is asked whether `account` owns the node (`docs/nodes.md`, 「Who reaches a node」),
-     and a node it does not own is `forbidden`, the error naming the account, the node and the object no owner
-     relation stands on. An account service that is not configured lets no run through and is `forbidden`
-     saying so; one that does not answer, or answers something that does not read, is `upstream-failed`, the
-     error naming the status and what the answer said, and never that the node is no one's.
+  4. the account service is asked in one `POST /relations/checks` whether `account` owns the node or stands
+     among its service users (`docs/nodes.md`, 「Who reaches a node」), and a node it neither owns nor serves is
+     `forbidden`, the error naming the account, the node and the object no owner or member relation stands on.
+     An account service that is not configured lets no run through and is `forbidden` saying so; one that does
+     not answer, or answers something that does not read, is `upstream-failed`, the error naming the status and
+     what the answer said, and never that the node is no one's.
 - **A run on the node that is this machine is made here,** as the service's own user, with no hub between: the
   command in that user's login shell (`bash -lc`), its `cwd` and `env` laid over the service's environment,
   its whole tree in a process group of its own, and the last 64 KiB of each stream kept, as a hub's Linux
@@ -213,8 +214,8 @@ nothing: the service records no run.
 ### File transfer
 
 A file transfer moves one file's bytes to or from a hub node through the node's hub, or here on the node that is
-this machine, for a person whose own node it is. Through a hub it is the hub's own transfer relayed: the service
-holds no file, no part of one, and no record of a transfer.
+this machine, for a person whose own node it is or who stands among its service users. Through a hub it is the
+hub's own transfer relayed: the service holds no file, no part of one, and no record of a transfer.
 
 - **The caller is named by its own token,** as on a run. The service's own token names no caller and is
   refused here `forbidden`; a token neither is `unauthorized`.
@@ -230,11 +231,12 @@ holds no file, no part of one, and no record of a transfer.
   2. a node whose `callers` do not name the caller is `forbidden`, the error naming the node and the caller;
   3. an ssh node is `not-a-hub-node`: it is reached over its own login with its target's `sshArgs`, but for
      the node that is this machine reached as the service's own user, as on a run;
-  4. the account service is asked whether `account` owns the node (`docs/nodes.md`, 「Who reaches a node」),
-     and a node it does not own is `forbidden`, the error naming the account, the node and the object no owner
-     relation stands on. An account service that is not configured lets no transfer through and is `forbidden`
-     saying so; one that does not answer, or answers something that does not read, is `upstream-failed`, the
-     error naming the status and what the answer said, and never that the node is no one's.
+  4. the account service is asked in one `POST /relations/checks` whether `account` owns the node or stands
+     among its service users (`docs/nodes.md`, 「Who reaches a node」), and a node it neither owns nor serves is
+     `forbidden`, the error naming the account, the node and the object no owner or member relation stands on.
+     An account service that is not configured lets no transfer through and is `forbidden` saying so; one that
+     does not answer, or answers something that does not read, is `upstream-failed`, the error naming the status
+     and what the answer said, and never that the node is no one's.
 - **The hub is asked its own transfer,** with the control token read out of the node's hub's token file for
   that one request: the hub's `POST /upload` for an upload, and its `POST /download` for a download, each
   aimed at the node's agent. The agent writes an upload at a temporary path and moves it into place only once
@@ -484,21 +486,29 @@ gives:
   `POST /exec?agent=<agent>` to run a command on an agent's machine, a run's among them, and
   `POST /upload?agent=<agent>` and `POST /download?agent=<agent>` to move one file's bytes on it, a file
   transfer's among them;
-- **the account service,** for a run or a file transfer alone: a `POST /relations/check` at the base address
-  `[relations]` names, with its token, of `{"subject": "user:<account>", "relation": "owner", "object":
-  "agency/node:<node>"}`, answered by a JSON object whose `allowed` says whether the account owns the node
-  (`docs/nodes.md`, 「Who reaches a node」). An account that is no decimal id names no user and owns nothing.
-  The settle step alone also posts `POST /relations/subjects` of `{"relation": "admin", "object":
-  "platform:root"}`, answered by the `subjects` holding it, to confirm account 1 is the platform's administrator before the saved secrets move to it.
+- **the account service,** for a run or a file transfer: a `POST /relations/checks` at the base address
+  `[relations]` names, with its token, of `{"checks": [{"subject": "user:<account>", "relation": "owner",
+  "object": "agency/node:<node>"}, {…same with "relation": "member"…}]}`, answered by a JSON object whose
+  `allowed` holds each answer in the order asked (`docs/nodes.md`, 「Who reaches a node」). An account that is
+  no decimal id names no user and holds nothing. The command's `node system` and `node users` verbs, and a
+  node's removal through the command or `DELETE /nodes/{nodeName}`, speak to it too: `POST /relations/subjects`
+  of `owner` or `member` on the node's object, answered by the `subjects` holding it, and `PUT /relations` and
+  `DELETE /relations` of one `{subject, relation, object}`, each answered 204; a removal clears the tuples this
+  service wrote and leaves agency's owners. The settle step alone also posts `POST /relations/subjects` of
+  `{"relation": "admin", "object": "platform:root"}`, answered by the `subjects` holding it, to confirm account
+  1 is the platform's administrator before the saved secrets move to it.
 
 The hosted tool is no part of the service and makes calls of its own (`docs/tools.md`): the service's
 `GET /nodes/{nodeName}/target`, a hub's `POST /exec?agent=<agent>`, and agency's
 `GET /nodes/{nodeName}/access?agent=<holder>&role=<role>&checkout=<checkout>` for the caller's account, its
-workplace root and the machine's owner, the account service's `POST /relations/check` for whether that account
-owns the node, and `GET /person-nodes` for the node a call names by its account. The node tools call the service's `GET /nodes`,
+workplace root and the machine's owner, the account service's `POST /relations/subjects` of `owner` and
+`POST /relations/check` of `owner` or `admin` for whether that account reaches the node, and
+`GET /person-nodes` for the node a call names by its account. The node tools call the service's `GET /nodes`,
 `GET /nodes/{nodeName}`, `POST /nodes`, `PATCH /nodes/{nodeName}` and `DELETE /nodes/{nodeName}` with its
-token, the same access read and relation check for every node a call names or lists, `editor` on
+token, the same access read, subjects read and relation check for every node a call names or lists, `editor` on
 `node/list:nodes` for a registration,
+the account service's `POST /relations/subjects` of `member` and `PUT /relations` and `DELETE /relations` for
+the service-user entries,
 and the job service's `POST /questions` and `GET /questions/{id}` with its replies for the approval of a
 node's removal; a command run on a node asks no question.
 
@@ -529,7 +539,7 @@ the service's routes. Where a route makes the same change, the table names it.
 
 | Noun | Takes | Route making the same change |
 |---|---|---|
-| `node` | the verbs `list`, `show`, `add`, `set`, `remove`, `check`, `target` and `hub list`, `hub add`, `hub remove`, with the arguments of `docs/nodes.md`, 「Registering and changing a node」 | `GET /nodes`, `POST /nodes`, `PATCH /nodes/{nodeName}`, `DELETE /nodes/{nodeName}`, `GET /nodes/{nodeName}/target`, `POST /hubs`, `DELETE /hubs/{hubId}` and `POST /node-checks` |
+| `node` | the verbs `list`, `show`, `add`, `set`, `remove`, `check`, `target`, `system add`, `system remove`, `users list`, `users add`, `users remove` and `hub list`, `hub add`, `hub remove`, with the arguments of `docs/nodes.md`, 「Registering and changing a node」 | `GET /nodes`, `POST /nodes`, `PATCH /nodes/{nodeName}`, `DELETE /nodes/{nodeName}`, `GET /nodes/{nodeName}/target`, `POST /hubs`, `DELETE /hubs/{hubId}` and `POST /node-checks`; the system owner and the service users are written at the account service, not through a route |
 | `hardware-setup` | the monitored nodes to set up, or every monitored node; a node the monitor does not read named is refused | none: the Windows sensor setup runs over each node's own road |
 
 Through `bmo`, the same commands are typed as `bmo node …` and `bmo hardware-setup …`.

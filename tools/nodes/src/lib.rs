@@ -1,9 +1,10 @@
 //! The hosted tool `nodes` (docs/tools.md, 「The node tools」): the node list read and changed in the verbs
-//! every noun takes, `list`, `show`, `add`, `set` and `remove`, every call judged by node ownership the way a
-//! command run on a node is (`docs/tools.md`, 「Who may run a command on which node」). Each call is one route
-//! of the node service's, asked with its token; a removal runs only once the person the caller acts for
-//! approved it. One call is handed on standard input and answered on standard output (bmo-pocket's
-//! `docs/api.md`, 「The call protocol」).
+//! every noun takes, `list`, `show`, `add`, `set` and `remove`, and each node's service users listed, assigned
+//! and taken off, every call judged by node ownership the way a command run on a node is (`docs/tools.md`,
+//! 「Who may run a command on which node」). A node call is one route of the node service's, asked with its
+//! token; a removal runs only once the person the caller acts for approved it. The service-user entries speak
+//! the account service's `member` tuples directly (docs/nodes.md, 「Who reaches a node」). One call is handed
+//! on standard input and answered on standard output (bmo-pocket's `docs/api.md`, 「The call protocol」).
 
 use std::collections::BTreeSet;
 use std::io::{Read as _, Write as _};
@@ -15,6 +16,7 @@ use bmo_node_client::{CallError, NodeClient};
 use node_exec_tool::approval::{Asked, Questions};
 use node_exec_tool::caller::{self, Agency, Judged, Owners, judge, judge_adding, judgement};
 use node_server::config::Config;
+use node_server::relations::{MEMBER, is_service_subject, node_object};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -22,12 +24,27 @@ use serde_json::{Map, Value, json};
 /// The namespace the entries are shown under.
 pub const NAMESPACE: &str = "bmo";
 
-/// The capability a session must hold for the tool host to let it reach these entries at all, which says
+/// The capability a session must hold for the tool host to let it reach the node entries at all, which says
 /// nothing of whose nodes a call changes (docs/tools.md, 「The node tools」).
 pub const CAPABILITY: &str = "nodes.manage";
 
-/// What a record that does not hold the capability is answered, before the node service is asked.
+/// The capability the service-user entries stand behind: the chat line's own, so an ordinary owner reaches the
+/// service users of their own node without holding the administrator's `nodes.manage` (docs/tools.md, 「The
+/// node tools」).
+pub const USERS_CAPABILITY: &str = "room.tools";
+
+/// What a record that does not hold the node entries' capability is answered, before the node service is asked.
 pub const NO_CAPABILITY: &str = "these entries stand behind the nodes.manage capability, which this session's record does not hold: ask for a session whose record holds it";
+
+/// What a record that does not hold the service-user entries' capability is answered, before the account
+/// service is asked.
+pub const NO_USERS_CAPABILITY: &str = "these entries stand behind the room.tools capability, which this session's record does not hold: ask for a session whose record holds it";
+
+/// The capability one entry stands behind: the service-user entries open the account service to owner
+/// sessions, and the node entries stay behind the administrator's.
+pub fn required_capability(entry: &str) -> &'static str {
+  if entry.starts_with("node_users_") { USERS_CAPABILITY } else { CAPABILITY }
+}
 
 /// What a record held by nobody is answered, before the node service is asked. Every call is judged by the
 /// account the record names its holder with, so a record naming none reaches nothing.
@@ -93,6 +110,14 @@ struct RemoveNode {
   approval: Option<i64>,
   #[serde(default)]
   leave: Option<bool>,
+}
+
+/// `node_users_add`'s and `node_users_remove`'s arguments.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SetUser {
+  name: String,
+  subject: String,
 }
 
 /// `node_list`'s arguments: none.
@@ -257,20 +282,27 @@ fn shown(node: &Node) -> Answer {
 /// The entry asked for, answered over `ground`: the record read, then the caller judged on the node the call
 /// names, then the route asked.
 pub async fn answer(handed: &Handed, ground: &Ground) -> Answer {
-  // The capability is the tool host's admission, and a record held by nobody names no account for agency to
-  // judge; both are refused in their own words before the service is asked. Whose nodes a call touches is the
+  // The capability is the tool host's admission, per entry: the node entries stand behind the administrator's
+  // and the service-user entries behind the chat line's, so an owner governs their own node's service users
+  // without the administrator's reach to the list. A record held by nobody names no account for agency to
+  // judge; both are refused in their own words before any service is asked. Whose nodes a call touches is the
   // access read's, answered for the node each call names (docs/tools.md, 「The node tools」).
-  if !handed.session.capabilities.contains(CAPABILITY) {
-    return Answer::refusal(NO_CAPABILITY);
+  let Some(entry) = handed.entry.strip_prefix(&format!("{NAMESPACE}/")) else {
+    return Answer::refusal(format!("this executable holds no entry {}", handed.entry));
+  };
+
+  if !handed.session.capabilities.contains(required_capability(entry)) {
+    return Answer::refusal(if required_capability(entry) == USERS_CAPABILITY {
+      NO_USERS_CAPABILITY
+    } else {
+      NO_CAPABILITY
+    });
   }
 
   if handed.session.caller.holder_name.trim().is_empty() {
     return Answer::refusal(NO_HOLDER);
   }
 
-  let Some(entry) = handed.entry.strip_prefix(&format!("{NAMESPACE}/")) else {
-    return Answer::refusal(format!("this executable holds no entry {}", handed.entry));
-  };
   let nodes = match &ground.nodes {
     Ok(nodes) => nodes,
     Err(why) => return Answer::refusal(format!("the node service cannot be named: {why}")),
@@ -320,6 +352,18 @@ pub async fn answer(handed: &Handed, ground: &Ground) -> Answer {
 
         return removal(nodes, ground, caller, reached.machine_owner.as_deref(), remove).await;
       }
+      Err(refusal) => return refusal,
+    },
+    "node_users_list" => match read::<Named>(arguments) {
+      Ok(named) => return users_list(nodes, ground, caller, &named.name).await,
+      Err(refusal) => return refusal,
+    },
+    "node_users_add" => match read::<SetUser>(arguments) {
+      Ok(set) => return user_change(nodes, ground, caller, &set, true).await,
+      Err(refusal) => return refusal,
+    },
+    "node_users_remove" => match read::<SetUser>(arguments) {
+      Ok(set) => return user_change(nodes, ground, caller, &set, false).await,
       Err(refusal) => return refusal,
     },
     _ => return Answer::refusal(format!("this executable holds no entry {}", handed.entry)),
@@ -431,6 +475,114 @@ async fn change(nodes: &NodeClient, ground: &Ground, caller: &caller::Session, s
   match nodes.change_node(&set.name, &changes).await {
     Ok(node) => shown(&node),
     Err(error) => refused(&error),
+  }
+}
+
+/// The account service, or the refusal saying it cannot be asked.
+fn account_service(ground: &Ground) -> Result<&Owners, Answer> {
+  ground
+    .owners
+    .as_ref()
+    .map_err(|why| Answer::refusal(format!("the account service cannot be asked: {why}")))
+}
+
+/// Whether the node stands in the list, as the node service answers it: a service user is written only on a
+/// listed node, and the judgement has already let the caller onto the name.
+async fn listed(nodes: &NodeClient, name: &str) -> Result<(), Answer> {
+  match nodes.node(name).await {
+    Ok(_) => Ok(()),
+    Err(error) => Err(refused(&error)),
+  }
+}
+
+/// The service users of `name` as the account service answers them: the accounts and units assigned to use the
+/// services that run on the node the caller governs — its owner, or its administrators where the platform owns
+/// it (docs/nodes.md, 「Who reaches a node」).
+async fn users_list(nodes: &NodeClient, ground: &Ground, caller: &caller::Session, name: &str) -> Answer {
+  if let Err(why) = judge(caller, name, ground.agency.as_ref(), ground.owners.as_ref()).await {
+    return Answer::refusal(why);
+  }
+
+  if let Err(refusal) = listed(nodes, name).await {
+    return refusal;
+  }
+
+  let owners = match account_service(ground) {
+    Ok(owners) => owners,
+    Err(refusal) => return refusal,
+  };
+
+  match owners.members_of(name).await {
+    Ok(subjects) => {
+      let text = if subjects.is_empty() {
+        format!("no one is assigned to the services on {name}")
+      } else {
+        subjects.join("\n")
+      };
+
+      Answer::said(text, json!({ "items": subjects }))
+    }
+    Err(why) => Answer::refusal(why),
+  }
+}
+
+/// Writes `subject` as a service user of `name`, or takes it off again. The caller governs the node: its owner
+/// where a person or a unit owns it, its administrators where the platform does; a node nobody owns governs
+/// nothing and reaches nobody (docs/nodes.md, 「Who reaches a node」).
+async fn user_change(
+  nodes: &NodeClient,
+  ground: &Ground,
+  caller: &caller::Session,
+  set: &SetUser,
+  assign: bool,
+) -> Answer {
+  if let Err(why) = judge(caller, &set.name, ground.agency.as_ref(), ground.owners.as_ref()).await {
+    return Answer::refusal(why);
+  }
+
+  if !is_service_subject(&set.subject) {
+    return Answer::refusal(format!(
+      "`{}` is no service subject; one is `user:<id>`, an account, or `unit:<id>`, an organisation unit, as \
+       the account service names them",
+      set.subject
+    ));
+  }
+
+  if let Err(refusal) = listed(nodes, &set.name).await {
+    return refusal;
+  }
+
+  let owners = match account_service(ground) {
+    Ok(owners) => owners,
+    Err(refusal) => return refusal,
+  };
+  let wrote = if assign {
+    owners.grant_member(&set.name, &set.subject).await
+  } else {
+    owners.revoke_member(&set.name, &set.subject).await
+  };
+
+  match wrote {
+    Ok(()) => {
+      let said = if assign {
+        format!(
+          "{} may use the services on {} now: {MEMBER} on {}",
+          set.subject,
+          set.name,
+          node_object(&set.name)
+        )
+      } else {
+        format!(
+          "{} is no longer a service user of {}: no {MEMBER} relation of it stands on {}",
+          set.subject,
+          set.name,
+          node_object(&set.name)
+        )
+      };
+
+      Answer::said(said, json!({ "name": set.name, "subject": set.subject, "member": assign }))
+    }
+    Err(why) => Answer::refusal(why),
   }
 }
 

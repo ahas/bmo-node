@@ -2,20 +2,24 @@
 
 `bmo/node_list`, `bmo/node_show`, `bmo/node_add`, `bmo/node_set` and `bmo/node_remove` read and change the node
 list: the machines the platform reaches, each an ssh node or a hub node, an agent attached to a jake hub.
+`bmo/node_users_list`, `bmo/node_users_add` and `bmo/node_users_remove` govern each node's service users: the
+accounts and units assigned to use the services that run on it.
 
 ## Who may call them
 
-Every call is judged by node ownership, the one rule that reaches a node: the account service is asked whether
-your account holds `owner` on the node the call names, before the node service is asked, and the call goes
-through where it does and on nothing else. A session lists, shows, changes and removes the nodes its own account
-owns and nothing of anyone else's; no grant or standing reaches a node by itself. A registration names a node
-nobody owns yet, so it stands only for an account the account service answers as holding `editor` on the node list,
-`node/list:nodes`. Where
-agency or the account service cannot be read nothing goes through.
+Every call is judged by node ownership, the one rule that reaches a node: the account service is asked for the
+node the call names, before the node service is asked, and the call goes through where your account holds
+`owner` on a node a person or a unit owns, or `admin` on one the platform owns — `system:root` its owner — and
+on nothing else. A node nobody owns is reached by nobody. A session lists, shows, changes and removes the nodes
+its own account owns and nothing of anyone else's; no grant or standing reaches a node by itself. A registration
+names a node nobody owns yet, so it stands only for an account the account service answers as holding `editor`
+on the node list, `node/list:nodes`. Where agency or the account service cannot be read nothing goes through.
 
-The entries stand behind the `nodes.manage` capability, which is only where the tool host lets a session reach
-this tool and says nothing of whose nodes a call changes. A person's own node records, which nodes an account
-stands on and which is its default, are agency's, through its person-node entries.
+The node entries stand behind the `nodes.manage` capability and the service-user entries behind the chat line's
+`room.tools`, so an ordinary owner governs the service users of their own node without the administrator's reach
+to the list. A capability is only where the tool host lets a session reach the entries and says nothing of whose
+nodes a call changes. A person's own node records, which nodes an account stands on and which is its default,
+are agency's, through its person-node entries.
 
 ## A node's name and its label
 
@@ -45,6 +49,13 @@ stands on and which is its default, are agency's, through its person-node entrie
   "Remove it", call again with the same name and `approval` set to the question's number. A hub node's agent is
   sent a leave first unless `leave` is false, which has it depart its machine. Either way the removal holds: the
   node stays off the list while its agent keeps attaching, and only registering the agent again brings it back.
+- `node_users_list` takes `name` and answers the node's service users, `user:<id>` and `unit:<id>`, one a line.
+- `node_users_add` takes `name` and `subject`, and assigns that account or unit to use the services that run on
+  the node; `node_users_remove` takes `name` and `subject` and takes the assignment off. A subject is
+  `user:<id>`, an account, or `unit:<id>`, an organisation unit whose people the account service reaches. Only a
+  node with an owner takes assignments, and only its governor makes them: its owner, or its administrators where
+  the platform owns it. A service user uses the services on the node — a run and a file transfer made for them
+  pass — and reaches the node no further than that: assigning is the governor's path, not theirs.
 
 ## How a call answers
 

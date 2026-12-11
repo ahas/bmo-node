@@ -156,30 +156,45 @@ pub async fn change(service: Shared, Path(name): Path<String>, bytes: Bytes) -> 
 
 pub async fn remove(service: Shared, Path(name): Path<String>, uri: Uri) -> Done {
   let asked: NodeRemoveQuery = query(&uri)?;
+  let node = service.store.node(&name)?.ok_or_else(|| Reply::no_node(&name))?;
 
   // A hub node whose agent is still attached would come back on the next pass, so its agent is sent a leave
   // through its hub first, and nothing is removed where the hub does not take it (docs/nodes.md).
-  if asked.leave == Some(true) {
-    let Some(node) = service.store.node(&name)? else {
-      return Err(Reply::no_node(&name));
+  if let (true, Some(agent), Some(url)) =
+    (asked.leave == Some(true), node.agent.as_deref(), node.hub_url.as_deref())
+  {
+    let hub = service
+      .store
+      .hubs()?
+      .into_iter()
+      .find(|hub| hub.url == url)
+      .ok_or_else(|| Reply::new(ErrorCode::Conflict, format!("no listed hub is at {url}")))?;
+    let target = node_check::rows::Hub {
+      url: hub.url,
+      token_file: hub.token_file,
     };
 
-    if let (Some(agent), Some(url)) = (node.agent.as_deref(), node.hub_url.as_deref()) {
-      let hub = service
-        .store
-        .hubs()?
-        .into_iter()
-        .find(|hub| hub.url == url)
-        .ok_or_else(|| Reply::new(ErrorCode::Conflict, format!("no listed hub is at {url}")))?;
-      let target = node_check::rows::Hub {
-        url: hub.url,
-        token_file: hub.token_file,
-      };
+    node_check::hub::leave(&service.machine, &target, agent)
+      .await
+      .map_err(|why| Reply::new(ErrorCode::Conflict, why))?;
+  }
 
-      node_check::hub::leave(&service.machine, &target, agent)
-        .await
-        .map_err(|why| Reply::new(ErrorCode::Conflict, why))?;
-    }
+  // The tuples this service wrote on the node's object — its service users and the platform's own owner — go
+  // with the node, so a name taken up again by another machine carries none of them over. The owners agency
+  // wrote for a person or a unit are agency's. Where the account service cannot be reached the removal is
+  // refused and the node stays listed with its relations whole (docs/nodes.md, 「Who reaches a node」).
+  if let Some(relations) = &service.relations {
+    relations
+      .clear_node(&service.machine.http_to(&relations.check_address()), &name)
+      .await
+      .map_err(|why| {
+        Reply::new(
+          ErrorCode::UpstreamFailed,
+          format!(
+            "The relations written for the node {name} could not be cleared, so it stays listed: {why}."
+          ),
+        )
+      })?;
   }
 
   if !service.store.remove_node(&name)? {

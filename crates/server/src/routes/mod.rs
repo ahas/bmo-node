@@ -210,7 +210,7 @@ pub async fn let_through(
   };
   let reached = Reached { node, road };
 
-  owned(service, name, account, doing).await?;
+  serves(service, name, account, doing).await?;
 
   Ok(reached)
 }
@@ -246,30 +246,34 @@ fn let_in(node: &Node, caller: &str, doing: Doing) -> Result<(), Reply> {
   )))
 }
 
-/// Whether the account owns the node, as the account service's relations answer it, or the refusal saying it
-/// does not (docs/nodes.md, 「Who reaches a node」).
-async fn owned(service: &Service, node: &str, account: &str, doing: Doing) -> Result<(), Reply> {
+/// Whether the account owns the node or stands among its service users, as the account service's relations
+/// answer it, or the refusal saying it does neither (docs/nodes.md, 「Who reaches a node」).
+async fn serves(service: &Service, node: &str, account: &str, doing: Doing) -> Result<(), Reply> {
   let Some(relations) = &service.relations else {
     return Err(forbidden(format!(
       "No account service is configured to say who owns the node {node}, so {} is let through.",
       doing.none()
     )));
   };
-  let owns = relations
-    .owns(&service.machine.http_to(&relations.check_address()), account, node)
+  let holds = relations
+    .serves(&service.machine.http_to(&relations.check_address()), account, node)
     .await
     .map_err(|why| {
-      upstream(format!("Whether account {account} owns the node {node} could not be read: {why}."))
+      upstream(format!(
+        "Whether account {account} owns the node {node} or stands among its service users could not be read: \
+         {why}."
+      ))
     })?;
 
-  if owns {
+  if holds {
     return Ok(());
   }
 
   Err(forbidden(format!(
-    "Account {account} does not own the node {node}: the account service holds no {} relation of it on {}, so {} \
-     is made on it.",
+    "Account {account} neither owns the node {node} nor stands among its service users: the account service \
+     holds no {} or {} relation of it on {}, so {} is made on it.",
     relations::OWNER,
+    relations::MEMBER,
     relations::node_object(node),
     doing.none()
   )))

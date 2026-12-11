@@ -189,13 +189,27 @@ async fn download(
   }
 }
 
-/// The account service's relation check: every node is account 4's, and the node a check named is kept.
-async fn check(State(asked): State<Asked>, headers: HeaderMap, body: axum::Json<Value>) -> Response {
-  let object = body["object"].as_str().unwrap_or_default();
-  let node = object.strip_prefix("agency/node:").unwrap_or(object).to_owned();
-  let allowed = body["subject"] == "user:4" && body["relation"] == "owner";
+/// The account service's batched relation check: every node is account 4's and account 7's service user, and
+/// the node a check named is kept.
+async fn checks(State(asked): State<Asked>, headers: HeaderMap, body: axum::Json<Value>) -> Response {
+  let asked_items = body["checks"].as_array().cloned().unwrap_or_default();
+  let node = asked_items
+    .first()
+    .and_then(|one| one["object"].as_str())
+    .and_then(|object| object.strip_prefix("agency/node:"))
+    .unwrap_or_default()
+    .to_owned();
 
   asked.reads.lock().unwrap().push((node, bearer(&headers)));
+
+  let allowed: Vec<bool> = asked_items
+    .iter()
+    .map(|one| {
+      (one["subject"] == "user:4" && one["relation"] == "owner")
+        || (one["subject"] == "user:7" && one["relation"] == "member")
+    })
+    .collect();
+
   axum::Json(json!({ "allowed": allowed })).into_response()
 }
 
@@ -212,7 +226,7 @@ async fn stand() -> Moved {
   let app = Router::new()
     .route("/upload", post(upload))
     .route("/download", post(download))
-    .route("/relations/check", post(check))
+    .route("/relations/checks", post(checks))
     .with_state(asked.clone());
   let listener = tokio::net::TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))).await.unwrap();
   let url = format!("http://{}", listener.local_addr().unwrap());
@@ -437,9 +451,25 @@ async fn a_caller_the_node_does_not_let_on_and_a_person_whose_node_it_is_not_are
   let body = moved.refusal(&bytes);
 
   assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
-  assert!(body["error"].as_str().unwrap().contains("Account 5 does not own the node"), "{body}");
+  assert!(
+    body["error"]
+      .as_str()
+      .unwrap()
+      .contains("Account 5 neither owns the node node-a nor stands among its service users"),
+    "{body}"
+  );
   assert!(moved.asked.puts.lock().unwrap().is_empty());
   assert!(moved.asked.takes.lock().unwrap().is_empty());
+}
+
+/// A file transfer passes for a node's service users beside its owners (docs/nodes.md, 「Who reaches a
+/// node」).
+#[tokio::test]
+async fn a_service_user_of_the_node_may_have_a_file_moved_for_them() {
+  let moved = stand().await;
+  let (status, body) = moved.put(TESTER.1, NODE, "7", PATH, FILE).await;
+
+  assert_eq!(status, StatusCode::OK, "{body}");
 }
 
 #[tokio::test]

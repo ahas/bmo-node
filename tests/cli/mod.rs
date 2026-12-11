@@ -4,6 +4,7 @@
 
 mod list;
 mod nouns;
+mod ownership;
 mod setup;
 mod store_rules;
 mod verbs;

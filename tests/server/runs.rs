@@ -73,13 +73,27 @@ async fn exec(
   ([("content-type", "text/event-stream")], Body::from(stream)).into_response()
 }
 
-/// The account service's relation check: every node is account 4's, and the node a check named is kept.
-async fn check(State(asked): State<Asked>, headers: HeaderMap, body: axum::Json<Value>) -> Response {
-  let object = body["object"].as_str().unwrap_or_default();
-  let node = object.strip_prefix("agency/node:").unwrap_or(object).to_owned();
-  let allowed = body["subject"] == "user:4" && body["relation"] == "owner";
+/// The account service's batched relation check: every node is account 4's and account 7's service user, and
+/// the node a check named is kept.
+async fn checks(State(asked): State<Asked>, headers: HeaderMap, body: axum::Json<Value>) -> Response {
+  let asked_items = body["checks"].as_array().cloned().unwrap_or_default();
+  let node = asked_items
+    .first()
+    .and_then(|one| one["object"].as_str())
+    .and_then(|object| object.strip_prefix("agency/node:"))
+    .unwrap_or_default()
+    .to_owned();
 
   asked.reads.lock().unwrap().push((node, bearer(&headers)));
+
+  let allowed: Vec<bool> = asked_items
+    .iter()
+    .map(|one| {
+      (one["subject"] == "user:4" && one["relation"] == "owner")
+        || (one["subject"] == "user:7" && one["relation"] == "member")
+    })
+    .collect();
+
   axum::Json(json!({ "allowed": allowed })).into_response()
 }
 
@@ -96,7 +110,7 @@ async fn stand() -> Ran {
   let asked = Asked::default();
   let app = Router::new()
     .route("/exec", post(exec))
-    .route("/relations/check", post(check))
+    .route("/relations/checks", post(checks))
     .with_state(asked.clone());
   let listener = tokio::net::TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))).await.unwrap();
   let url = format!("http://{}", listener.local_addr().unwrap());
@@ -190,8 +204,25 @@ async fn a_caller_the_node_does_not_let_on_and_a_person_whose_node_it_is_not_are
   let (status, body) = ran.run(GRANTED.1, &ran.node, "5").await;
 
   assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
-  assert!(body["error"].as_str().unwrap().contains("Account 5 does not own the node"), "{body}");
+  assert!(
+    body["error"]
+      .as_str()
+      .unwrap()
+      .contains("Account 5 neither owns the node pc-four nor stands among its service users"),
+    "{body}"
+  );
   assert!(ran.asked.execs.lock().unwrap().is_empty());
+}
+
+/// A run and a file transfer pass for a node's service users beside its owners: the assigned people use the
+/// services that run on the node (docs/nodes.md, 「Who reaches a node」).
+#[tokio::test]
+async fn a_service_user_of_the_node_may_have_a_run_made_for_them() {
+  let ran = stand().await;
+  let (status, body) = ran.run(GRANTED.1, &ran.node, "7").await;
+
+  assert_eq!(status, StatusCode::OK, "{body}");
+  assert_eq!(body["stdout"], "hello\n");
 }
 
 #[tokio::test]
@@ -225,7 +256,7 @@ async fn a_node_the_service_does_not_hold_is_not_found() {
 async fn a_relation_check_that_fails_names_what_it_answered_and_an_account_naming_no_user_holds_nothing() {
   let app = Router::new()
     .route(
-      "/refused/relations/check",
+      "/refused/relations/checks",
       post(|| async {
         (
           axum::http::StatusCode::BAD_REQUEST,
@@ -234,7 +265,7 @@ async fn a_relation_check_that_fails_names_what_it_answered_and_an_account_namin
       }),
     )
     .route(
-      "/shapeless/relations/check",
+      "/shapeless/relations/checks",
       post(|| async { axum::Json(json!({ "subject": "user:4" })) }),
     );
   let listener = tokio::net::TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))).await.unwrap();
@@ -250,18 +281,18 @@ async fn a_relation_check_that_fails_names_what_it_answered_and_an_account_namin
     token_file: token_file.clone(),
   };
   let http = reqwest::Client::new();
-  let refused = relations("refused").owns(&http, "4", AGENT).await;
-  let shapeless = relations("shapeless").owns(&http, "4", AGENT).await;
-  let nameless = relations("nowhere").owns(&http, "tester", AGENT).await;
+  let refused = relations("refused").serves(&http, "4", AGENT).await;
+  let shapeless = relations("shapeless").serves(&http, "4", AGENT).await;
+  let nameless = relations("nowhere").serves(&http, "tester", AGENT).await;
 
   served.abort();
   assert_eq!(
     refused,
-    Err("the account service answered the relation check 400: a subject is required".to_owned())
+    Err("the account service answered the relation checks 400: a subject is required".to_owned())
   );
   assert_eq!(
     shapeless,
-    Err(r#"the account service answered the relation check no allowed: {"subject":"user:4"}"#.to_owned())
+    Err(r#"the account service answered the relation checks no allowed: {"subject":"user:4"}"#.to_owned())
   );
   assert_eq!(nameless, Ok(false));
 }
