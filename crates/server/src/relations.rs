@@ -35,6 +35,9 @@ pub fn user(account: &str) -> Option<String> {
 pub struct Relations {
   pub url: String,
   pub token_file: PathBuf,
+  /// The key this service calls the account service under, which a question carries beside the token; none for a
+  /// hosted tool, which asks under the token alone.
+  pub key: Option<String>,
 }
 
 // What a name is escaped by in a path segment or a query value: every character but the ones RFC 3986 leaves
@@ -134,10 +137,14 @@ impl Relations {
       format!("the account service's token file {} cannot be read", self.token_file.display())
     })?;
     let address = format!("{}/relations/{what}", self.url.trim_end_matches('/'));
-    let answer = http
-      .post(address)
-      .bearer_auth(token.trim())
-      .json(&question)
+    let mut ask = http.post(address).bearer_auth(token.trim()).json(&question);
+
+    // Under the key of this service where the data root holds one; the account service still takes the token.
+    if let Some(key) = self.key.as_deref() {
+      ask = ask.header(bmo_chain::CALLER_KEY, key);
+    }
+
+    let answer = ask
       .send()
       .await
       .map_err(|why| format!("the account service did not answer the relation {what}: {why}"))?;

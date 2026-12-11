@@ -231,6 +231,7 @@ impl Config {
     self.relations.as_ref().map(|relations| Relations {
       url: relations.url.clone(),
       token_file: home_path(&relations.token_file),
+      key: None,
     })
   }
 

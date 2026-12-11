@@ -252,6 +252,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bmo-chain"
+version = "0.0.0"
+dependencies = [
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+ "toml",
+]
+
+[[package]]
 name = "bmo-node-client"
 version = "0.0.0"
 dependencies = [
@@ -1470,6 +1481,7 @@ version = "0.0.0"
 dependencies = [
  "axum",
  "bmo-app-transport",
+ "bmo-chain",
  "bmo-node-client",
  "bmo-node-plugin",
  "chrono",

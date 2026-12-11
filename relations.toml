@@ -1,0 +1,105 @@
+# The relations the node service's design allows, declared on the account service as the service starts (docs/api.md,
+# 「Who may call」). A unit that calls under a key is judged on the kind of route it calls: reads ask `viewer`, every
+# other method `editor`, which also views. The objects are `node/list:nodes` (the list, the checks and the hubs),
+# `node/node:<name>` (a node's login and what is run or moved on it), `node/machine:<name>` (a machine's hardware),
+# `node/stream:events` and `node/health:root`. A run or a file transfer is made for a person, so its caller is judged
+# acting for them: it must hold `act_for` on `node/user:<id>` and the person must hold `editor` on the node, which
+# the node's owner does. The owner of every node, a person's own PC or `system:root` for a machine of the platform,
+# is written by the service itself on the node's object as the list moves.
+
+[[relation]]
+subject = "service:web"
+relation = "editor"
+object = "node/list:nodes"
+why = "The console lists the nodes, registers, changes and removes them and runs the checks."
+
+[[relation]]
+subject = "service:web"
+relation = "editor"
+object = "node/machine:*"
+why = "The console reads every machine's hardware and changes a machine."
+
+[[relation]]
+subject = "service:web"
+relation = "viewer"
+object = "node/stream:events"
+why = "The console reads the node events for its screens."
+
+[[relation]]
+subject = "service:agency"
+relation = "editor"
+object = "node/list:nodes"
+why = "The supervisors' host reads the node list and writes the nodes it places agents on."
+
+[[relation]]
+subject = "service:agency"
+relation = "editor"
+object = "node/node:*"
+why = "The supervisors' host runs commands and moves files on a person's node, and reads a node's login."
+
+[[relation]]
+subject = "service:agency"
+relation = "act_for"
+object = "node/user:*"
+why = "The supervisors' host makes a run or a file transfer for the person whose node it is."
+
+[[relation]]
+subject = "service:arbiter"
+relation = "editor"
+object = "node/list:nodes"
+why = "The card arbiter's master lists the nodes and writes a node's role."
+
+[[relation]]
+subject = "service:arbiter"
+relation = "editor"
+object = "node/node:*"
+why = "The card arbiter's master runs commands on hub nodes and reads a node's login."
+
+[[relation]]
+subject = "service:arbiter"
+relation = "act_for"
+object = "node/user:*"
+why = "The card arbiter's master makes a run for the person whose node it is."
+
+[[relation]]
+subject = "service:discord"
+relation = "editor"
+object = "node/node:*"
+why = "The discord provider runs a person's calls on their node."
+
+[[relation]]
+subject = "service:discord"
+relation = "act_for"
+object = "node/user:*"
+why = "The discord provider makes a run for the person whose node it is."
+
+[[relation]]
+subject = "service:testbed"
+relation = "viewer"
+object = "node/health:root"
+why = "The testbed waits on the node service's health after a deployment."
+
+[[relation]]
+subject = "system:root"
+relation = "owner"
+object = "node/stream:events"
+why = "The platform owns the event stream the console's notices read."
+
+# no relation: the owner of each node is written by the service at run time on `node/node:<name>`, not declared here:
+# a person for their own PC, `system:root` for a machine of the platform.
+# no relation: a jake hub is an outside program an agent attaches to; the service reads the hub's control token from
+# its token file for each request, and the hub checks no owner (docs/nodes.md, 「Runs」).
+# no relation: the tunnel door, llm-bridge, is an SSH forward that a node's tunnel dials in by with a key file another
+# installer adds; it is no call between two units of the platform (docs/llm-bridge.md).
+# no relation: the hosted tools `node_exec` and `node_list` run inside an agent's session and call this service under
+# the service token read from `env/node.toml`; the account they act for is judged by the account service's relations.
+# no relation: a caller with a token of its own, declared in `env/node-callers`, and a unit that has no key yet hold
+# the service token or its own caller token, which this service still takes until the tokens are removed.
+# no relation: the personal screens, the card master and the voice unit read the node list under the service token
+# until they call under a key.
+# no relation: `bmo-node health` and the harness plugin's MCP server read the service's own configuration for the token,
+# operator commands on the host.
+# no relation: a machine's own readings reach the service through the probe's ssh road or its hub, under the node's own
+# login, an outgoing call to a machine that is no principal of the platform.
+# no relation: the account service is asked under its own server token and this service's key; the relations check
+# of an account that owns a node stays on `agency/node:<name>` for a caller with a token.

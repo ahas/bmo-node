@@ -28,7 +28,7 @@ fn broke(node: &str, broke: &Broke) -> Reply {
 pub async fn run(
   service: Shared,
   Path(name): Path<String>,
-  Extension(Caller(caller)): Extension<Caller>,
+  Extension(caller): Extension<Caller>,
   bytes: Bytes,
 ) -> Answer<Run> {
   let asked: RunAsk = body(&bytes)?;

@@ -68,6 +68,7 @@ impl Stage {
       owners: Ok(Owners::new(Relations {
         url: url.clone(),
         token_file: keys.path().join("relations.token"),
+        key: None,
       })),
       questions: Ok(Questions::new(&url, "job-token")),
     };

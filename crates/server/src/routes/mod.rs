@@ -23,6 +23,7 @@ use store::nodes::Node;
 use subtle::ConstantTimeEq;
 
 use crate::Service;
+use crate::keys;
 use crate::relations;
 use crate::reply::Reply;
 
@@ -37,16 +38,21 @@ const FILE: &str = "/nodes/{nodeName}/file";
 /// The routes a caller calls as itself, with its own token (docs/api.md, 「Wire format」).
 const AS_CALLER: [&str; 2] = [RUNS, FILE];
 
-/// Who a token names: the service's own token names no caller, and a caller's names that caller.
+/// Who a bearer names: the service's own token names no caller, a caller's names that caller, and any other is
+/// taken for the key of a unit, which the account service says whose it is.
 enum Bearer {
   Service,
   Caller(String),
+  Key(String),
 }
 
-/// The caller a route is called as, named by its own token. The middleware mints it, and only the routes
-/// `AS_CALLER` holds read it.
+/// The caller a route is called as: named by its own token, or by a key whose unit the account service judges. The
+/// middleware mints it, and only the routes `AS_CALLER` holds read it.
 #[derive(Clone)]
-pub struct Caller(pub String);
+pub enum Caller {
+  Token(String),
+  Key(String),
+}
 
 /// What a caller does on a node behind its own token, as a refusal names it.
 #[derive(Clone, Copy)]
@@ -130,7 +136,7 @@ async fn bearer(State(service): Shared, mut request: Request, next: Next) -> Res
     .get(header::AUTHORIZATION)
     .and_then(|value| value.to_str().ok())
     .and_then(|value| value.strip_prefix("Bearer "));
-  let bearer = given.and_then(|given| {
+  let bearer = given.filter(|given| !given.is_empty()).and_then(|given| {
     if same(given, &service.token) {
       return Some(Bearer::Service);
     }
@@ -140,6 +146,7 @@ async fn bearer(State(service): Shared, mut request: Request, next: Next) -> Res
       .iter()
       .find(|caller| same(given, &caller.token))
       .map(|caller| Bearer::Caller(caller.name.clone()))
+      .or_else(|| service.keys.as_ref().map(|_| Bearer::Key(given.to_owned())))
   });
   let Some(bearer) = bearer else {
     return Reply::new(ErrorCode::Unauthorized, "the token is missing or wrong").into_response();
@@ -149,7 +156,26 @@ async fn bearer(State(service): Shared, mut request: Request, next: Next) -> Res
 
   match (as_caller, bearer) {
     (true, Bearer::Caller(name)) => {
-      request.extensions_mut().insert(Caller(name));
+      request.extensions_mut().insert(Caller::Token(name));
+    }
+    (true, Bearer::Key(key)) => {
+      // Whose key it is is asked before the route reads anything; what the unit may do on the node is judged
+      // with the person the call is made for.
+      if let Err(refusal) = known(&service, &key).await {
+        return refusal.into_response();
+      }
+
+      request.extensions_mut().insert(Caller::Key(key));
+    }
+    (false, Bearer::Key(key)) => {
+      // A path no route answers is let on to the answer saying so; any other route asks the account service.
+      if let Some(route) = route.as_deref() {
+        let asked = keys::asked(request.method(), route, request.uri().path());
+
+        if let Err(refusal) = judged(&service, &key, &asked.object, asked.relation, None).await {
+          return refusal.into_response();
+        }
+      }
     }
     (true, Bearer::Service) => {
       return Reply::new(
@@ -172,12 +198,58 @@ async fn bearer(State(service): Shared, mut request: Request, next: Next) -> Res
   next.run(request).await
 }
 
+/// Whether the unit the key belongs to holds `relation` on `object`, acting for `person` where one is named, as the
+/// account service says; the refusal where it holds nothing, the key is unknown or the account service does not
+/// answer.
+async fn judged(
+  service: &Service,
+  key: &str,
+  object: &str,
+  relation: &str,
+  person: Option<&str>,
+) -> Result<(), Reply> {
+  let Some(keys) = &service.keys else {
+    return Err(Reply::new(ErrorCode::Unauthorized, "the token is missing or wrong"));
+  };
+  let verdict = keys.judge(key, relation, object, person).await.map_err(|why| {
+    upstream(format!("Whether the key holds {relation} on {object} could not be read: {why}."))
+  })?;
+
+  match verdict.caller {
+    Some(_) if verdict.holds => Ok(()),
+    _ => Err(forbidden(format!(
+      "The key does not hold {relation} on {object}{}.",
+      match person {
+        Some(person) => format!(" for {person}"),
+        None => String::new(),
+      }
+    ))),
+  }
+}
+
+/// The refusal where the account service knows no unit by the key.
+async fn known(service: &Service, key: &str) -> Result<(), Reply> {
+  let Some(keys) = &service.keys else {
+    return Err(Reply::new(ErrorCode::Unauthorized, "the token is missing or wrong"));
+  };
+  let verdict = keys
+    .judge(key, "viewer", &format!("{}/health:root", keys::NAMESPACE), None)
+    .await
+    .map_err(|why| upstream(format!("Whose the key is could not be read: {why}.")))?;
+
+  match verdict.caller {
+    Some(_) => Ok(()),
+    None => Err(forbidden("The key is no unit's.")),
+  }
+}
+
 /// What a run and a file transfer check of a node and its caller, in the order docs/api.md states, before
-/// the hub is asked anything (「Runs」 and 「File transfer」).
+/// the hub is asked anything (「Runs」 and 「File transfer」). A key is judged first, by the account service, on the
+/// node's own object for the person the call is made for.
 pub async fn let_through(
   service: &Service,
   name: &str,
-  caller: &str,
+  caller: &Caller,
   account: &str,
   doing: Doing,
 ) -> Result<Reached, Reply> {
@@ -185,7 +257,17 @@ pub async fn let_through(
   let named = node.name.clone();
   let name = named.as_str();
 
-  let_in(&node, caller, doing)?;
+  if let Caller::Key(key) = caller {
+    let person = relations::user(account).ok_or_else(|| {
+      forbidden(format!("Account {account} names no user, so {} is made on {name}.", doing.none()))
+    })?;
+
+    judged(service, key, &keys::node_object(name), "editor", Some(&person)).await?;
+  }
+
+  if let Caller::Token(caller) = caller {
+    let_in(&node, caller, doing)?;
+  }
 
   let road = if node.kind == NodeKind::Hub {
     Road::Hub {
@@ -210,7 +292,10 @@ pub async fn let_through(
   };
   let reached = Reached { node, road };
 
-  owned(service, name, account, doing).await?;
+  // A key was judged on the node's own object above; a token's account is judged on the object agency files.
+  if matches!(caller, Caller::Token(_)) {
+    owned(service, name, account, doing).await?;
+  }
 
   Ok(reached)
 }

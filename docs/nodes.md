@@ -170,6 +170,8 @@ service's API (`docs/api.md`); nothing else keeps a list of its own.
   `bmo node person set <account> <node> --default true`.
 - **Adding a node to the list** through the hosted tools is judged on the list itself, `editor` on the object
   `node/list:nodes`, since no owner stands on a node before it is listed (`docs/tools.md`, 「The node tools」).
+- **A unit calling under a key is judged on the node's own object,** `node/node:<name>`, for the person the call is
+  made for (`docs/api.md`, 「Who may call」); the service writes each node's owner there.
 - **Where no account service is configured,** no node is anyone's and no run and no file transfer is let
   through.
 

@@ -243,6 +243,7 @@ async fn an_access_read_or_a_relation_check_that_fails_lets_nobody_through() {
   let owners = node_exec_tool::caller::Owners::new(node_server::relations::Relations {
     url: url.clone(),
     token_file: home.path().join("relations.token"),
+    key: None,
   });
   let caller = session("pc-agent", &[]);
   let failed = judge(&caller, "pc-four", Ok(&agency), Ok(&owners)).await;

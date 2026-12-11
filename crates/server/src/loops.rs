@@ -15,6 +15,7 @@ use tokio::task::JoinHandle;
 
 use crate::Service;
 use crate::events::Events;
+use crate::keys;
 use crate::machines::publish_changed;
 
 /// How often each loop runs, and a node check pass starts.
@@ -106,6 +107,40 @@ pub fn start(service: Arc<Service>) -> Result<Vec<JoinHandle<()>>, String> {
       tokio::time::sleep(MINUTE).await;
     }
   }));
+
+  if let Some(keys) = service.keys.clone() {
+    let keeping = service.clone();
+
+    // The relations of the design declared, then each node's owner kept as a relation on the node's object, now and
+    // each time the list moves; a step the account service does not answer is asked again after a pause.
+    tasks.push(tokio::spawn(async move {
+      println!("bmo-node: {}", keys.declare().await);
+
+      loop {
+        let nodes = match keeping.store.nodes() {
+          Ok(nodes) => nodes,
+          Err(why) => {
+            eprintln!("bmo-node: the nodes could not be read to keep their owners: {why}");
+            tokio::time::sleep(MINUTE).await;
+            continue;
+          }
+        };
+
+        match keys.keep_owners(&nodes).await {
+          Ok(()) => keys.waits_for_a_move().await,
+          Err(failed) => {
+            eprintln!("bmo-node: the owners of the nodes were not kept: {}", failed.why);
+
+            if failed.retry {
+              tokio::time::sleep(keys::PAUSE).await;
+            } else {
+              keys.waits_for_a_move().await;
+            }
+          }
+        }
+      }
+    }));
+  }
 
   service.set_ready();
 

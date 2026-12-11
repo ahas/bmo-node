@@ -40,7 +40,7 @@ fn refused_here(node: &str, path: &str, why: crate::here::Failed) -> Reply {
 pub async fn upload(
   service: Shared,
   Path(name): Path<String>,
-  Extension(Caller(caller)): Extension<Caller>,
+  Extension(caller): Extension<Caller>,
   uri: Uri,
   body: Body,
 ) -> Answer<Upload> {
@@ -74,7 +74,7 @@ pub async fn upload(
 pub async fn download(
   service: Shared,
   Path(name): Path<String>,
-  Extension(Caller(caller)): Extension<Caller>,
+  Extension(caller): Extension<Caller>,
   uri: Uri,
 ) -> Result<Response, Reply> {
   let asked: DownloadQuery = query(&uri)?;

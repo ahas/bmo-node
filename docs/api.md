@@ -20,7 +20,8 @@ and refusal a non-2xx status with a body of `code` and `error`, and lists as a p
 What the service adds to it:
 
 - **Every route needs `Authorization: Bearer <token>`,** `GET /health` among them: the configured token on
-  every route but a run or a file transfer, and a caller's own token on those two routes and on no other.
+  every route but a run or a file transfer, and a caller's own token on those two routes and on no other. A unit may
+  present its key instead (「Who may call」).
 - **A field written with a question mark** may be null or left out of an answer, and may be left out of a
   request.
 - **A figure is a number in the unit its name says** (`celsius`, `watts`, `mhz`, `usedGb`, `megabytes`,
@@ -472,6 +473,27 @@ The install writes `env/node.toml` only where it does not stand, so an install m
   `bmo-`, its folder, its deploy tree's folder and its units. The originals stay. A copy is made mode 600, its
   folder 700. Each name copied is printed, never a value; a machine with no `env/testbed.env` copies nothing.
   `--dry-run` prints the names it would copy and changes nothing.
+
+## Who may call
+
+- **The service's design is `relations.toml`,** at the repository's root and compiled into the binary: each
+  `[[relation]]` is a unit that calls it, the relation it holds and why, or a `# no relation:` comment for an access
+  that is not between two units of the platform. Where `[relations]` is configured, the service declares it on the
+  account service in the background as it starts, under its key (`env/identity/node.token` of the data root, made by
+  `bmo-testbed identity node`), asking again every five seconds while the account service does not answer, and logs
+  a refusal once. With no account service configured it declares nothing and takes the tokens alone.
+- **A bearer that is no token is a key.** The account service says which unit it belongs to and whether the unit holds
+  the relation the route asks, `viewer` for a read and `editor` for any other method, on the object of the route's
+  kind: `node/list:nodes` for the nodes, the checks and the hubs, `node/node:<name>` for a node's target,
+  `node/machine:<name>` for a machine, `node/stream:events` and `node/health:root`. A key that holds nothing, or
+  that no unit owns, is `forbidden`; an account service that does not answer is `upstream-failed`.
+- **A run or a file transfer under a key is judged for the person it is made for:** the unit must hold `act_for` on
+  `node/user:<account>` and the person `editor` on `node/node:<name>`, which a node's owner holds. The node's own
+  `callers` list is not read for a key.
+- **The owner of every listed node is written by the service** as `owner` on `node/node:<name>`: the account of a
+  personal node, `system:root` for a machine of the platform. It is brought up to the list at start and each time
+  the list moves, and an owner no longer the node's, or of a node no longer listed, is taken away. The calls carry
+  the service's key. A node an organisation unit holds has no owner written here.
 
 ## Calls the node service makes
 

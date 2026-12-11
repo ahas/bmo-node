@@ -5,6 +5,7 @@ pub mod config;
 pub mod events;
 pub mod here;
 pub mod hub_nodes;
+pub mod keys;
 mod loops;
 pub mod machines;
 pub mod relations;
@@ -33,6 +34,7 @@ pub use loops::{machine_look, node_pass, start};
 
 use crate::config::Caller;
 use crate::events::Events;
+use crate::keys::Keys;
 use crate::relations::Relations;
 use crate::this_machine::ThisMachine;
 
@@ -59,6 +61,9 @@ pub struct Service {
   /// The account service's relations, asked whether a run's or a file transfer's account owns its node, where
   /// the configuration names them.
   pub relations: Option<Relations>,
+  /// The account service as it judges the units that call under a key and keeps each node's owner, where the
+  /// configuration names it.
+  pub keys: Option<Keys>,
   /// The OpenSSH, the home and the HTTP client a check runs with.
   pub machine: node_check::Machine,
   /// The road a machine is read over.
@@ -93,6 +98,7 @@ impl Service {
       scope_variable: None,
       callers: Vec::new(),
       relations: None,
+      keys: None,
       machine: node_check::Machine::local(),
       road: Hands::default().stream,
       store,
@@ -117,7 +123,11 @@ impl Service {
   /// `relations`.
   pub fn with_callers(mut self, callers: Vec<Caller>, relations: Option<Relations>) -> Self {
     self.callers = callers;
-    self.relations = relations;
+    self.keys = relations.clone().map(|relations| Keys::new(relations, self.data_root.clone()));
+    self.relations = relations.map(|relations| Relations {
+      key: self.keys.as_ref().and_then(|keys| keys.key().ok()),
+      ..relations
+    });
     self
   }
 
@@ -132,21 +142,32 @@ impl Service {
     let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
     let now = node_views(&self.store, &self.here)?;
 
+    let mut moved = false;
+
     for (name, view) in &now {
       match seen.get(name) {
-        None => self.events.publish(Change::NodeCreated(view.clone())),
+        None => {
+          moved = true;
+          self.events.publish(Change::NodeCreated(view.clone()));
+        }
         Some(before) if views::moved(before, view) => {
-          self.events.publish(Change::NodeChanged(view.clone()))
+          moved = true;
+          self.events.publish(Change::NodeChanged(view.clone()));
         }
         Some(_) => {}
       }
     }
 
     for name in seen.keys().filter(|name| !now.contains_key(*name)) {
+      moved = true;
       self.events.publish(Change::NodeDeleted(NodeKey { name: name.clone() }));
     }
 
     *seen = now;
+
+    if moved && let Some(keys) = &self.keys {
+      keys.moved();
+    }
 
     Ok(())
   }
