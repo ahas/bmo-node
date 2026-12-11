@@ -213,6 +213,14 @@ async fn checks(State(asked): State<Asked>, headers: HeaderMap, body: axum::Json
   axum::Json(json!({ "allowed": allowed })).into_response()
 }
 
+/// The account service's subjects read: every node is account 4's, except the one nobody owns.
+async fn subjects(body: axum::Json<Value>) -> Response {
+  let owners: Vec<&str> =
+    if body["object"] == "agency/node:desk-ownerless" { vec![] } else { vec!["user:4"] };
+
+  axum::Json(json!({ "subjects": owners })).into_response()
+}
+
 struct Moved {
   stood: Stood,
   asked: Asked,
@@ -227,6 +235,7 @@ async fn stand() -> Moved {
     .route("/upload", post(upload))
     .route("/download", post(download))
     .route("/relations/checks", post(checks))
+    .route("/relations/subjects", post(subjects))
     .with_state(asked.clone());
   let listener = tokio::net::TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))).await.unwrap();
   let url = format!("http://{}", listener.local_addr().unwrap());
@@ -470,6 +479,39 @@ async fn a_service_user_of_the_node_may_have_a_file_moved_for_them() {
   let (status, body) = moved.put(TESTER.1, NODE, "7", PATH, FILE).await;
 
   assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+/// A node nobody owns is reached by nobody, a service user standing on it included.
+#[tokio::test]
+async fn a_node_nobody_owns_has_no_file_moved_on_it_even_for_a_service_user_standing_on_it() {
+  let moved = stand().await;
+  let user = std::env::var("USER").expect("the tests run under a named user");
+
+  moved
+    .stood
+    .store()
+    .add_node("desk-ownerless", None, None, SshLogin::new("127.0.0.1", user.as_str()))
+    .unwrap();
+  moved.stood.store().set_callers("desk-ownerless", Some(TESTER.0.into())).unwrap();
+
+  let folder = tempfile::tempdir().unwrap();
+  let path = folder.path().join("notes.txt").display().to_string();
+  let (status, body) = moved.put(TESTER.1, "desk-ownerless", "7", &path, FILE).await;
+
+  assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+  assert!(body["error"].as_str().unwrap().contains("has no owner"), "{body}");
+
+  let (status, _, bytes) = moved.take(TESTER.1, "desk-ownerless", "7", &path).await;
+  let body = moved.refusal(&bytes);
+
+  assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+  assert!(body["error"].as_str().unwrap().contains("has no owner"), "{body}");
+  assert!(!std::path::Path::new(&path).exists());
+  assert!(
+    moved.asked.reads.lock().unwrap().is_empty(),
+    "no relation is checked for a node with no owner"
+  );
+  assert!(moved.asked.puts.lock().unwrap().is_empty());
 }
 
 #[tokio::test]

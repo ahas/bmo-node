@@ -181,7 +181,8 @@ service's API (`docs/api.md`); nothing else keeps a list of its own.
   holds `owner` or `member` on `agency/node:<node>`; where it answers no, or does not answer, the service
   refuses. A unit that works through the node service's run and file-transfer routes is judged there by the
   same relations and asks no second time.
-- **Whose node it is, is asked and not kept here.** The service posts `POST /relations/checks` of `owner` and
+- **Whose node it is, is asked and not kept here.** The service reads the node's owners with `POST
+  /relations/subjects` first and refuses a node with none, then posts `POST /relations/checks` of `owner` and
   `member` to the account service its configuration's `[relations]` names (`docs/api.md`, 「Calls the node
   service makes」) for each run and each file transfer, and holds nothing of what it answers.
 - **The owners are written by agency:** for the account a person's node is designated onto, and for the unit

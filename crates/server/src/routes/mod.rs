@@ -255,15 +255,28 @@ async fn serves(service: &Service, node: &str, account: &str, doing: Doing) -> R
       doing.none()
     )));
   };
-  let holds = relations
-    .serves(&service.machine.http_to(&relations.check_address()), account, node)
+  let http = service.machine.http_to(&relations.check_address());
+  let owners = relations
+    .owners_of(&http, node)
     .await
-    .map_err(|why| {
-      upstream(format!(
-        "Whether account {account} owns the node {node} or stands among its service users could not be read: \
+    .map_err(|why| upstream(format!("Who owns the node {node} could not be read: {why}.")))?;
+
+  if owners.is_empty() {
+    return Err(forbidden(format!(
+      "The node {node} has no owner: the account service holds no {} relation on {}, and a node nobody owns is \
+       reached by nobody, so {} is made on it.",
+      relations::OWNER,
+      relations::node_object(node),
+      doing.none()
+    )));
+  }
+
+  let holds = relations.serves(&http, account, node).await.map_err(|why| {
+    upstream(format!(
+      "Whether account {account} owns the node {node} or stands among its service users could not be read: \
          {why}."
-      ))
-    })?;
+    ))
+  })?;
 
   if holds {
     return Ok(());

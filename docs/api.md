@@ -188,9 +188,11 @@ end. It is a computation that keeps nothing: the service records no run.
   3. an ssh node is `not-a-hub-node`: it is reached over its own login with its target's `sshArgs`. The one
      ssh node a run goes to is the node that is this machine (`docs/nodes.md`, 「This machine」) whose login
      `user` is the user the service runs as, which is reached here (below);
-  4. the account service is asked in one `POST /relations/checks` whether `account` owns the node or stands
-     among its service users (`docs/nodes.md`, 「Who reaches a node」), and a node it neither owns nor serves is
-     `forbidden`, the error naming the account, the node and the object no owner or member relation stands on.
+  4. the account service is asked first whom the node's `owner` is, in a `POST /relations/subjects`, and a node
+     nobody owns is `forbidden` as one that has no owner, whoever asks; then in one `POST /relations/checks`
+     whether `account` owns the node or stands among its service users (`docs/nodes.md`, 「Who reaches a
+     node」), and a node it neither owns nor serves is `forbidden`, the error naming the account, the node and
+     the object no owner or member relation stands on.
      An account service that is not configured lets no run through and is `forbidden` saying so; one that does
      not answer, or answers something that does not read, is `upstream-failed`, the error naming the status and
      what the answer said, and never that the node is no one's.
@@ -231,9 +233,11 @@ hub's own transfer relayed: the service holds no file, no part of one, and no re
   2. a node whose `callers` do not name the caller is `forbidden`, the error naming the node and the caller;
   3. an ssh node is `not-a-hub-node`: it is reached over its own login with its target's `sshArgs`, but for
      the node that is this machine reached as the service's own user, as on a run;
-  4. the account service is asked in one `POST /relations/checks` whether `account` owns the node or stands
-     among its service users (`docs/nodes.md`, 「Who reaches a node」), and a node it neither owns nor serves is
-     `forbidden`, the error naming the account, the node and the object no owner or member relation stands on.
+  4. the account service is asked first whom the node's `owner` is, in a `POST /relations/subjects`, and a node
+     nobody owns is `forbidden` as one that has no owner, whoever asks; then in one `POST /relations/checks`
+     whether `account` owns the node or stands among its service users (`docs/nodes.md`, 「Who reaches a
+     node」), and a node it neither owns nor serves is `forbidden`, the error naming the account, the node and
+     the object no owner or member relation stands on.
      An account service that is not configured lets no transfer through and is `forbidden` saying so; one that
      does not answer, or answers something that does not read, is `upstream-failed`, the error naming the status
      and what the answer said, and never that the node is no one's.
@@ -486,7 +490,8 @@ gives:
   `POST /exec?agent=<agent>` to run a command on an agent's machine, a run's among them, and
   `POST /upload?agent=<agent>` and `POST /download?agent=<agent>` to move one file's bytes on it, a file
   transfer's among them;
-- **the account service,** for a run or a file transfer: a `POST /relations/checks` at the base address
+- **the account service,** for a run or a file transfer: a `POST /relations/subjects` of `owner` on the node's
+  object, read first so a node nobody owns is refused, then a `POST /relations/checks` at the base address
   `[relations]` names, with its token, of `{"checks": [{"subject": "user:<account>", "relation": "owner",
   "object": "agency/node:<node>"}, {…same with "relation": "member"…}]}`, answered by a JSON object whose
   `allowed` holds each answer in the order asked (`docs/nodes.md`, 「Who reaches a node」). An account that is

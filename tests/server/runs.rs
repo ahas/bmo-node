@@ -97,6 +97,14 @@ async fn checks(State(asked): State<Asked>, headers: HeaderMap, body: axum::Json
   axum::Json(json!({ "allowed": allowed })).into_response()
 }
 
+/// The account service's subjects read: every node is account 4's, except the one nobody owns.
+async fn subjects(body: axum::Json<Value>) -> Response {
+  let owners: Vec<&str> =
+    if body["object"] == "agency/node:desk-ownerless" { vec![] } else { vec!["user:4"] };
+
+  axum::Json(json!({ "subjects": owners })).into_response()
+}
+
 struct Ran {
   stood: Stood,
   asked: Asked,
@@ -111,6 +119,7 @@ async fn stand() -> Ran {
   let app = Router::new()
     .route("/exec", post(exec))
     .route("/relations/checks", post(checks))
+    .route("/relations/subjects", post(subjects))
     .with_state(asked.clone());
   let listener = tokio::net::TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))).await.unwrap();
   let url = format!("http://{}", listener.local_addr().unwrap());
@@ -223,6 +232,28 @@ async fn a_service_user_of_the_node_may_have_a_run_made_for_them() {
 
   assert_eq!(status, StatusCode::OK, "{body}");
   assert_eq!(body["stdout"], "hello\n");
+}
+
+/// A node nobody owns is reached by nobody, a service user standing on it included.
+#[tokio::test]
+async fn a_node_nobody_owns_has_no_run_made_on_it_even_for_a_service_user_standing_on_it() {
+  let ran = stand().await;
+  let store = ran.stood.store();
+
+  store
+    .add_node("desk-ownerless", None, None, SshLogin::new("127.0.0.1", own_user()))
+    .unwrap();
+  store.set_callers("desk-ownerless", Some(GRANTED.0.into())).unwrap();
+
+  let (status, body) = ran.run(GRANTED.1, "desk-ownerless", "7").await;
+
+  assert_eq!((status, body["code"].clone()), (StatusCode::FORBIDDEN, json!("forbidden")), "{body}");
+  assert!(body["error"].as_str().unwrap().contains("has no owner"), "{body}");
+  assert!(
+    ran.asked.reads.lock().unwrap().is_empty(),
+    "no relation is checked for a node with no owner"
+  );
+  assert!(ran.asked.execs.lock().unwrap().is_empty());
 }
 
 #[tokio::test]
