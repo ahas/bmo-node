@@ -207,16 +207,21 @@ async fn checks(State(asked): State<Asked>, headers: HeaderMap, body: axum::Json
     .map(|one| {
       (one["subject"] == "user:4" && one["relation"] == "owner")
         || (one["subject"] == "user:7" && one["relation"] == "member")
+        || (one["subject"] == "user:1" && one["relation"] == "admin")
     })
     .collect();
 
   axum::Json(json!({ "allowed": allowed })).into_response()
 }
 
-/// The account service's subjects read: every node is account 4's, except the one nobody owns.
+/// The account service's subjects read: every node is account 4's, except the one nobody owns and the one the
+/// platform owns.
 async fn subjects(body: axum::Json<Value>) -> Response {
-  let owners: Vec<&str> =
-    if body["object"] == "agency/node:desk-ownerless" { vec![] } else { vec!["user:4"] };
+  let owners: Vec<&str> = match body["object"].as_str() {
+    Some("agency/node:desk-ownerless") => vec![],
+    Some("agency/node:desk-system") => vec!["system:root"],
+    _ => vec!["user:4"],
+  };
 
   axum::Json(json!({ "subjects": owners })).into_response()
 }
@@ -512,6 +517,37 @@ async fn a_node_nobody_owns_has_no_file_moved_on_it_even_for_a_service_user_stan
     "no relation is checked for a node with no owner"
   );
   assert!(moved.asked.puts.lock().unwrap().is_empty());
+}
+
+/// A node the platform owns is refused to an account that is neither an administrator nor a service user, the
+/// error naming the relations that would have let it on.
+#[tokio::test]
+async fn a_node_the_platform_owns_refuses_a_transfer_for_an_account_that_is_no_administrator_nor_service_user()
+ {
+  let moved = stand().await;
+  let user = std::env::var("USER").expect("the tests run under a named user");
+
+  moved
+    .stood
+    .store()
+    .add_node("desk-system", None, None, SshLogin::new("127.0.0.1", user.as_str()))
+    .unwrap();
+  moved.stood.store().set_callers("desk-system", Some(TESTER.0.into())).unwrap();
+
+  let (status, body) = moved.put(TESTER.1, "desk-system", "4", PATH, FILE).await;
+  let error = body["error"].as_str().unwrap();
+
+  assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+  assert!(error.contains("no member or admin relation"), "{body}");
+  assert!(!error.contains("owner"), "{body}");
+
+  let (status, _, bytes) = moved.take(TESTER.1, "desk-system", "4", PATH).await;
+  let body = moved.refusal(&bytes);
+
+  assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+  assert!(body["error"].as_str().unwrap().contains("no member or admin relation"), "{body}");
+  assert!(moved.asked.puts.lock().unwrap().is_empty());
+  assert!(moved.asked.takes.lock().unwrap().is_empty());
 }
 
 #[tokio::test]

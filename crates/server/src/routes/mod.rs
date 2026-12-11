@@ -271,10 +271,10 @@ async fn serves(service: &Service, node: &str, account: &str, doing: Doing) -> R
     )));
   }
 
-  let holds = relations.serves(&http, account, node, owners.iter().any(|one| one == relations::SYSTEM_ROOT)).await.map_err(|why| {
+  let system = owners.iter().any(|one| one == relations::SYSTEM_ROOT);
+  let holds = relations.serves(&http, account, node, system).await.map_err(|why| {
     upstream(format!(
-      "Whether account {account} owns the node {node} or stands among its service users could not be read: \
-         {why}."
+      "Whether account {account} owns the node {node} or stands among its service users could not be read: {why}."
     ))
   })?;
 
@@ -282,11 +282,12 @@ async fn serves(service: &Service, node: &str, account: &str, doing: Doing) -> R
     return Ok(());
   }
 
+  let [first, second] = relations::serving(system);
+
   Err(forbidden(format!(
-    "Account {account} neither owns the node {node} nor stands among its service users: the account service \
-     holds no {} or {} relation of it on {}, so {} is made on it.",
-    relations::OWNER,
-    relations::MEMBER,
+    "Account {account} neither {} the node {node} nor stands among its service users: the account service holds \
+     no {first} or {second} relation of it on {}, so {} is made on it.",
+    if system { "administers" } else { "owns" },
     relations::node_object(node),
     doing.none()
   )))

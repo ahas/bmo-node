@@ -284,6 +284,11 @@ async fn a_node_the_platform_owns_has_a_run_made_on_it_for_an_administrator_and_
   let (status, body) = ran.run(GRANTED.1, "desk-system", "4").await;
 
   assert_eq!((status, body["code"].clone()), (StatusCode::FORBIDDEN, json!("forbidden")), "{body}");
+
+  let error = body["error"].as_str().unwrap();
+
+  assert!(error.contains("no member or admin relation"), "{body}");
+  assert!(!error.contains("owner"), "{body}");
 }
 
 #[tokio::test]

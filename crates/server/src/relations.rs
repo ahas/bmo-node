@@ -91,10 +91,22 @@ pub fn said(body: &str) -> String {
   }
 }
 
+/// The two relations that let an account have a run made or a file moved on a node: `member` and `admin` on a
+/// node the platform owns, `owner` and `member` on any other.
+pub fn serving(system: bool) -> [&'static str; 2] {
+  if system { [MEMBER, ADMIN] } else { [OWNER, MEMBER] }
+}
+
 impl Relations {
   /// The address a check is posted to.
   pub fn check_address(&self) -> String {
     format!("{}/relations/check", self.url.trim_end_matches('/'))
+  }
+
+  /// The two relations that let an account have a run made or a file moved on a node: `member` and `admin` on a
+  /// node the platform owns, `owner` and `member` on any other.
+  pub fn serving(system: bool) -> [&'static str; 2] {
+    if system { [MEMBER, ADMIN] } else { [OWNER, MEMBER] }
   }
 
   /// Whether `account` may have a run made or a file moved on `node`: on a node a person or a unit owns, it owns
@@ -112,7 +124,7 @@ impl Relations {
       return Ok(false);
     };
     let object = node_object(node);
-    let relations = if system { [MEMBER, ADMIN] } else { [OWNER, MEMBER] };
+    let relations = serving(system);
     let checks: Vec<Value> = relations
       .into_iter()
       .map(|relation| json!({ "subject": subject, "relation": relation, "object": object }))

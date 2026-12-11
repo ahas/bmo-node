@@ -192,7 +192,8 @@ end. It is a computation that keeps nothing: the service records no run.
      nobody owns is `forbidden` as one that has no owner, whoever asks; then in one `POST /relations/checks`
      whether `account` owns the node or stands among its service users, or, on a node the platform owns, is an
      administrator (`docs/nodes.md`, 「Who reaches a node」), and a node it neither owns nor serves is `forbidden`, the error naming the account, the node and
-     the object no owner or member relation stands on.
+     the object no relation stands on: `owner` or `member` on an owned node, `member` or `admin` on a node the
+     platform owns.
      An account service that is not configured lets no run through and is `forbidden` saying so; one that does
      not answer, or answers something that does not read, is `upstream-failed`, the error naming the status and
      what the answer said, and never that the node is no one's.
@@ -237,7 +238,8 @@ hub's own transfer relayed: the service holds no file, no part of one, and no re
      nobody owns is `forbidden` as one that has no owner, whoever asks; then in one `POST /relations/checks`
      whether `account` owns the node or stands among its service users, or, on a node the platform owns, is an
      administrator (`docs/nodes.md`, 「Who reaches a node」), and a node it neither owns nor serves is `forbidden`, the error naming the account, the node and
-     the object no owner or member relation stands on.
+     the object no relation stands on: `owner` or `member` on an owned node, `member` or `admin` on a node the
+     platform owns.
      An account service that is not configured lets no transfer through and is `forbidden` saying so; one that
      does not answer, or answers something that does not read, is `upstream-failed`, the error naming the status
      and what the answer said, and never that the node is no one's.
