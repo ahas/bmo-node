@@ -97,15 +97,23 @@ impl Relations {
     format!("{}/relations/check", self.url.trim_end_matches('/'))
   }
 
-  /// Whether `account` may have a run made or a file moved on `node`: it owns the node, or stands among its
-  /// service users, as the account service answers it in one batched check, or why it could not be read. An
-  /// account that names no user does neither, and is not asked.
-  pub async fn serves(&self, http: &reqwest::Client, account: &str, node: &str) -> Result<bool, String> {
+  /// Whether `account` may have a run made or a file moved on `node`: on a node a person or a unit owns, it owns
+  /// the node or stands among its service users; on a node the platform owns (`system`), it stands among its
+  /// service users or is an administrator, as the account service answers it in one batched check, or why it
+  /// could not be read. An account that names no user does neither, and is not asked.
+  pub async fn serves(
+    &self,
+    http: &reqwest::Client,
+    account: &str,
+    node: &str,
+    system: bool,
+  ) -> Result<bool, String> {
     let Some(subject) = user(account) else {
       return Ok(false);
     };
     let object = node_object(node);
-    let checks: Vec<Value> = [OWNER, MEMBER]
+    let relations = if system { [MEMBER, ADMIN] } else { [OWNER, MEMBER] };
+    let checks: Vec<Value> = relations
       .into_iter()
       .map(|relation| json!({ "subject": subject, "relation": relation, "object": object }))
       .collect();

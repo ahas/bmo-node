@@ -91,16 +91,21 @@ async fn checks(State(asked): State<Asked>, headers: HeaderMap, body: axum::Json
     .map(|one| {
       (one["subject"] == "user:4" && one["relation"] == "owner")
         || (one["subject"] == "user:7" && one["relation"] == "member")
+        || (one["subject"] == "user:1" && one["relation"] == "admin")
     })
     .collect();
 
   axum::Json(json!({ "allowed": allowed })).into_response()
 }
 
-/// The account service's subjects read: every node is account 4's, except the one nobody owns.
+/// The account service's subjects read: every node is account 4's, except the one nobody owns and the one the
+/// platform owns.
 async fn subjects(body: axum::Json<Value>) -> Response {
-  let owners: Vec<&str> =
-    if body["object"] == "agency/node:desk-ownerless" { vec![] } else { vec!["user:4"] };
+  let owners: Vec<&str> = match body["object"].as_str() {
+    Some("agency/node:desk-ownerless") => vec![],
+    Some("agency/node:desk-system") => vec!["system:root"],
+    _ => vec!["user:4"],
+  };
 
   axum::Json(json!({ "subjects": owners })).into_response()
 }
@@ -256,6 +261,31 @@ async fn a_node_nobody_owns_has_no_run_made_on_it_even_for_a_service_user_standi
   assert!(ran.asked.execs.lock().unwrap().is_empty());
 }
 
+/// A node the platform owns is reached by its administrators and its service users, and by no account for the
+/// owner it is not.
+#[tokio::test]
+async fn a_node_the_platform_owns_has_a_run_made_on_it_for_an_administrator_and_a_service_user_alone() {
+  let ran = stand().await;
+  let store = ran.stood.store();
+
+  store
+    .add_node("desk-system", None, None, SshLogin::new("127.0.0.1", own_user()))
+    .unwrap();
+  store.set_callers("desk-system", Some(GRANTED.0.into())).unwrap();
+
+  let (status, body) = ran.run(GRANTED.1, "desk-system", "1").await;
+
+  assert_eq!(status, StatusCode::OK, "{body}");
+
+  let (status, body) = ran.run(GRANTED.1, "desk-system", "7").await;
+
+  assert_eq!(status, StatusCode::OK, "{body}");
+
+  let (status, body) = ran.run(GRANTED.1, "desk-system", "4").await;
+
+  assert_eq!((status, body["code"].clone()), (StatusCode::FORBIDDEN, json!("forbidden")), "{body}");
+}
+
 #[tokio::test]
 async fn a_run_takes_a_caller_s_own_token_and_a_caller_s_token_takes_no_other_route() {
   let ran = stand().await;
@@ -312,9 +342,9 @@ async fn a_relation_check_that_fails_names_what_it_answered_and_an_account_namin
     token_file: token_file.clone(),
   };
   let http = reqwest::Client::new();
-  let refused = relations("refused").serves(&http, "4", AGENT).await;
-  let shapeless = relations("shapeless").serves(&http, "4", AGENT).await;
-  let nameless = relations("nowhere").serves(&http, "tester", AGENT).await;
+  let refused = relations("refused").serves(&http, "4", AGENT, false).await;
+  let shapeless = relations("shapeless").serves(&http, "4", AGENT, false).await;
+  let nameless = relations("nowhere").serves(&http, "tester", AGENT, false).await;
 
   served.abort();
   assert_eq!(

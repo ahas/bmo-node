@@ -271,7 +271,7 @@ async fn serves(service: &Service, node: &str, account: &str, doing: Doing) -> R
     )));
   }
 
-  let holds = relations.serves(&http, account, node).await.map_err(|why| {
+  let holds = relations.serves(&http, account, node, owners.iter().any(|one| one == relations::SYSTEM_ROOT)).await.map_err(|why| {
     upstream(format!(
       "Whether account {account} owns the node {node} or stands among its service users could not be read: \
          {why}."

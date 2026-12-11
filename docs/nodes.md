@@ -166,7 +166,7 @@ service's API (`docs/api.md`); nothing else keeps a list of its own.
 - **A node nobody owns is reached by nobody.** No `owner` stands on its object and the platform does not own
   it: no run, no file transfer, no command on it and no node tool call goes through, whoever asks.
 - **A run and a file transfer are made for one person,** named by the account they are for, and pass where that
-  account owns the node or stands among its service users. Any other account is refused, naming the account,
+  account owns the node or stands among its service users, or, on a node the platform owns, is an administrator. Any other account is refused, naming the account,
   the node and the object no owner or member relation stands on.
 - **A node's service users are the accounts and units assigned to use the services that run on it:** `member`
   tuples of `user:<id>` or `unit:<id>` on the node's object. `member` stands alone — it reaches no node by

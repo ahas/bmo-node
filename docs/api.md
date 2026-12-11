@@ -190,8 +190,8 @@ end. It is a computation that keeps nothing: the service records no run.
      `user` is the user the service runs as, which is reached here (below);
   4. the account service is asked first whom the node's `owner` is, in a `POST /relations/subjects`, and a node
      nobody owns is `forbidden` as one that has no owner, whoever asks; then in one `POST /relations/checks`
-     whether `account` owns the node or stands among its service users (`docs/nodes.md`, 「Who reaches a
-     node」), and a node it neither owns nor serves is `forbidden`, the error naming the account, the node and
+     whether `account` owns the node or stands among its service users, or, on a node the platform owns, is an
+     administrator (`docs/nodes.md`, 「Who reaches a node」), and a node it neither owns nor serves is `forbidden`, the error naming the account, the node and
      the object no owner or member relation stands on.
      An account service that is not configured lets no run through and is `forbidden` saying so; one that does
      not answer, or answers something that does not read, is `upstream-failed`, the error naming the status and
@@ -235,8 +235,8 @@ hub's own transfer relayed: the service holds no file, no part of one, and no re
      the node that is this machine reached as the service's own user, as on a run;
   4. the account service is asked first whom the node's `owner` is, in a `POST /relations/subjects`, and a node
      nobody owns is `forbidden` as one that has no owner, whoever asks; then in one `POST /relations/checks`
-     whether `account` owns the node or stands among its service users (`docs/nodes.md`, 「Who reaches a
-     node」), and a node it neither owns nor serves is `forbidden`, the error naming the account, the node and
+     whether `account` owns the node or stands among its service users, or, on a node the platform owns, is an
+     administrator (`docs/nodes.md`, 「Who reaches a node」), and a node it neither owns nor serves is `forbidden`, the error naming the account, the node and
      the object no owner or member relation stands on.
      An account service that is not configured lets no transfer through and is `forbidden` saying so; one that
      does not answer, or answers something that does not read, is `upstream-failed`, the error naming the status
@@ -493,7 +493,7 @@ gives:
 - **the account service,** for a run or a file transfer: a `POST /relations/subjects` of `owner` on the node's
   object, read first so a node nobody owns is refused, then a `POST /relations/checks` at the base address
   `[relations]` names, with its token, of `{"checks": [{"subject": "user:<account>", "relation": "owner",
-  "object": "agency/node:<node>"}, {…same with "relation": "member"…}]}`, answered by a JSON object whose
+  "object": "agency/node:<node>"}, {…same with "relation": "member"…}]}` (`member` and `admin` on a node the platform owns), answered by a JSON object whose
   `allowed` holds each answer in the order asked (`docs/nodes.md`, 「Who reaches a node」). An account that is
   no decimal id names no user and holds nothing. The command's `node system` and `node users` verbs, and a
   node's removal through the command or `DELETE /nodes/{nodeName}`, speak to it too: `POST /relations/subjects`
