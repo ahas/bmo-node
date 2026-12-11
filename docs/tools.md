@@ -126,7 +126,9 @@
   presents the key in `env/identity/agency.token` of its data root, as `service:agency`: as the bearer to the node
   service, agency and the job service, and as `Caller-Key` beside the account service's token on the relation check.
   Each of those callees admits `service:agency` by its own `relations.toml`; where the data root holds no key file the
-  tool presents the token each call names above, which the callees still take.
+  tool presents the token each call names above, which the callees still take. Where the node service, agency or the
+  job service refuses the key with 401 or 403 and that token is named, the same request goes once more under it and
+  its answer stands; no request goes a third time, and neither credential is written to an answer or a log.
 - **Where the data root stands** is the record's `BMO_DATA_DIR` variable, handed to the call's environment; a
   call whose environment names none is refused.
 

@@ -167,6 +167,19 @@ pub struct Ground {
   pub machine: Machine,
 }
 
+/// The node service's client under the unit's key where there is one, the service token behind it for a node
+/// service that refuses the key; the service token alone where there is none.
+pub fn node_client(config: &Config, key: Option<String>) -> Result<NodeClient, String> {
+  let address = config.local_address();
+
+  match key {
+    Some(key) => {
+      NodeClient::new(&address, key).map(|client| client.with_fallback(Some(config.token.clone())))
+    }
+    None => NodeClient::new(&address, config.token.clone()),
+  }
+}
+
 impl Ground {
   /// The node service, agency and the account service's relations as the data root's configuration names them,
   /// each called under the unit's key where the data root holds one (`key`), else under its token.
@@ -192,8 +205,7 @@ impl Ground {
         }),
       Err(why) => Err(why.clone()),
     };
-    let nodes =
-      config.and_then(|config| NodeClient::new(&config.local_address(), key.unwrap_or(config.token)));
+    let nodes = config.and_then(|config| node_client(&config, key.clone()));
 
     Self {
       nodes,

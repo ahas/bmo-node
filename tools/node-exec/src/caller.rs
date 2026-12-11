@@ -4,6 +4,9 @@
 //! account (docs/tools.md, 「A call」).
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+
+use bmo_node_client::retry;
 
 use node_server::relations::{EDITOR, NODE_LIST, OWNER, Relations, encoded, node_object, said};
 use serde::Deserialize;
@@ -82,8 +85,14 @@ pub struct Reached {
 pub struct Agency {
   base: String,
   token: String,
+  /// The control token agency's configuration names, which a call goes once more under where agency refuses the
+  /// key the first carries.
+  fallback: Option<String>,
   http: reqwest::Client,
 }
+
+/// Whether a call made once more under the old token has been told of in this process.
+static RETRY_SAID: AtomicBool = AtomicBool::new(false);
 
 /// An account's id written out, as agency writes it and a call names it: a number or a string alike.
 pub fn account(value: Option<&Value>) -> Option<String> {
@@ -111,8 +120,15 @@ impl Agency {
     Self {
       base: base.trim_end_matches('/').to_owned(),
       token: token.into(),
+      fallback: None,
       http,
     }
+  }
+
+  /// The same agency, its call made once more under `token` where it answers 401 or 403 to the first.
+  pub fn with_fallback(mut self, token: Option<String>) -> Self {
+    self.fallback = token.filter(|token| !token.is_empty());
+    self
   }
 
   /// Agency's control port and token as the data root's `env/agency.env` names them, a variable of this
@@ -135,30 +151,28 @@ impl Agency {
     let named =
       |key: &str| pairs.iter().rev().find(|(name, _)| name == key).map(|(_, value)| value.clone());
     let port = named("AGENCY_CONTROL_PORT").unwrap_or_else(|| AGENCY_PORT.to_owned());
-    let token = match (unit_key(data_root), named("AGENCY_CONTROL_TOKEN")) {
-      (Some(key), _) => key,
-      (None, Some(token)) => token,
-      (None, None) => {
-        let path = named("AGENCY_CONTROL_TOKEN_FILE")
-          .ok_or_else(|| format!("{} names no agency control token", file.display()))?;
-
-        std::fs::read_to_string(&path)
-          .map_err(|_| format!("agency's control token file {path} cannot be read"))?
-          .trim()
-          .to_owned()
-      }
+    // The control token agency's configuration names: a variable, else the file one names. It is the bearer where
+    // the data root holds no key, and the one a refusal of the key is retried under otherwise.
+    let old = match named("AGENCY_CONTROL_TOKEN") {
+      Some(token) => Ok(token),
+      None => match named("AGENCY_CONTROL_TOKEN_FILE") {
+        Some(path) => std::fs::read_to_string(&path)
+          .map(|text| text.trim().to_owned())
+          .map_err(|_| format!("agency's control token file {path} cannot be read")),
+        None => Err(format!("{} names no agency control token", file.display())),
+      },
+    };
+    let (token, fallback) = match unit_key(data_root) {
+      Some(key) => (key, old.ok()),
+      None => (old?, None),
     };
 
-    Ok(Self::new(format!("http://127.0.0.1:{port}"), token))
+    Ok(Self::new(format!("http://127.0.0.1:{port}"), token).with_fallback(fallback))
   }
 
   async fn get(&self, path: &str, query: &[(&str, &str)]) -> Result<(u16, String), String> {
-    let answer = self
-      .http
-      .get(format!("{}{path}", self.base))
-      .query(query)
-      .bearer_auth(&self.token)
-      .send()
+    let request = self.http.get(format!("{}{path}", self.base)).query(query).bearer_auth(&self.token);
+    let answer = retry::send(request, self.fallback.as_deref(), &RETRY_SAID, "agency")
       .await
       .map_err(|why| format!("agency did not answer: {why}"))?;
     let status = answer.status().as_u16();

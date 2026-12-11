@@ -15,6 +15,7 @@ use bmo_node_client::{CallError, NodeClient};
 use node_exec_tool::approval::{Asked, Questions};
 use node_exec_tool::caller::{self, Agency, Judged, Owners, judge, judge_adding, judgement};
 use node_exec_tool::key::unit_key;
+use node_exec_tool::node_client;
 use node_server::config::Config;
 use node_server::relations::Relations;
 use serde::de::DeserializeOwned;
@@ -179,8 +180,7 @@ impl Ground {
     };
 
     Self {
-      nodes: config
-        .and_then(|config| NodeClient::new(&config.local_address(), key.unwrap_or(config.token))),
+      nodes: config.and_then(|config| node_client(&config, key)),
       agency: Agency::read_in(data_root, environment.clone()),
       owners,
       questions: Questions::read_in(data_root, environment),

@@ -14,7 +14,7 @@ use node_exec_tool::caller::{Agency, Owners};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
-const KEY: &str = "key-unit-a";
+pub(crate) const KEY: &str = "key-unit-a";
 
 /// What a call carried: its route, its bearer and the key header beside it.
 #[derive(Clone, Debug)]
@@ -58,7 +58,7 @@ async fn stand_in() -> (String, Calls, tokio::task::JoinHandle<()>) {
 
 /// A data root whose configuration names `base` for every unit, holding the unit's key where one is given, and the
 /// tokens beside it where `tokens` says so.
-fn data_root(base: &str, key: Option<&str>, tokens: bool) -> tempfile::TempDir {
+pub(crate) fn data_root(base: &str, key: Option<&str>, tokens: bool) -> tempfile::TempDir {
   let root = tempfile::tempdir().unwrap();
   let env = root.path().join("env");
   let address = base.trim_start_matches("http://");

@@ -11,6 +11,7 @@ pub mod hardware;
 pub mod machines;
 pub mod nodes;
 mod page;
+pub mod retry;
 pub mod runs;
 
 pub use call::{CallError, CallResult, NodeClient};
