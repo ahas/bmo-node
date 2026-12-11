@@ -7,6 +7,8 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
+use crate::key::unit_key;
+
 /// A question as the tool puts it: in the asker's name, to the person of the account named, where one is, and in
 /// these words.
 #[derive(Clone, Copy, Debug)]
@@ -39,20 +41,30 @@ impl Questions {
   }
 
   /// The job service agency's configuration names, a variable of this process's own environment standing first.
+  /// Where the data root holds the unit's key it is the bearer and no token is read.
   pub fn read(data_root: &Path) -> Result<Self, String> {
+    Self::read_in(data_root, std::env::vars().collect())
+  }
+
+  /// As `read`, over the variables `environment` names in place of this process's own.
+  pub fn read_in(data_root: &Path, environment: Vec<(String, String)>) -> Result<Self, String> {
     let file = data_root.join("env/agency.env");
     let mut pairs: Vec<(String, String)> = match dotenvy::from_path_iter(&file) {
       Ok(pairs) => pairs.filter_map(Result::ok).collect(),
       Err(_) => Vec::new(),
     };
 
-    pairs.extend(std::env::vars());
+    pairs.extend(environment);
 
     let named =
       |key: &str| pairs.iter().rev().find(|(name, _)| name == key).map(|(_, value)| value.clone());
     let base = named("BMO_JOB_URL").ok_or_else(|| format!("{} names no job service", file.display()))?;
-    let token =
-      named("BMO_JOB_TOKEN").ok_or_else(|| format!("{} names no job service token", file.display()))?;
+    let token = match unit_key(data_root) {
+      Some(key) => key,
+      None => {
+        named("BMO_JOB_TOKEN").ok_or_else(|| format!("{} names no job service token", file.display()))?
+      }
+    };
 
     let http =
       bmo_app_transport::apply(reqwest::Client::builder().timeout(Duration::from_secs(20)), base.as_str())

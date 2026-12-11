@@ -91,8 +91,10 @@ why = "The platform owns the event stream the console's notices read."
 # its token file for each request, and the hub checks no owner (docs/nodes.md, 「Runs」).
 # no relation: the tunnel door, llm-bridge, is an SSH forward that a node's tunnel dials in by with a key file another
 # installer adds; it is no call between two units of the platform (docs/llm-bridge.md).
-# no relation: the hosted tools `node_exec` and `node_list` run inside an agent's session and call this service under
-# the service token read from `env/node.toml`; the account they act for is judged by the account service's relations.
+# no relation: the hosted tools `node_exec` and the node list tool run inside a session of the tool host, a process of
+# the agency unit, and call this service under the agency key (`env/identity/agency.token`), which the `service:agency`
+# lines above on `node/list:nodes` and `node/node:*` admit; where the data root holds no key they present the service
+# token read from `env/node.toml`. The account they act for is judged by the account service's relations.
 # no relation: a caller with a token of its own, declared in `env/node-callers`, and a unit that has no key yet hold
 # the service token or its own caller token, which this service still takes until the tokens are removed.
 # no relation: the personal screens, the card master and the voice unit read the node list under the service token

@@ -9,6 +9,8 @@ use node_server::relations::{EDITOR, NODE_LIST, OWNER, Relations, encoded, node_
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::key::unit_key;
+
 // Agency's control port where nothing names another (agency's docs/api.md, 「The control port」).
 const AGENCY_PORT: &str = "3220";
 
@@ -114,22 +116,29 @@ impl Agency {
   }
 
   /// Agency's control port and token as the data root's `env/agency.env` names them, a variable of this
-  /// process's own environment standing first.
+  /// process's own environment standing first. Where the data root holds the unit's key it is the bearer and no
+  /// token is read.
   pub fn read(data_root: &Path) -> Result<Self, String> {
+    Self::read_in(data_root, std::env::vars().collect())
+  }
+
+  /// As `read`, over the variables `environment` names in place of this process's own.
+  pub fn read_in(data_root: &Path, environment: Vec<(String, String)>) -> Result<Self, String> {
     let file = data_root.join("env/agency.env");
     let mut pairs: Vec<(String, String)> = match dotenvy::from_path_iter(&file) {
       Ok(pairs) => pairs.filter_map(Result::ok).collect(),
       Err(_) => Vec::new(),
     };
 
-    pairs.extend(std::env::vars());
+    pairs.extend(environment);
 
     let named =
       |key: &str| pairs.iter().rev().find(|(name, _)| name == key).map(|(_, value)| value.clone());
     let port = named("AGENCY_CONTROL_PORT").unwrap_or_else(|| AGENCY_PORT.to_owned());
-    let token = match named("AGENCY_CONTROL_TOKEN") {
-      Some(token) => token,
-      None => {
+    let token = match (unit_key(data_root), named("AGENCY_CONTROL_TOKEN")) {
+      (Some(key), _) => key,
+      (None, Some(token)) => token,
+      (None, None) => {
         let path = named("AGENCY_CONTROL_TOKEN_FILE")
           .ok_or_else(|| format!("{} names no agency control token", file.display()))?;
 

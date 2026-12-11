@@ -122,6 +122,11 @@
   names), a variable the tool's own environment holds standing first. Where agency or the account service cannot
   be asked, or answers something that does not read, the call is refused saying so, naming the status and what
   the answer said, and nobody is let through: no reach is guessed.
+- **The tools call under the agency unit's key.** A session of the tool host is a process of agency, so a tool
+  presents the key in `env/identity/agency.token` of its data root, as `service:agency`: as the bearer to the node
+  service, agency and the job service, and as `Caller-Key` beside the account service's token on the relation check.
+  Each of those callees admits `service:agency` by its own `relations.toml`; where the data root holds no key file the
+  tool presents the token each call names above, which the callees still take.
 - **Where the data root stands** is the record's `BMO_DATA_DIR` variable, handed to the call's environment; a
   call whose environment names none is refused.
 

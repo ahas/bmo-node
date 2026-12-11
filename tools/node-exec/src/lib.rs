@@ -6,6 +6,7 @@
 
 pub mod approval;
 pub mod caller;
+pub mod key;
 pub mod script;
 pub mod secrets;
 
@@ -21,10 +22,12 @@ use node_check::Machine;
 use node_check::hub_exec::{Broke, ExecBody, run};
 use node_check::rows::Hub;
 use node_server::config::Config;
+use node_server::relations::Relations;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::caller::{Agency, Owners, Reached, Session, account, judge, node_of};
+use crate::key::unit_key;
 use crate::script::{Script, folder_id};
 use crate::secrets::{Handing, Named, read};
 
@@ -165,20 +168,36 @@ pub struct Ground {
 }
 
 impl Ground {
-  /// The node service, agency and the account service's relations as the data root's configuration names them.
+  /// The node service, agency and the account service's relations as the data root's configuration names them,
+  /// each called under the unit's key where the data root holds one (`key`), else under its token.
   pub fn read(data_root: &Path) -> Self {
+    Self::read_in(data_root, std::env::vars().collect())
+  }
+
+  /// As `read`, over the variables `environment` names in place of this process's own.
+  pub fn read_in(data_root: &Path, environment: Vec<(String, String)>) -> Self {
+    let key = unit_key(data_root);
     let config = Config::read(&data_root.join("env/node.toml"));
     let owners = match &config {
-      Ok(config) => config.relations().map(Owners::new).ok_or_else(|| {
-        "the node service's configuration names no account service to say who owns a node".to_owned()
-      }),
+      Ok(config) => config
+        .relations()
+        .map(|relations| {
+          Owners::new(Relations {
+            key: key.clone(),
+            ..relations
+          })
+        })
+        .ok_or_else(|| {
+          "the node service's configuration names no account service to say who owns a node".to_owned()
+        }),
       Err(why) => Err(why.clone()),
     };
-    let nodes = config.and_then(|config| NodeClient::new(&config.local_address(), config.token));
+    let nodes =
+      config.and_then(|config| NodeClient::new(&config.local_address(), key.unwrap_or(config.token)));
 
     Self {
       nodes,
-      agency: Agency::read(data_root),
+      agency: Agency::read_in(data_root, environment),
       owners,
       secrets: Ok(data_root.join("env")),
       machine: Machine::local(),
