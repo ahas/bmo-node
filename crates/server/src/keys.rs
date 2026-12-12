@@ -216,7 +216,7 @@ impl Keys {
   // The node's owner relations brought to `owner` alone among the persons and `system:root`.
   async fn settle_owner(&self, key: &str, node: &str, owner: Option<&str>) -> Result<(), Failed> {
     let object = node_object(node);
-    let standing = self.owners(&object).await?;
+    let standing = self.owners(key, &object).await?;
 
     for subject in standing.iter().filter(|subject| Some(subject.as_str()) != owner) {
       self.write(key, reqwest::Method::DELETE, subject, &object).await?;
@@ -232,12 +232,12 @@ impl Keys {
   }
 
   // The persons and `system:root` the account service lists as written owners of the object.
-  async fn owners(&self, object: &str) -> Result<Vec<String>, Failed> {
+  async fn owners(&self, key: &str, object: &str) -> Result<Vec<String>, Failed> {
     let body = self
       .send(
         reqwest::Method::POST,
         "subjects",
-        None,
+        Some(key),
         &json!({ "relation": "owner", "object": object }),
       )
       .await?;

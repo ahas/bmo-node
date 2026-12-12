@@ -37,6 +37,8 @@ struct Account {
   checked_under: Vec<Option<String>>,
   /// The written owners of each object.
   owners: BTreeMap<String, Vec<String>>,
+  /// The `Caller-Key` each reading of owners carried.
+  listed_under: Vec<Option<String>>,
   /// Each write: the method, the body and the key it carried.
   writes: Vec<(String, Value, Option<String>)>,
   designed: Vec<(Value, Option<String>)>,
@@ -73,8 +75,14 @@ async fn callers_check(
   })
 }
 
-async fn subjects(State(account): State<Shared>, Json(body): Json<Value>) -> Json<Value> {
-  let account = account.lock().unwrap();
+async fn subjects(
+  State(account): State<Shared>,
+  headers: HeaderMap,
+  Json(body): Json<Value>,
+) -> Json<Value> {
+  let mut account = account.lock().unwrap();
+  let key = headers.get("caller-key").and_then(|value| value.to_str().ok()).map(str::to_owned);
+  account.listed_under.push(key);
   let object = body["object"].as_str().unwrap_or_default();
 
   Json(json!({ "subjects": account.owners.get(object).cloned().unwrap_or_default() }))
@@ -453,6 +461,10 @@ async fn the_owner_of_each_node_is_written_on_its_object_and_a_stale_one_taken_a
     assert!(
       account.writes.iter().all(|(_, _, key)| key.as_deref() == Some(OWN_KEY)),
       "each write carries the key"
+    );
+    assert!(
+      account.listed_under.iter().all(|key| key.as_deref() == Some(OWN_KEY)),
+      "and so does each reading of the owners"
     );
   }
 
