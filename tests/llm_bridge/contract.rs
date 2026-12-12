@@ -367,14 +367,19 @@ const RELATIONS_TOKEN: &str = "relations-token";
 struct Account {
   url: String,
   asked: Arc<AtomicUsize>,
+  /// The `Caller-Key` of the last ask.
+  under: Arc<std::sync::Mutex<Option<String>>>,
 }
 
 impl Account {
   async fn start(lines: Vec<bmo_chain::Designed>) -> Account {
     let asked = Arc::new(AtomicUsize::new(0));
     let counting = Arc::clone(&asked);
+    let under = Arc::new(std::sync::Mutex::new(None));
+    let hearing = Arc::clone(&under);
     let check = move |headers: axum::http::HeaderMap, axum::Json(body): axum::Json<serde_json::Value>| {
       counting.fetch_add(1, Ordering::SeqCst);
+      *hearing.lock().unwrap() = headers.get("caller-key").map(|key| key.to_str().unwrap().to_owned());
       let unit = match body["key"].as_str() {
         Some("gate-key") => Some("gate"),
         Some("web-key") => Some("web"),
@@ -399,7 +404,7 @@ impl Account {
     let url = format!("http://{}", listener.local_addr().unwrap());
 
     tokio::spawn(async move { axum::serve(listener, app).await });
-    Account { url, asked }
+    Account { url, asked, under }
   }
 }
 
@@ -429,6 +434,24 @@ async fn a_unit_s_key_the_declared_relations_admit_is_taken() {
   let mut socket = door.open(&bearer("gate-key")).await.unwrap();
   socket.send(Message::binary(&b"SSH-2.0-check"[..])).await.unwrap();
   assert_eq!(heard(&mut socket, 13).await, b"SSH-2.0-check");
+}
+
+#[tokio::test]
+async fn the_door_asks_about_a_key_under_the_node_service_s_own_where_it_holds_one() {
+  let echo = Echo::start().await;
+  let account = Account::start(designed()).await;
+  let door = Door::start(&echo.listen, &[]).await;
+  door.account(&account.url);
+
+  assert_eq!(door.ask(Some(&bearer("gate-key"))).await.0, 426);
+  assert_eq!(*account.under.lock().unwrap(), None);
+
+  let identity = door.dir.path().join("data/env/identity");
+  std::fs::create_dir_all(&identity).unwrap();
+  key_file(&identity, "node.token", 0o600, "node-key");
+
+  assert_eq!(door.ask(Some(&bearer("gate-key"))).await.0, 426);
+  assert_eq!(account.under.lock().unwrap().as_deref(), Some("node-key"));
 }
 
 #[tokio::test]

@@ -32,7 +32,8 @@ flowchart LR
   the node service declares as it starts. A key that unit does not hold, and an account service that is not
   named or does not answer, are refused; a listed key asks nothing.
 - **The account service** is the one `[relations]` names in the node service's configuration,
-  `$BMO_DATA_DIR/env/node.toml`, asked with the token that table names, both read for each such connection.
+  `$BMO_DATA_DIR/env/node.toml`, asked with the token that table names and, where
+  `$BMO_DATA_DIR/env/identity/node.token` stands, under the node service's key, all read for each such connection.
 - **A key appears nowhere else:** no log line, answer or unit file.
 
 ## Its settings

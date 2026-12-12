@@ -7,6 +7,9 @@ use std::time::Duration;
 
 use bmo_chain::Chain;
 
+/// The namespace of the node service, which the door is part of: the unit it asks the account service as.
+const NAMESPACE: &str = "node";
+
 /// The object the door stands as in the node service's namespace, and what a unit must hold on it.
 pub const DOOR: &str = "node/door:tunnel";
 pub const RELATION: &str = "editor";
@@ -37,12 +40,13 @@ fn account(config: &Path) -> Result<(String, String), String> {
   Ok((url.to_owned(), token.trim().to_owned()))
 }
 
-/// Whether the account service answers that the unit behind `key` holds the door, the configuration and the token
-/// read afresh.
-pub async fn admits(config: &Path, key: &str) -> Result<bool, String> {
+/// Whether the account service answers that the unit behind `key` holds the door, the configuration, the token and
+/// the node service's own key under `data_root` read afresh; it is asked under that key where one is held.
+pub async fn admits(config: &Path, data_root: &Path, key: &str) -> Result<bool, String> {
   let (url, token) = account(config)?;
-  let verdict = Chain::new(&url, &token, "node", WAIT)
+  let verdict = Chain::new(&url, &token, NAMESPACE, WAIT)
     .with_road(|builder, address| bmo_app_transport::apply(builder.no_proxy(), address))
+    .keyed(bmo_chain::identity_key(data_root, NAMESPACE).ok())
     .check_caller(key, RELATION, DOOR, None)
     .await?;
 

@@ -1,7 +1,7 @@
 //! The door itself: a request refused with no more than its status unless its bearer is a listed or an admitted key,
 //! and a WebSocket that has one piped both ways to the target, this machine's own SSH.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::Router;
@@ -27,6 +27,8 @@ pub struct Door {
   pub list: PathBuf,
   /// The node service's configuration, which names the account service.
   pub config: PathBuf,
+  /// The data root the node service's own key stands under.
+  pub data_root: PathBuf,
   pub target: String,
 }
 
@@ -43,7 +45,7 @@ async fn enter(
   let bearer = request.headers().get(header::AUTHORIZATION).cloned();
   let bearer = bearer.as_ref().map(|value| value.as_bytes());
   let listed = read_door_keys(&door.list).iter().any(|key| bearer_matches(bearer, key));
-  if !listed && !judged(&door.config, bearer).await {
+  if !listed && !judged(&door, bearer).await {
     return refusal(StatusCode::UNAUTHORIZED, "unauthorized\n");
   }
   match upgrade {
@@ -53,7 +55,7 @@ async fn enter(
 }
 
 // Whether a bearer the list does not hold is a unit's key the account service admits.
-async fn judged(config: &Path, bearer: Option<&[u8]>) -> bool {
+async fn judged(door: &Door, bearer: Option<&[u8]>) -> bool {
   let key = bearer
     .and_then(|bearer| bearer.strip_prefix(b"Bearer "))
     .and_then(|key| std::str::from_utf8(key).ok())
@@ -61,7 +63,7 @@ async fn judged(config: &Path, bearer: Option<&[u8]>) -> bool {
   let Some(key) = key else {
     return false;
   };
-  admits(config, key).await.unwrap_or_else(|why| {
+  admits(&door.config, &door.data_root, key).await.unwrap_or_else(|why| {
     eprintln!("llm-bridge: a key was not judged: {why}");
     false
   })

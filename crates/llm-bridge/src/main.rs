@@ -41,6 +41,7 @@ async fn main() -> ExitCode {
   let door = Arc::new(Door {
     list: data_root.join("env").join("tunnel-door.keys"),
     config: data_root.join("env").join("node.toml"),
+    data_root,
     target: cli.target,
   });
   let listener = match TcpListener::bind(&cli.listen).await {

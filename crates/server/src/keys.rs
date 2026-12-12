@@ -123,7 +123,8 @@ impl Keys {
     bmo_chain::read_designed(RELATIONS)
   }
 
-  // The account service asked with the token its file holds now, so a changed token is taken up at once.
+  // The account service asked with the token its file holds now, so a changed token is taken up at once, and under
+  // the key the data root holds now.
   fn chain(&self) -> Result<Chain, String> {
     let token = std::fs::read_to_string(&self.relations.token_file).map_err(|_| {
       format!(
@@ -134,7 +135,8 @@ impl Keys {
 
     Ok(
       Chain::new(&self.relations.url, token.trim(), NAMESPACE, WAIT)
-        .with_road(|builder, address| bmo_app_transport::apply(builder.no_proxy(), address)),
+        .with_road(|builder, address| bmo_app_transport::apply(builder.no_proxy(), address))
+        .keyed(self.key().ok()),
     )
   }
 

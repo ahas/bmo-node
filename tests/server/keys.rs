@@ -33,6 +33,8 @@ struct Account {
   /// Each key's unit and the `(relation, object, for)` triples it holds.
   keys: HashMap<String, (String, Vec<Held>)>,
   checks: Vec<Value>,
+  /// The `Caller-Key` each check carried.
+  checked_under: Vec<Option<String>>,
   /// The written owners of each object.
   owners: BTreeMap<String, Vec<String>>,
   /// Each write: the method, the body and the key it carried.
@@ -43,10 +45,17 @@ struct Account {
 
 type Shared = Arc<Mutex<Account>>;
 
-async fn callers_check(State(account): State<Shared>, Json(body): Json<Value>) -> Json<Value> {
+async fn callers_check(
+  State(account): State<Shared>,
+  headers: HeaderMap,
+  Json(body): Json<Value>,
+) -> Json<Value> {
   let mut account = account.lock().unwrap();
 
   account.checks.push(body.clone());
+  account
+    .checked_under
+    .push(headers.get("caller-key").and_then(|value| value.to_str().ok()).map(str::to_owned));
 
   let held = account.keys.get(body["key"].as_str().unwrap_or_default()).map(|(unit, held)| {
     let asked = (
@@ -221,6 +230,14 @@ async fn a_key_the_account_service_says_holds_nothing_is_refused() {
   }
 
   assert_eq!(stage.account.lock().unwrap().execs, 0, "no hub was asked");
+
+  let under = &stage.account.lock().unwrap().checked_under;
+
+  assert!(!under.is_empty());
+  assert!(
+    under.iter().all(|key| key.as_deref() == Some(OWN_KEY)),
+    "each check carries the key: {under:?}"
+  );
 }
 
 #[tokio::test]
