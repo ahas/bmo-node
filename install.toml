@@ -3,7 +3,7 @@
 
 install = 1
 
-# The tunnel door reads no settings file, so a changed configuration restarts the service alone.
+# The tunnel door reads the configuration for each key it judges, so a changed one restarts the service alone.
 restart = "systemctl --user restart bmo-node.service"
 
 [[needs]]

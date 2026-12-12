@@ -1,7 +1,7 @@
-//! The door itself: a request refused with no more than its status unless its bearer is a listed key,
+//! The door itself: a request refused with no more than its status unless its bearer is a listed or an admitted key,
 //! and a WebSocket that has one piped both ways to the target, this machine's own SSH.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use axum::Router;
@@ -15,6 +15,7 @@ use futures_util::{SinkExt, StreamExt};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
+use crate::judge::admits;
 use crate::keys::{bearer_matches, read_door_keys};
 
 /// Where the proxy forwards the tunnel's name to, and what the door pipes to.
@@ -24,6 +25,8 @@ pub const SSH_TARGET: &str = "127.0.0.1:22";
 pub struct Door {
   /// The door's list: one key file's path to a line.
   pub list: PathBuf,
+  /// The node service's configuration, which names the account service.
+  pub config: PathBuf,
   pub target: String,
 }
 
@@ -37,14 +40,31 @@ async fn enter(
   upgrade: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
   request: Request,
 ) -> Response {
-  let bearer = request.headers().get(header::AUTHORIZATION).map(|value| value.as_bytes());
-  if !read_door_keys(&door.list).iter().any(|key| bearer_matches(bearer, key)) {
+  let bearer = request.headers().get(header::AUTHORIZATION).cloned();
+  let bearer = bearer.as_ref().map(|value| value.as_bytes());
+  let listed = read_door_keys(&door.list).iter().any(|key| bearer_matches(bearer, key));
+  if !listed && !judged(&door.config, bearer).await {
     return refusal(StatusCode::UNAUTHORIZED, "unauthorized\n");
   }
   match upgrade {
     Ok(upgrade) => upgrade.on_upgrade(move |socket| pipe(socket, door.target.clone())),
     Err(_) => refusal(StatusCode::UPGRADE_REQUIRED, "upgrade required\n"),
   }
+}
+
+// Whether a bearer the list does not hold is a unit's key the account service admits.
+async fn judged(config: &Path, bearer: Option<&[u8]>) -> bool {
+  let key = bearer
+    .and_then(|bearer| bearer.strip_prefix(b"Bearer "))
+    .and_then(|key| std::str::from_utf8(key).ok())
+    .filter(|key| !key.is_empty());
+  let Some(key) = key else {
+    return false;
+  };
+  admits(config, key).await.unwrap_or_else(|why| {
+    eprintln!("llm-bridge: a key was not judged: {why}");
+    false
+  })
 }
 
 /// The WebSocket and the target joined until either ends. What the WebSocket sends before the target's

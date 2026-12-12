@@ -14,11 +14,11 @@ use tokio::net::TcpListener;
   about = format!(
     "Takes the SSH a node's tunnel carries inside HTTPS and joins it to this machine's SSH ({SSH_TARGET}).\n\
      Listens on {DOOR_LISTEN}, and takes a connection only when its bearer is a service key named in the \
-     door's list (env/tunnel-door.keys)."
+     door's list (env/tunnel-door.keys) or a unit's key the account service's relations admit."
   )
 )]
 struct Cli {
-  /// The data root the door's list stands under.
+  /// The data root the door's list and the node service's configuration stand under.
   #[arg(long, env = "BMO_DATA_DIR")]
   data_root: Option<PathBuf>,
   /// Where the door listens.
@@ -40,6 +40,7 @@ async fn main() -> ExitCode {
   let data_root = cli.data_root.unwrap_or_else(own_data_root);
   let door = Arc::new(Door {
     list: data_root.join("env").join("tunnel-door.keys"),
+    config: data_root.join("env").join("node.toml"),
     target: cli.target,
   });
   let listener = match TcpListener::bind(&cli.listen).await {

@@ -2,7 +2,8 @@
 # 「Who may call」). A unit that calls under a key is judged on the kind of route it calls: reads ask `viewer`, every
 # other method `editor`, which also views. The objects are `node/list:nodes` (the list, the checks and the hubs),
 # `node/node:<name>` (a node's login and what is run or moved on it), `node/machine:<name>` (a machine's hardware),
-# `node/stream:events` and `node/health:root`. A run or a file transfer is made for a person, so its caller is judged
+# `node/door:tunnel` (the tunnel door, for a key its own list does not hold), `node/stream:events` and
+# `node/health:root`. A run or a file transfer is made for a person, so its caller is judged
 # acting for them: it must hold `act_for` on `node/user:<id>` and the person must hold `editor` on the node, which
 # the node's owner does. The owner of every node, a person's own PC or `system:root` for a machine of the platform,
 # is written by the service itself on the node's object as the list moves.
@@ -74,6 +75,12 @@ object = "node/user:*"
 why = "The discord provider makes a run for the person whose node it is."
 
 [[relation]]
+subject = "service:gate"
+relation = "editor"
+object = "node/door:tunnel"
+why = "The gate's model services dial in through the tunnel door, which joins them to this machine's SSH."
+
+[[relation]]
 subject = "service:testbed"
 relation = "viewer"
 object = "node/health:root"
@@ -89,8 +96,6 @@ why = "The platform owns the event stream the console's notices read."
 # a person for their own PC, `system:root` for a machine of the platform.
 # no relation: a jake hub is an outside program an agent attaches to; the service reads the hub's control token from
 # its token file for each request, and the hub checks no owner (docs/nodes.md, 「Runs」).
-# no relation: the tunnel door, llm-bridge, is an SSH forward that a node's tunnel dials in by with a key file another
-# installer adds; it is no call between two units of the platform (docs/llm-bridge.md).
 # no relation: the hosted tools `node_exec` and the node list tool run inside a session of the tool host, a process of
 # the agency unit, and call this service under the agency key (`env/identity/agency.token`), which the `service:agency`
 # lines above on `node/list:nodes` and `node/node:*` admit; a node service that refuses the key with 401 or 403 is

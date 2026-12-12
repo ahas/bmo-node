@@ -485,7 +485,8 @@ The install writes `env/node.toml` only where it does not stand, so an install m
 - **A bearer that is no token is a key.** The account service says which unit it belongs to and whether the unit holds
   the relation the route asks, `viewer` for a read and `editor` for any other method, on the object of the route's
   kind: `node/list:nodes` for the nodes, the checks and the hubs, `node/node:<name>` for a node's target,
-  `node/machine:<name>` for a machine, `node/stream:events` and `node/health:root`. A key that holds nothing, or
+  `node/machine:<name>` for a machine, `node/stream:events` and `node/health:root`; `node/door:tunnel` is the
+  tunnel door's (`docs/llm-bridge.md`). A key that holds nothing, or
   that no unit owns, is `forbidden`; an account service that does not answer is `upstream-failed`.
 - **A run or a file transfer under a key is judged for the person it is made for:** the unit must hold `act_for` on
   `node/user:<account>` and the person `editor` on `node/node:<name>`, which a node's owner holds. The node's own
