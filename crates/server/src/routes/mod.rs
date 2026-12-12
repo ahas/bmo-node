@@ -128,8 +128,8 @@ async fn no_route() -> Reply {
   Reply::new(ErrorCode::NoRoute, "no route at this method and path")
 }
 
-/// Every route needs a token: a run and a file transfer a caller's own, and every other route the service's
-/// (docs/api.md, 「Wire format」). A path no route answers is let on to the answer saying so.
+/// Every route needs a token or a unit's key: a run and a file transfer a caller's own token, every other route
+/// the service's (docs/api.md, 「Wire format」). A path no route answers is let on to the answer saying so.
 async fn bearer(State(service): Shared, mut request: Request, next: Next) -> Response {
   let given = request
     .headers()
