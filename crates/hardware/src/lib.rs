@@ -35,9 +35,6 @@ use self::record::{KEEP_SECONDS, Reader, Writer};
 use self::roads::Source;
 use self::view::HardwareView;
 
-/// How often the recorder's pass runs.
-pub const PASS_SECONDS: u64 = 60;
-
 /// The name this machine is recorded under; a node is recorded under its own.
 pub const LOCAL_MACHINE: &str = "local";
 

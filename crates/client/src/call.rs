@@ -14,10 +14,10 @@ use crate::error::WireError;
 use crate::events::{Event, EventPage, EventsQuery};
 use crate::files::{DownloadQuery, Upload, UploadQuery};
 use crate::hardware::{MemorySamplePage, MemorySamplesQuery, ReadingPage, ReadingsQuery};
-use crate::machines::{Health, Machine, MachineChanges, MachinePage};
+use crate::machines::{Health, Machine, MachinePage};
 use crate::nodes::{
-  Hub, HubPage, NewHub, NewNode, Node, NodeChanges, NodeCheck, NodeCheckAsk, NodePage, NodeRemoveQuery,
-  NodesQuery, Target,
+  HubPage, NewNode, Node, NodeChanges, NodeCheck, NodeCheckAsk, NodePage, NodeRemoveQuery, NodesQuery,
+  Target,
 };
 use crate::runs::{Run, RunAsk};
 
@@ -274,16 +274,6 @@ impl NodeClient {
     self.get(&["hubs"]).await
   }
 
-  /// `POST /hubs`.
-  pub async fn create_hub(&self, hub: &NewHub) -> CallResult<Hub> {
-    self.send(Method::POST, &["hubs"], hub).await
-  }
-
-  /// `DELETE /hubs/{hubId}`.
-  pub async fn delete_hub(&self, hub_id: i64) -> CallResult<()> {
-    self.remove(&["hubs", &hub_id.to_string()]).await
-  }
-
   /// `GET /machines`.
   pub async fn machines(&self) -> CallResult<MachinePage> {
     self.get(&["machines"]).await
@@ -292,11 +282,6 @@ impl NodeClient {
   /// `GET /machines/{machineName}`.
   pub async fn machine(&self, machine_name: &str) -> CallResult<Machine> {
     self.get(&["machines", machine_name]).await
-  }
-
-  /// `PATCH /machines/{machineName}`.
-  pub async fn change_machine(&self, machine_name: &str, changes: &MachineChanges) -> CallResult<Machine> {
-    self.send(Method::PATCH, &["machines", machine_name], changes).await
   }
 
   /// `GET /machines/{machineName}/readings`.
