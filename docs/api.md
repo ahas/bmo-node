@@ -489,12 +489,14 @@ The install writes `env/node.toml` only where it does not stand, so an install m
   tunnel door's (`docs/llm-bridge.md`). A key that holds nothing, or
   that no unit owns, is `forbidden`; an account service that does not answer is `upstream-failed`.
 - **A run or a file transfer under a key is judged for the person it is made for:** the unit must hold `act_for` on
-  `node/user:<account>` and the person `editor` on `node/node:<name>`, which a node's owner holds. The node's own
-  `callers` list is not read for a key.
+  `node/user:<account>` and the person `editor` on `node/node:<name>`, which a node's owner holds. An owner the
+  agency records on `agency/node:<name>` instead, an organisation unit's or a further account's, passes where the
+  unit also holds `editor` on `node/node:<name>` itself. The node's own `callers` list is not read for a key.
 - **The owner of every listed node is written by the service** as `owner` on `node/node:<name>`: the account of a
   personal node, `system:root` for a machine of the platform. It is brought up to the list at start and each time
   the list moves, and an owner no longer the node's, or of a node no longer listed, is taken away. The calls carry
-  the service's key. A node an organisation unit holds has no owner written here.
+  the service's key. A node an organisation unit holds has no owner written here; its owners are read on
+  `agency/node:<name>` as above.
 
 ## Calls the node service makes
 

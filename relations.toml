@@ -92,6 +92,54 @@ relation = "owner"
 object = "node/stream:events"
 why = "The platform owns the event stream the console's notices read."
 
+[[relation]]
+subject = "service:web"
+relation = "editor"
+object = "node/node:*"
+why = "The console's server asks a person's node what it holds."
+
+[[relation]]
+subject = "service:web"
+relation = "act_for"
+object = "node/user:*"
+why = "The console's server makes that run for the person whose node it is."
+
+[[relation]]
+subject = "service:calendar"
+relation = "editor"
+object = "node/node:*"
+why = "The calendar reads a person's day on their node."
+
+[[relation]]
+subject = "service:calendar"
+relation = "act_for"
+object = "node/user:*"
+why = "The calendar makes that run for the person whose node it is."
+
+[[relation]]
+subject = "service:agency"
+relation = "viewer"
+object = "node/machine:*"
+why = "Agency reads the machine it runs on."
+
+[[relation]]
+subject = "service:agency"
+relation = "viewer"
+object = "node/stream:events"
+why = "Agency watches the machines' changes."
+
+[[relation]]
+subject = "service:artifact"
+relation = "editor"
+object = "node/node:*"
+why = "The archive reads a node's host and keeps a document's files in the folder of its owner's node."
+
+[[relation]]
+subject = "service:artifact"
+relation = "act_for"
+object = "node/user:*"
+why = "The archive makes a run or a file transfer for the document's owner."
+
 # no relation: the owner of each node is written by the service at run time on `node/node:<name>`, not declared here:
 # a person for their own PC, `system:root` for a machine of the platform.
 # no relation: a jake hub is an outside program an agent attaches to; the service reads the hub's control token from

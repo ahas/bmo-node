@@ -262,7 +262,11 @@ pub async fn let_through(
       forbidden(format!("Account {account} names no user, so {} is made on {name}.", doing.none()))
     })?;
 
-    judged(service, key, &keys::node_object(name), "editor", Some(&person)).await?;
+    if let Err(refused) = judged(service, key, &keys::node_object(name), "editor", Some(&person)).await
+      && !owns_on_agency(service, key, name, account, &person, doing).await
+    {
+      return Err(refused);
+    }
   }
 
   if let Caller::Token(caller) = caller {
@@ -329,6 +333,23 @@ fn let_in(node: &Node, caller: &str, doing: Doing) -> Result<(), Reply> {
     node.name,
     doing.making()
   )))
+}
+
+/// Whether the unit holds the node and acts for `person`, and the person owns the node on agency's object, where
+/// agency files the units and further accounts that hold it and a token's account is judged.
+async fn owns_on_agency(
+  service: &Service,
+  key: &str,
+  name: &str,
+  account: &str,
+  person: &str,
+  doing: Doing,
+) -> bool {
+  let acting = format!("{}/{}", keys::NAMESPACE, person);
+
+  judged(service, key, &keys::node_object(name), "editor", None).await.is_ok()
+    && judged(service, key, &acting, "act_for", None).await.is_ok()
+    && owned(service, name, account, doing).await.is_ok()
 }
 
 /// Whether the account owns the node, as the account service's relations answer it, or the refusal saying it

@@ -80,6 +80,18 @@ async fn subjects(State(account): State<Shared>, Json(body): Json<Value>) -> Jso
   Json(json!({ "subjects": account.owners.get(object).cloned().unwrap_or_default() }))
 }
 
+async fn owned_by(State(account): State<Shared>, Json(body): Json<Value>) -> Json<Value> {
+  let account = account.lock().unwrap();
+  let object = body["object"].as_str().unwrap_or_default();
+  let subject = body["subject"].as_str().unwrap_or_default();
+  let allowed = account
+    .owners
+    .get(object)
+    .is_some_and(|owners| owners.iter().any(|owner| owner == subject));
+
+  Json(json!({ "allowed": allowed }))
+}
+
 async fn relation(
   State(account): State<Shared>,
   method: HttpMethod,
@@ -143,6 +155,7 @@ async fn stage() -> Stage {
   let app = Router::new()
     .route("/callers/check", post(callers_check))
     .route("/relations/subjects", post(subjects))
+    .route("/relations/check", post(owned_by))
     .route("/relations", any(relation))
     .route("/relations/designed", axum::routing::put(designed))
     .route("/exec", post(exec))
@@ -292,6 +305,43 @@ async fn a_run_is_judged_on_the_node_s_own_object_for_the_person_it_is_made_for(
       && check["relation"] == "editor"),
     "the check named the person and the node's own object"
   );
+}
+
+#[tokio::test]
+async fn an_owner_the_agency_records_passes_where_the_unit_holds_the_node_and_acts_for_them() {
+  let stage = stage().await;
+  let node = format!("node/node:{AGENT}");
+
+  stage
+    .account
+    .lock()
+    .unwrap()
+    .owners
+    .insert(format!("agency/node:{AGENT}"), vec!["user:5".into()]);
+  knows(
+    &stage,
+    KEY,
+    &[
+      ("editor", &node, None),
+      ("act_for", "node/user:5", None),
+      ("act_for", "node/user:6", None),
+    ],
+  );
+
+  let (status, body) = run(&stage, KEY, AGENT, "5").await;
+
+  assert_eq!(status, StatusCode::OK, "{body}");
+
+  let (status, body) = run(&stage, KEY, AGENT, "6").await;
+
+  assert_eq!(status, StatusCode::FORBIDDEN, "no owner: {body}");
+
+  knows(&stage, KEY, &[("editor", &node, None)]);
+
+  let (status, body) = run(&stage, KEY, AGENT, "5").await;
+
+  assert_eq!(status, StatusCode::FORBIDDEN, "no act_for: {body}");
+  assert_eq!(stage.account.lock().unwrap().execs, 1);
 }
 
 #[tokio::test]
