@@ -87,12 +87,6 @@ object = "node/health:root"
 why = "The testbed waits on the node service's health after a deployment."
 
 [[relation]]
-subject = "system:root"
-relation = "owner"
-object = "node/stream:events"
-why = "The platform owns the event stream the console's notices read."
-
-[[relation]]
 subject = "service:web"
 relation = "editor"
 object = "node/node:*"
@@ -159,3 +153,5 @@ why = "The archive makes a run or a file transfer for the document's owner."
 # login, an outgoing call to a machine that is no principal of the platform.
 # no relation: the account service is asked under its own server token and this service's key; the relations check
 # of an account that owns a node stays on `agency/node:<name>` for a caller with a token.
+# no relation: no call asks as `system:root` for `node/stream:events`: the console and the agency read the stream under
+#   their keys, on their `service:` lines, or under the old tokens until the item that removes them.
