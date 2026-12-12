@@ -103,8 +103,8 @@ why = "The platform owns the event stream the console's notices read."
 # root holds no key. The account they act for is judged by the account service's relations.
 # no relation: a caller with a token of its own, declared in `env/node-callers`, and a unit that has no key yet hold
 # the service token or its own caller token, which this service still takes until the tokens are removed.
-# no relation: the personal screens, the card master and the voice unit read the node list under the service token
-# until they call under a key.
+# no relation: the personal screens and the voice unit read the node list under the service token until they call under
+# a key.
 # no relation: `bmo-node health` and the harness plugin's MCP server read the service's own configuration for the token,
 # operator commands on the host.
 # no relation: a machine's own readings reach the service through the probe's ssh road or its hub, under the node's own
