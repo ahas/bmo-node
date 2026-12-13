@@ -35,8 +35,8 @@ pub fn user(account: &str) -> Option<String> {
 pub struct Relations {
   pub url: String,
   pub token_file: PathBuf,
-  /// The key this service calls the account service under, which a question carries beside the token; none for a
-  /// hosted tool, which asks under the token alone.
+  /// The key of the unit asking, this service's or a hosted tool's, which a question carries beside the token;
+  /// none where the data root holds no key, which asks under the token alone.
   pub key: Option<String>,
 }
 
@@ -139,7 +139,7 @@ impl Relations {
     let address = format!("{}/relations/{what}", self.url.trim_end_matches('/'));
     let mut ask = http.post(address).bearer_auth(token.trim()).json(&question);
 
-    // Under the key of this service where the data root holds one; the account service still takes the token.
+    // Under the caller's key where the data root holds one; the account service still takes the token.
     if let Some(key) = self.key.as_deref() {
       ask = ask.header(bmo_chain::CALLER_KEY, key);
     }

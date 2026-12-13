@@ -1,5 +1,5 @@
 //! Every route of docs/api.md, grouped by the resource it acts on: a run and a file transfer behind a
-//! caller's own token, and every other route behind the service's.
+//! caller's own token or a unit's key, and every other route behind the service's token or a unit's key.
 
 mod files;
 mod hubs;
@@ -35,7 +35,7 @@ const RUNS: &str = "/nodes/{nodeName}/runs";
 /// The route a caller moves a file on.
 const FILE: &str = "/nodes/{nodeName}/file";
 
-/// The routes a caller calls as itself, with its own token (docs/api.md, 「Wire format」).
+/// The routes a caller calls as itself, with its own token or its unit's key (docs/api.md, 「Wire format」).
 const AS_CALLER: [&str; 2] = [RUNS, FILE];
 
 /// Who a bearer names: the service's own token names no caller, a caller's names that caller, and any other is
@@ -128,8 +128,9 @@ async fn no_route() -> Reply {
   Reply::new(ErrorCode::NoRoute, "no route at this method and path")
 }
 
-/// Every route needs a token or a unit's key: a run and a file transfer a caller's own token, every other route
-/// the service's (docs/api.md, 「Wire format」). A path no route answers is let on to the answer saying so.
+/// Every route needs a token or a unit's key: a run and a file transfer a caller's own token or a key, every other
+/// route the service's token or a key (docs/api.md, 「Wire format」). A path no route answers is let on to the
+/// answer saying so.
 async fn bearer(State(service): Shared, mut request: Request, next: Next) -> Response {
   let given = request
     .headers()
@@ -181,7 +182,7 @@ async fn bearer(State(service): Shared, mut request: Request, next: Next) -> Res
       return Reply::new(
         ErrorCode::Forbidden,
         "the service's own token names no caller; a run and a file transfer are made with a caller's own \
-         token",
+         token or a unit's key",
       )
       .into_response();
     }
@@ -263,7 +264,7 @@ pub async fn let_through(
     })?;
 
     if let Err(refused) = judged(service, key, &keys::node_object(name), "editor", Some(&person)).await
-      && !owns_on_agency(service, key, name, account, &person, doing).await
+      && !owns_on_agency(service, key, name, account, &person, doing).await?
     {
       return Err(refused);
     }
@@ -336,7 +337,8 @@ fn let_in(node: &Node, caller: &str, doing: Doing) -> Result<(), Reply> {
 }
 
 /// Whether the unit holds the node and acts for `person`, and the person owns the node on agency's object, where
-/// agency files the units and further accounts that hold it and a token's account is judged.
+/// agency files the units and further accounts that hold it and a token's account is judged; or the reason it could
+/// not be read, where the account service did not answer.
 async fn owns_on_agency(
   service: &Service,
   key: &str,
@@ -344,12 +346,19 @@ async fn owns_on_agency(
   account: &str,
   person: &str,
   doing: Doing,
-) -> bool {
+) -> Result<bool, Reply> {
   let acting = format!("{}/{}", keys::NAMESPACE, person);
+  let checked = async {
+    judged(service, key, &keys::node_object(name), "editor", None).await?;
+    judged(service, key, &acting, "act_for", None).await?;
+    owned(service, name, account, doing).await
+  };
 
-  judged(service, key, &keys::node_object(name), "editor", None).await.is_ok()
-    && judged(service, key, &acting, "act_for", None).await.is_ok()
-    && owned(service, name, account, doing).await.is_ok()
+  match checked.await {
+    Ok(()) => Ok(true),
+    Err(refusal) if refusal.0.code == ErrorCode::Forbidden => Ok(false),
+    Err(unread) => Err(unread),
+  }
 }
 
 /// Whether the account owns the node, as the account service's relations answer it, or the refusal saying it

@@ -43,6 +43,10 @@ struct Account {
   writes: Vec<(String, Value, Option<String>)>,
   designed: Vec<(Value, Option<String>)>,
   execs: usize,
+  /// The object whose owner the stand-in refuses to write, where one is set.
+  refused_object: Option<String>,
+  /// Whether the check of an owner agency files finds the account service failing.
+  owner_check_down: bool,
 }
 
 type Shared = Arc<Mutex<Account>>;
@@ -88,8 +92,13 @@ async fn subjects(
   Json(json!({ "subjects": account.owners.get(object).cloned().unwrap_or_default() }))
 }
 
-async fn owned_by(State(account): State<Shared>, Json(body): Json<Value>) -> Json<Value> {
+async fn owned_by(State(account): State<Shared>, Json(body): Json<Value>) -> (StatusCode, Json<Value>) {
   let account = account.lock().unwrap();
+
+  if account.owner_check_down {
+    return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({ "error": "the store is down" })));
+  }
+
   let object = body["object"].as_str().unwrap_or_default();
   let subject = body["subject"].as_str().unwrap_or_default();
   let allowed = account
@@ -97,7 +106,7 @@ async fn owned_by(State(account): State<Shared>, Json(body): Json<Value>) -> Jso
     .get(object)
     .is_some_and(|owners| owners.iter().any(|owner| owner == subject));
 
-  Json(json!({ "allowed": allowed }))
+  (StatusCode::OK, Json(json!({ "allowed": allowed })))
 }
 
 async fn relation(
@@ -105,8 +114,13 @@ async fn relation(
   method: HttpMethod,
   headers: HeaderMap,
   Json(body): Json<Value>,
-) -> Json<Value> {
+) -> (StatusCode, Json<Value>) {
   let mut account = account.lock().unwrap();
+
+  if account.refused_object.as_deref() == body["object"].as_str() {
+    return (StatusCode::NOT_FOUND, Json(json!({ "error": "no user 4" })));
+  }
+
   let key = headers.get("caller-key").and_then(|value| value.to_str().ok()).map(str::to_owned);
   let owners = account
     .owners
@@ -121,7 +135,7 @@ async fn relation(
   }
 
   account.writes.push((method.to_string(), body, key));
-  Json(json!({}))
+  (StatusCode::OK, Json(json!({})))
 }
 
 async fn designed(
@@ -349,6 +363,18 @@ async fn an_owner_the_agency_records_passes_where_the_unit_holds_the_node_and_ac
   let (status, body) = run(&stage, KEY, AGENT, "5").await;
 
   assert_eq!(status, StatusCode::FORBIDDEN, "no act_for: {body}");
+
+  // An account service that does not answer the owner agency files is told as that, never as no one's node.
+  knows(&stage, KEY, &[("editor", &node, None), ("act_for", "node/user:5", None)]);
+  stage.account.lock().unwrap().owner_check_down = true;
+
+  let (status, body) = run(&stage, KEY, AGENT, "5").await;
+
+  assert_eq!(
+    (status, body["code"].clone()),
+    (StatusCode::BAD_GATEWAY, json!("upstream-failed")),
+    "{body}"
+  );
   assert_eq!(stage.account.lock().unwrap().execs, 1);
 }
 
@@ -495,4 +521,21 @@ async fn the_owner_of_each_node_is_written_on_its_object_and_a_stale_one_taken_a
     account.owners[&format!("node/node:{gone}")].is_empty(),
     "the unlisted node's owner is taken away"
   );
+}
+
+#[tokio::test]
+async fn a_node_whose_owner_is_refused_keeps_no_other_node_from_its_own() {
+  let stage = stage().await;
+  let keys = stage.stood.service.keys.clone().unwrap();
+  let nodes = stage.stood.service.store.nodes().unwrap();
+  let refused = keys::node_object(&nodes[0].name);
+  let other = keys::node_object(&nodes[1].name);
+
+  stage.account.lock().unwrap().refused_object = Some(refused.clone());
+
+  let failed = keys.keep_owners(&nodes).await.unwrap_err();
+
+  assert!(!failed.retry);
+  assert!(failed.why.contains(&refused), "{}", failed.why);
+  assert_eq!(stage.account.lock().unwrap().owners[&other].len(), 1);
 }

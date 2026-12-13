@@ -186,7 +186,8 @@ impl Keys {
 
   /// The owner every listed node stands under, written as a relation on its object in this service's namespace: a
   /// person's own PC the account it belongs to, and a machine of the platform `system:root`. An owner written before
-  /// and no longer the node's is taken away, and so is the owner of a node no longer listed.
+  /// and no longer the node's is taken away, and so is the owner of a node no longer listed. A node whose owner the
+  /// account service refuses keeps no later node from its own; the refusals are the error, the first named.
   pub async fn keep_owners(&self, nodes: &[Node]) -> Result<(), Failed> {
     let _one_at_a_time = self.writing.lock().await;
     let key = self.key().map_err(Failed::refused)?;
@@ -199,18 +200,32 @@ impl Keys {
         .cloned()
         .collect()
     };
+    let mut refused: Vec<String> = Vec::new();
 
     for name in &gone {
-      self.settle_owner(&key, name, None).await?;
-      self.kept.lock().unwrap_or_else(PoisonError::into_inner).remove(name);
+      match self.settle_owner(&key, name, None).await {
+        Ok(()) => {
+          self.kept.lock().unwrap_or_else(PoisonError::into_inner).remove(name);
+        }
+        Err(failed) if failed.retry => return Err(failed),
+        Err(failed) => refused.push(format!("{}: {}", node_object(name), failed.why)),
+      }
     }
 
     for node in nodes {
-      self.settle_owner(&key, &node.name, owner_of(node).as_deref()).await?;
       self.kept.lock().unwrap_or_else(PoisonError::into_inner).insert(node.name.clone());
+
+      match self.settle_owner(&key, &node.name, owner_of(node).as_deref()).await {
+        Ok(()) => {}
+        Err(failed) if failed.retry => return Err(failed),
+        Err(failed) => refused.push(format!("{}: {}", node_object(&node.name), failed.why)),
+      }
     }
 
-    Ok(())
+    match refused.first() {
+      Some(first) => Err(Failed::refused(format!("{} refused, the first {first}", refused.len()))),
+      None => Ok(()),
+    }
   }
 
   // The node's owner relations brought to `owner` alone among the persons and `system:root`.
