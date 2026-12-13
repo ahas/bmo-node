@@ -109,6 +109,34 @@ async fn owned_by(State(account): State<Shared>, Json(body): Json<Value>) -> (St
   (StatusCode::OK, Json(json!({ "allowed": allowed })))
 }
 
+async fn owned_by_each(
+  State(account): State<Shared>,
+  Json(body): Json<Value>,
+) -> (StatusCode, Json<Value>) {
+  let account = account.lock().unwrap();
+
+  if account.owner_check_down {
+    return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({ "error": "the store is down" })));
+  }
+
+  let allowed: Vec<bool> = body["checks"]
+    .as_array()
+    .into_iter()
+    .flatten()
+    .map(|check| {
+      let subject = check["subject"].as_str().unwrap_or_default();
+
+      check["relation"] == "owner"
+        && account
+          .owners
+          .get(check["object"].as_str().unwrap_or_default())
+          .is_some_and(|owners| owners.iter().any(|owner| owner == subject))
+    })
+    .collect();
+
+  (StatusCode::OK, Json(json!({ "allowed": allowed })))
+}
+
 async fn relation(
   State(account): State<Shared>,
   method: HttpMethod,
@@ -178,6 +206,7 @@ async fn stage() -> Stage {
     .route("/callers/check", post(callers_check))
     .route("/relations/subjects", post(subjects))
     .route("/relations/check", post(owned_by))
+    .route("/relations/checks", post(owned_by_each))
     .route("/relations", any(relation))
     .route("/relations/designed", axum::routing::put(designed))
     .route("/exec", post(exec))
@@ -307,6 +336,16 @@ async fn a_run_is_judged_on_the_node_s_own_object_for_the_person_it_is_made_for(
   let stage = stage().await;
 
   knows(&stage, KEY, &[("editor", &format!("node/node:{AGENT}"), Some("user:4"))]);
+
+  let (status, body) = run(&stage, KEY, AGENT, "4").await;
+
+  assert_eq!(status, StatusCode::FORBIDDEN, "a node nobody owns: {body}");
+  stage
+    .account
+    .lock()
+    .unwrap()
+    .owners
+    .insert(format!("agency/node:{AGENT}"), vec!["user:4".into()]);
 
   let (status, body) = run(&stage, KEY, AGENT, "4").await;
 
