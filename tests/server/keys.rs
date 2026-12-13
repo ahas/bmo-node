@@ -429,6 +429,70 @@ async fn the_service_token_and_a_caller_s_token_still_stand() {
   );
 }
 
+/// The unit's key holding what its declared lines give, as the account service answers it on the stand's hub node: a
+/// kind covers its objects, an editor views, and a unit acting for people edits the node its owner, account 4, does.
+fn knows_declared(stage: &Stage, unit: &str) {
+  let node = format!("node/node:{AGENT}");
+  let mut held: Vec<(&str, String, Option<&str>)> = Vec::new();
+
+  for line in Keys::designed()
+    .unwrap()
+    .iter()
+    .filter(|line| line.subject == format!("service:{unit}"))
+  {
+    let object = line.object.replace("node:*", &format!("node:{AGENT}")).replace("user:*", "user:4");
+
+    if line.relation == "act_for" {
+      held.push(("act_for", object, None));
+      held.push(("editor", node.clone(), Some("user:4")));
+    } else {
+      if line.relation == "editor" {
+        held.push(("editor", object.clone(), None));
+      }
+      held.push(("viewer", object, None));
+    }
+  }
+
+  let held: Vec<_> = held
+    .iter()
+    .map(|(relation, object, person)| (*relation, object.as_str(), *person))
+    .collect();
+
+  knows(stage, KEY, &held);
+}
+
+#[tokio::test]
+async fn the_drive_the_mail_and_the_voice_reach_what_their_declared_lines_cover() {
+  let stage = stage().await;
+  let status = async |method: Method, path: &str, body: Option<Value>| {
+    stage.stood.ask_with(Some(KEY), method, path, body).await.0
+  };
+  let target = format!("/nodes/{AGENT}/target");
+  let named = json!({ "name": "box", "host": "box.local", "user": "tester" });
+
+  stage
+    .account
+    .lock()
+    .unwrap()
+    .owners
+    .insert(format!("agency/node:{AGENT}"), vec!["user:4".into()]);
+  knows_declared(&stage, "drive");
+  assert_eq!(status(Method::GET, "/nodes", None).await, StatusCode::OK);
+  assert_eq!(status(Method::GET, &target, None).await, StatusCode::OK);
+  assert_eq!(status(Method::POST, "/nodes", Some(named.clone())).await, StatusCode::FORBIDDEN);
+  assert_eq!(run(&stage, KEY, AGENT, "4").await.0, StatusCode::FORBIDDEN);
+
+  knows_declared(&stage, "mail");
+  assert_eq!(run(&stage, KEY, AGENT, "4").await.0, StatusCode::OK);
+  assert_eq!(status(Method::GET, "/nodes", None).await, StatusCode::FORBIDDEN);
+
+  knows_declared(&stage, "voice");
+  assert_eq!(status(Method::GET, "/nodes", None).await, StatusCode::OK);
+  assert_eq!(status(Method::GET, &target, None).await, StatusCode::OK);
+  assert!(status(Method::POST, "/nodes", Some(named)).await.is_success());
+  assert_eq!(run(&stage, KEY, AGENT, "4").await.0, StatusCode::FORBIDDEN);
+}
+
 #[tokio::test]
 async fn the_relations_of_the_design_stand_inside_this_service_s_namespace() {
   let lines = Keys::designed().expect("relations.toml reads");

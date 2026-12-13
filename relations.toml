@@ -145,8 +145,7 @@ why = "The archive makes a run or a file transfer for the document's owner."
 # root holds no key. The account they act for is judged by the account service's relations.
 # no relation: a caller with a token of its own, declared in `env/node-callers`, and a unit that has no key yet hold
 # the service token or its own caller token, which this service still takes until the tokens are removed.
-# no relation: the personal screens read the node list, and the voice unit reads a node's login and registers its own
-# node, under the service token until they call under a key.
+# no relation: the personal screens read the node list under the service token until they call under a key.
 # no relation: `bmo-node health` and the harness plugin's MCP server read the service's own configuration for the token,
 # operator commands on the host.
 # no relation: a machine's own readings reach the service through the probe's ssh road or its hub, under the node's own
@@ -158,3 +157,41 @@ why = "The archive makes a run or a file transfer for the document's owner."
 # token alone, since the account service lets a key write objects of its own namespace and no other.
 # no relation: no call asks as `system:root` for `node/stream:events`: the console and the agency read the stream under
 #   their keys, on their `service:` lines, or under the old tokens until the item that removes them.
+
+# --- #4922
+
+[[relation]]
+subject = "service:drive"
+relation = "viewer"
+object = "node/list:nodes"
+why = "The drive lists the nodes a person's files stand on."
+
+[[relation]]
+subject = "service:drive"
+relation = "viewer"
+object = "node/node:*"
+why = "The drive reads how a node is reached to read and write the files on it."
+
+[[relation]]
+subject = "service:mail"
+relation = "editor"
+object = "node/node:*"
+why = "The mail unit reads a person's sent mail from Outlook on their node."
+
+[[relation]]
+subject = "service:mail"
+relation = "act_for"
+object = "node/user:*"
+why = "The mail unit makes that run for the person whose node it is."
+
+[[relation]]
+subject = "service:voice"
+relation = "editor"
+object = "node/list:nodes"
+why = "The voice unit reads the node list and its installation registers the machine it runs on."
+
+[[relation]]
+subject = "service:voice"
+relation = "viewer"
+object = "node/node:*"
+why = "The voice unit reads how the node it speaks on is reached."
