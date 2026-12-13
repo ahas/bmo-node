@@ -22,7 +22,8 @@
   moves one file's bytes on the node's file-transfer routes** (`docs/api.md`, 「File transfer」). The tool and
   a run aim the hub's exec at the node's agent the same way and answer a command's end in the same shape,
   while each judges its own caller: the tool a session by its record, a run and a file transfer a caller by
-  its own token, the node's `callers` and the node's owners.
+  its own token, the node's `callers` and the node's owners, or by its unit's key and the relations
+  (`docs/api.md`, 「Who may call」).
 - **The harness plugin carries no such tool.** Its MCP server calls the service with the service's own token and
   knows no caller, so a command on a node is reached through the tool host alone, where the caller's record is
   known.
@@ -65,8 +66,9 @@
   Container` in PowerShell. The tool makes no folder: where the folder does not stand, the call is refused
   naming it and the node, and nothing else runs; where the look cannot be had, the call is refused saying what
   the hub answered.
-- **The node is read through the node service,** as `GET /nodes/{nodeName}/target` answers it, at the address and
-  with the token of the service's configuration under the data root, `env/node.toml`. A node no row holds is
+- **The node is read through the node service,** as `GET /nodes/{nodeName}/target` answers it, at the address the
+  service's configuration under the data root, `env/node.toml`, names, under the agency unit's key, else that
+  configuration's token. A node no row holds is
   refused naming it, and an ssh node is refused as one this tool does not reach: it is reached over its own login
   with its target's `sshArgs`.
 - **A shell the node's host does not run is refused, naming the node and the shells it runs:** a Windows host,
@@ -217,15 +219,17 @@
   The tool host refuses a session whose record does not hold `nodes.manage` before the tool runs. The tool refuses a
   record that does not hold it, and one held by nobody, before the service is asked, each in its own words: a
   session held by nobody reaches no node, since every call is judged by the account its record names.
-- **Each call is one route of the service's,** asked with the service's token read from its configuration,
-  `env/node.toml` under the data root the record's `BMO_DATA_DIR` names: the listing `GET /nodes`, the show
+- **Each call is one route of the service's,** asked under the agency unit's key, else the service's token, the
+  address and the token read from its configuration, `env/node.toml` under the data root the record's
+  `BMO_DATA_DIR` names: the listing `GET /nodes`, the show
   `GET /nodes/{nodeName}`, the add `POST /nodes` with an ssh node's login or a hub node's hub and agent, the change
   `PATCH /nodes/{nodeName}` with the named fields alone, and the removal `DELETE /nodes/{nodeName}`. Its answer is
   the route's; a refusal is a failed call carrying the route's status, `code` and `error`, which says the step past
   it. Renaming a node is changing its `label`; its `name` is the key every reference names it by, and a change
   naming it is refused before the service is asked. A node's callers are the command's alone and no field here.
 - **A removal is confirmed:** the first call puts the question through the job service (`POST /questions` at the
-  address and with the token agency's `env/agency.env` names, `BMO_JOB_URL` and `BMO_JOB_TOKEN`), in the caller's
+  address agency's `env/agency.env` names, `BMO_JOB_URL`, under the agency unit's key, else its
+  `BMO_JOB_TOKEN`), in the caller's
   name, addressed to a person and naming as `addresseeAccount` the account agency's access read answers as the
   node's `machineOwner`, the person the caller acts for where it names none; its words the node and what removing it takes away, its choices "Remove it" and "Keep it", its recommendation the second
   choice named word for word beside the one line saying why the tool would take it by itself, and refuses the call

@@ -203,10 +203,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read one file back from a hub node through its hub, as the caller its own token names, for the person whose account is named: the same judgement as a run. The answer is the file's raw bytes with `Content-Length` its byte count; a file the node does not hold is refused `not-found` naming its path. */
+        /** Read one file back from a hub node through its hub, as the caller its own token or unit key names, for the person whose account is named: the same judgement as a run. The answer is the file's raw bytes with `Content-Length` its byte count; a file the node does not hold is refused `not-found` naming its path. */
         get: operations["getNodesFile"];
         put?: never;
-        /** Write one file on a hub node through its hub, as the caller its own token names, for the person whose account is named: the node's callers must name the caller and the node must be that person's own. The body is the file's raw bytes, streamed on to the hub unread, declared whole by `total` and `checksum`, which the node's agent verifies before it moves the file into place. Keeps nothing. */
+        /** Write one file on a hub node through its hub, as the caller its own token or unit key names, for the person whose account is named: the node must be that person's own, and a caller named by a token must be among the node's callers. The body is the file's raw bytes, streamed on to the hub unread, declared whole by `total` and `checksum`, which the node's agent verifies before it moves the file into place. Keeps nothing. */
         post: operations["createNodesFile"];
         delete?: never;
         options?: never;
@@ -223,7 +223,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Run one command on a hub node through its hub, as the caller its own token names, for the person whose account is named: the node's callers must name the caller and the node must be that person's own. Answered with the command's exit code and the last 64 KiB of each stream; keeps nothing. */
+        /** Run one command on a hub node through its hub, as the caller its own token or unit key names, for the person whose account is named: the node must be that person's own, and a caller named by a token must be among the node's callers. Answered with the command's exit code and the last 64 KiB of each stream; keeps nothing. */
         post: operations["createNodesRuns"];
         delete?: never;
         options?: never;
@@ -1114,7 +1114,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description `forbidden`: the token is right but the caller may not do this: a caller's token on a route but a run or a file transfer, the service's own token on either of those two, or a run or a file transfer the node does not let the caller make; the error names why */
+        /** @description `forbidden`: the token or the key is known but the caller may not do this: a caller's token on a route but a run or a file transfer, the service's own token on either of those two, a run or a file transfer the node does not let the caller make, or a key whose unit does not hold what the route asks or that no unit owns; the error names why */
         Forbidden: {
             headers: {
                 [name: string]: unknown;
@@ -1186,7 +1186,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description `unauthorized`: the token is missing or wrong */
+        /** @description `unauthorized`: the token or the key is missing or wrong */
         Unauthorized: {
             headers: {
                 [name: string]: unknown;
@@ -1195,7 +1195,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description `upstream-failed`: what a run or a file transfer needed did not answer: the node's hub, its agent, or the account service's relation check; the error names which and why */
+        /** @description `upstream-failed`: what the call needed did not answer: a node's hub or its agent, or the account service's relation check or check of a key; the error names which and why */
         UpstreamFailed: {
             headers: {
                 [name: string]: unknown;
@@ -1247,6 +1247,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             410: components["responses"]["Gone"];
+            502: components["responses"]["UpstreamFailed"];
         };
     };
     getHealth: {
@@ -1269,6 +1270,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            502: components["responses"]["UpstreamFailed"];
         };
     };
     listHubs: {
@@ -1292,6 +1294,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             500: components["responses"]["Failed"];
+            502: components["responses"]["UpstreamFailed"];
         };
     };
     createHubs: {
@@ -1322,6 +1325,7 @@ export interface operations {
             409: components["responses"]["Conflict"];
             422: components["responses"]["BadField"];
             500: components["responses"]["Failed"];
+            502: components["responses"]["UpstreamFailed"];
         };
     };
     deleteHub: {
@@ -1347,6 +1351,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["Failed"];
+            502: components["responses"]["UpstreamFailed"];
         };
     };
     listMachines: {
@@ -1370,6 +1375,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             500: components["responses"]["Failed"];
+            502: components["responses"]["UpstreamFailed"];
         };
     };
     getMachine: {
@@ -1397,6 +1403,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["Failed"];
+            502: components["responses"]["UpstreamFailed"];
         };
     };
     changeMachine: {
@@ -1430,6 +1437,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
             422: components["responses"]["BadField"];
             500: components["responses"]["Failed"];
+            502: components["responses"]["UpstreamFailed"];
         };
     };
     listMachinesMemorySamples: {
@@ -1465,6 +1473,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["Failed"];
+            502: components["responses"]["UpstreamFailed"];
         };
     };
     listMachinesReadings: {
@@ -1504,6 +1513,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["Failed"];
+            502: components["responses"]["UpstreamFailed"];
         };
     };
     createNodeChecks: {
@@ -1533,6 +1543,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             422: components["responses"]["BadField"];
             500: components["responses"]["Failed"];
+            502: components["responses"]["UpstreamFailed"];
         };
     };
     listNodes: {
@@ -1562,6 +1573,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             500: components["responses"]["Failed"];
+            502: components["responses"]["UpstreamFailed"];
         };
     };
     createNodes: {
@@ -1642,6 +1654,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["Failed"];
+            502: components["responses"]["UpstreamFailed"];
         };
     };
     deleteNode: {
@@ -1675,6 +1688,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             500: components["responses"]["Failed"];
+            502: components["responses"]["UpstreamFailed"];
         };
     };
     changeNode: {
@@ -1709,6 +1723,7 @@ export interface operations {
             409: components["responses"]["LabelTaken"];
             422: components["responses"]["BadField"];
             500: components["responses"]["Failed"];
+            502: components["responses"]["UpstreamFailed"];
         };
     };
     getNodesFile: {
@@ -1728,7 +1743,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Read one file back from a hub node through its hub, as the caller its own token names, for the person whose account is named: the same judgement as a run. The answer is the file's raw bytes with `Content-Length` its byte count; a file the node does not hold is refused `not-found` naming its path. */
+            /** @description Read one file back from a hub node through its hub, as the caller its own token or unit key names, for the person whose account is named: the same judgement as a run. The answer is the file's raw bytes with `Content-Length` its byte count; a file the node does not hold is refused `not-found` naming its path. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1782,7 +1797,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Write one file on a hub node through its hub, as the caller its own token names, for the person whose account is named: the node's callers must name the caller and the node must be that person's own. The body is the file's raw bytes, streamed on to the hub unread, declared whole by `total` and `checksum`, which the node's agent verifies before it moves the file into place. Keeps nothing. */
+            /** @description Write one file on a hub node through its hub, as the caller its own token or unit key names, for the person whose account is named: the node must be that person's own, and a caller named by a token must be among the node's callers. The body is the file's raw bytes, streamed on to the hub unread, declared whole by `total` and `checksum`, which the node's agent verifies before it moves the file into place. Keeps nothing. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1827,7 +1842,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Run one command on a hub node through its hub, as the caller its own token names, for the person whose account is named: the node's callers must name the caller and the node must be that person's own. Answered with the command's exit code and the last 64 KiB of each stream; keeps nothing. */
+            /** @description Run one command on a hub node through its hub, as the caller its own token or unit key names, for the person whose account is named: the node must be that person's own, and a caller named by a token must be among the node's callers. Answered with the command's exit code and the last 64 KiB of each stream; keeps nothing. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1882,6 +1897,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
             422: components["responses"]["Incomplete"];
             500: components["responses"]["Failed"];
+            502: components["responses"]["UpstreamFailed"];
         };
     };
 }

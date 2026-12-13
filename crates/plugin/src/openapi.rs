@@ -32,7 +32,8 @@ const DESCRIPTION: &str = "The node service: the machines reachable from here an
   A machine carries its readings, tracking and CPU limit; whether a launch may start on it is the caller's \
   own policy, read from these fields. Bodies are JSON with camelCase keys, and times are integers of epoch \
   milliseconds. Every route needs the service's bearer token, but a run and a file transfer, which need a \
-  caller's own token. Every failure and refusal is a non-2xx status \
+  caller's own token; a unit may present its own key in place of either, judged by the account service's \
+  relations. Every failure and refusal is a non-2xx status \
   with a body of `code` and `error`. A page is `items` and `more`. Any other method and path is answered \
   404 `no-route`.";
 
@@ -120,7 +121,8 @@ pub fn openapi() -> Value {
           "type": "http",
           "scheme": "bearer",
           "description": "The service's token, from the caller's own configuration; on a run and on a file \
-            transfer, the caller's own token.",
+            transfer, the caller's own token. A unit's own key is taken in place of either, and the account \
+            service says what its unit holds.",
         },
       },
     },
@@ -303,6 +305,8 @@ impl Route {
     // 「Wire format」).
     codes.push(ErrorCode::Unauthorized);
     codes.push(ErrorCode::Forbidden);
+    // A call under a key asks the account service, which may not answer.
+    codes.push(ErrorCode::UpstreamFailed);
 
     if self.can_fail {
       codes.push(ErrorCode::Failed);
@@ -480,9 +484,9 @@ fn routes(generator: &mut SchemaGenerator) -> Vec<Route> {
       "/nodes/{nodeName}/runs",
       "nodes",
       "createNodesRuns",
-      "Run one command on a hub node through its hub, as the caller its own token names, for the person whose \
-       account is named: the node's callers must name the caller and the node must be that person's own. \
-       Answered with the command's exit code and the last 64 KiB of each stream; keeps nothing.",
+      "Run one command on a hub node through its hub, as the caller its own token or unit key names, for the \
+       person whose account is named: the node must be that person's own, and a caller named by a token must be \
+       among the node's callers. Answered with the command's exit code and the last 64 KiB of each stream; keeps nothing.",
       read::<Run>(generator),
     )
     .at::<String>(generator, "nodeName", NODE)
@@ -493,8 +497,9 @@ fn routes(generator: &mut SchemaGenerator) -> Vec<Route> {
       "/nodes/{nodeName}/file",
       "nodes",
       "createNodesFile",
-      "Write one file on a hub node through its hub, as the caller its own token names, for the person whose \
-       account is named: the node's callers must name the caller and the node must be that person's own. The \
+      "Write one file on a hub node through its hub, as the caller its own token or unit key names, for the \
+       person whose account is named: the node must be that person's own, and a caller named by a token must be \
+       among the node's callers. The \
        body is the file's raw bytes, streamed on to the hub unread, declared whole by `total` and `checksum`, \
        which the node's agent verifies before it moves the file into place. Keeps nothing.",
       read::<Upload>(generator),
@@ -508,8 +513,8 @@ fn routes(generator: &mut SchemaGenerator) -> Vec<Route> {
       "/nodes/{nodeName}/file",
       "nodes",
       "getNodesFile",
-      "Read one file back from a hub node through its hub, as the caller its own token names, for the person \
-       whose account is named: the same judgement as a run. The answer is the file's raw bytes with \
+      "Read one file back from a hub node through its hub, as the caller its own token or unit key names, for \
+       the person whose account is named: the same judgement as a run. The answer is the file's raw bytes with \
        `Content-Length` its byte count; a file the node does not hold is refused `not-found` naming its path.",
       Answer::Bytes,
     )

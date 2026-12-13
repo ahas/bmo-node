@@ -29,7 +29,7 @@ flowchart LR
   key file that is missing, empty or not `0600` admits nothing.
 - **A key the list does not hold is judged by relations:** `POST /callers/check` asks whether the unit
   behind it holds `editor` on `node/door:tunnel`, which `relations.toml` declares for `service:gate` and
-  the node service declares as it starts. A key that unit does not hold, and an account service that is not
+  the node service declares as it starts. A key whose unit does not hold it, and an account service that is not
   named or does not answer, are refused; a listed key asks nothing.
 - **The account service** is the one `[relations]` names in the node service's configuration,
   `$BMO_DATA_DIR/env/node.toml`, asked with the token that table names and, where

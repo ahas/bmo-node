@@ -49,7 +49,7 @@
             }
           }
         },
-        "description": "`forbidden`: the token is right but the caller may not do this: a caller's token on a route but a run or a file transfer, the service's own token on either of those two, or a run or a file transfer the node does not let the caller make; the error names why"
+        "description": "`forbidden`: the token or the key is known but the caller may not do this: a caller's token on a route but a run or a file transfer, the service's own token on either of those two, a run or a file transfer the node does not let the caller make, or a key whose unit does not hold what the route asks or that no unit owns; the error names why"
       },
       "Gone": {
         "content": {
@@ -129,7 +129,7 @@
             }
           }
         },
-        "description": "`unauthorized`: the token is missing or wrong"
+        "description": "`unauthorized`: the token or the key is missing or wrong"
       },
       "UpstreamFailed": {
         "content": {
@@ -139,7 +139,7 @@
             }
           }
         },
-        "description": "`upstream-failed`: what a run or a file transfer needed did not answer: the node's hub, its agent, or the account service's relation check; the error names which and why"
+        "description": "`upstream-failed`: what the call needed did not answer: a node's hub or its agent, or the account service's relation check or check of a key; the error names which and why"
       }
     },
     "schemas": {
@@ -2669,14 +2669,14 @@
     },
     "securitySchemes": {
       "bearer": {
-        "description": "The service's token, from the caller's own configuration; on a run and on a file transfer, the caller's own token.",
+        "description": "The service's token, from the caller's own configuration; on a run and on a file transfer, the caller's own token. A unit's own key is taken in place of either, and the account service says what its unit holds.",
         "scheme": "bearer",
         "type": "http"
       }
     }
   },
   "info": {
-    "description": "The node service: the machines reachable from here and what is known of them. Nodes and hubs, how to reach a node, checking whether each answers, and each machine's hardware readings. A machine carries its readings, tracking and CPU limit; whether a launch may start on it is the caller's own policy, read from these fields. Bodies are JSON with camelCase keys, and times are integers of epoch milliseconds. Every route needs the service's bearer token, but a run and a file transfer, which need a caller's own token. Every failure and refusal is a non-2xx status with a body of `code` and `error`. A page is `items` and `more`. Any other method and path is answered 404 `no-route`.",
+    "description": "The node service: the machines reachable from here and what is known of them. Nodes and hubs, how to reach a node, checking whether each answers, and each machine's hardware readings. A machine carries its readings, tracking and CPU limit; whether a launch may start on it is the caller's own policy, read from these fields. Bodies are JSON with camelCase keys, and times are integers of epoch milliseconds. Every route needs the service's bearer token, but a run and a file transfer, which need a caller's own token; a unit may present its own key in place of either, judged by the account service's relations. Every failure and refusal is a non-2xx status with a body of `code` and `error`. A page is `items` and `more`. Any other method and path is answered 404 `no-route`.",
     "title": "bmo-node",
     "version": "0.0.0"
   },
@@ -2753,6 +2753,9 @@
           },
           "410": {
             "$ref": "#/components/responses/Gone"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           }
         },
         "summary": "The one event stream: nodes, machines and hardware readings, resumed with `Last-Event-ID` or `after`.",
@@ -2780,6 +2783,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           }
         },
         "summary": "Readiness and version.",
@@ -2810,6 +2816,9 @@
           },
           "500": {
             "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           }
         },
         "summary": "The hubs listed.",
@@ -2857,6 +2866,9 @@
           },
           "500": {
             "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           }
         },
         "summary": "Add a hub.",
@@ -2895,6 +2907,9 @@
           },
           "500": {
             "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           }
         },
         "summary": "Remove a hub and every hub node reached through it.",
@@ -2925,6 +2940,9 @@
           },
           "500": {
             "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           }
         },
         "summary": "Every machine the hardware monitor knows, each with its latest recorded reading.",
@@ -2969,6 +2987,9 @@
           },
           "500": {
             "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           }
         },
         "summary": "One machine: its latest reading, tracking and CPU limit, and for this machine its standing.",
@@ -3027,6 +3048,9 @@
           },
           "500": {
             "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           }
         },
         "summary": "Change a machine's tracking or CPU limit; null clears the limit.",
@@ -3105,6 +3129,9 @@
           },
           "500": {
             "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           }
         },
         "summary": "Who held a machine's memory, oldest first: every five seconds over the last fifteen minutes, and each minute's sample of the lowest `MemAvailable` for seven days.",
@@ -3192,6 +3219,9 @@
           },
           "500": {
             "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           }
         },
         "summary": "Past hardware readings, oldest first: the stretches of `spanMs` after `after` and before `before`.",
@@ -3238,6 +3268,9 @@
           },
           "500": {
             "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           }
         },
         "summary": "Probe the nodes named, or every node, now; each node's state and checkedAt follow.",
@@ -3293,6 +3326,9 @@
           },
           "500": {
             "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           }
         },
         "summary": "Every node, in the list's order.",
@@ -3409,6 +3445,9 @@
           },
           "500": {
             "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           }
         },
         "summary": "Remove a node; with `leave`, a hub node's agent is sent a leave through its hub first, and the node stays where the hub does not take it.",
@@ -3451,6 +3490,9 @@
           },
           "500": {
             "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           }
         },
         "summary": "One node.",
@@ -3512,6 +3554,9 @@
           },
           "500": {
             "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           }
         },
         "summary": "Change a node: the fields sent, null clearing `keyPath` and `role`. Renaming a node is changing its `label`; its name never changes. A changed address, port, account, key or shell clears the last check; a hub node takes `label` and `role` alone.",
@@ -3562,7 +3607,7 @@
                 }
               }
             },
-            "description": "Read one file back from a hub node through its hub, as the caller its own token names, for the person whose account is named: the same judgement as a run. The answer is the file's raw bytes with `Content-Length` its byte count; a file the node does not hold is refused `not-found` naming its path."
+            "description": "Read one file back from a hub node through its hub, as the caller its own token or unit key names, for the person whose account is named: the same judgement as a run. The answer is the file's raw bytes with `Content-Length` its byte count; a file the node does not hold is refused `not-found` naming its path."
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -3593,7 +3638,7 @@
             "$ref": "#/components/responses/UpstreamFailed"
           }
         },
-        "summary": "Read one file back from a hub node through its hub, as the caller its own token names, for the person whose account is named: the same judgement as a run. The answer is the file's raw bytes with `Content-Length` its byte count; a file the node does not hold is refused `not-found` naming its path.",
+        "summary": "Read one file back from a hub node through its hub, as the caller its own token or unit key names, for the person whose account is named: the same judgement as a run. The answer is the file's raw bytes with `Content-Length` its byte count; a file the node does not hold is refused `not-found` naming its path.",
         "tags": [
           "nodes"
         ]
@@ -3669,7 +3714,7 @@
                 }
               }
             },
-            "description": "Write one file on a hub node through its hub, as the caller its own token names, for the person whose account is named: the node's callers must name the caller and the node must be that person's own. The body is the file's raw bytes, streamed on to the hub unread, declared whole by `total` and `checksum`, which the node's agent verifies before it moves the file into place. Keeps nothing."
+            "description": "Write one file on a hub node through its hub, as the caller its own token or unit key names, for the person whose account is named: the node must be that person's own, and a caller named by a token must be among the node's callers. The body is the file's raw bytes, streamed on to the hub unread, declared whole by `total` and `checksum`, which the node's agent verifies before it moves the file into place. Keeps nothing."
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -3700,7 +3745,7 @@
             "$ref": "#/components/responses/UpstreamFailed"
           }
         },
-        "summary": "Write one file on a hub node through its hub, as the caller its own token names, for the person whose account is named: the node's callers must name the caller and the node must be that person's own. The body is the file's raw bytes, streamed on to the hub unread, declared whole by `total` and `checksum`, which the node's agent verifies before it moves the file into place. Keeps nothing.",
+        "summary": "Write one file on a hub node through its hub, as the caller its own token or unit key names, for the person whose account is named: the node must be that person's own, and a caller named by a token must be among the node's callers. The body is the file's raw bytes, streamed on to the hub unread, declared whole by `total` and `checksum`, which the node's agent verifies before it moves the file into place. Keeps nothing.",
         "tags": [
           "nodes"
         ]
@@ -3739,7 +3784,7 @@
                 }
               }
             },
-            "description": "Run one command on a hub node through its hub, as the caller its own token names, for the person whose account is named: the node's callers must name the caller and the node must be that person's own. Answered with the command's exit code and the last 64 KiB of each stream; keeps nothing."
+            "description": "Run one command on a hub node through its hub, as the caller its own token or unit key names, for the person whose account is named: the node must be that person's own, and a caller named by a token must be among the node's callers. Answered with the command's exit code and the last 64 KiB of each stream; keeps nothing."
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -3770,7 +3815,7 @@
             "$ref": "#/components/responses/UpstreamFailed"
           }
         },
-        "summary": "Run one command on a hub node through its hub, as the caller its own token names, for the person whose account is named: the node's callers must name the caller and the node must be that person's own. Answered with the command's exit code and the last 64 KiB of each stream; keeps nothing.",
+        "summary": "Run one command on a hub node through its hub, as the caller its own token or unit key names, for the person whose account is named: the node must be that person's own, and a caller named by a token must be among the node's callers. Answered with the command's exit code and the last 64 KiB of each stream; keeps nothing.",
         "tags": [
           "nodes"
         ]
@@ -3815,6 +3860,9 @@
           },
           "500": {
             "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
           }
         },
         "summary": "How to reach a node: host, port, user, key, the SSH policy options, and the same spread as SSH arguments; or the hub, its token file and the agent for a hub node.",

@@ -145,13 +145,14 @@ why = "The archive makes a run or a file transfer for the document's owner."
 # root holds no key. The account they act for is judged by the account service's relations.
 # no relation: a caller with a token of its own, declared in `env/node-callers`, and a unit that has no key yet hold
 # the service token or its own caller token, which this service still takes until the tokens are removed.
-# no relation: the personal screens and the voice unit read the node list under the service token until they call under
-# a key.
+# no relation: the personal screens read the node list, and the voice unit reads a node's login and registers its own
+# node, under the service token until they call under a key.
 # no relation: `bmo-node health` and the harness plugin's MCP server read the service's own configuration for the token,
 # operator commands on the host.
 # no relation: a machine's own readings reach the service through the probe's ssh road or its hub, under the node's own
 # login, an outgoing call to a machine that is no principal of the platform.
 # no relation: the account service is asked under its own server token and this service's key; the relations check
-# of an account that owns a node stays on `agency/node:<name>` for a caller with a token.
+# of an account that owns a node is asked on `agency/node:<name>`, for a caller with a token, and for a key whose person
+# holds no `editor` on the node's own object.
 # no relation: no call asks as `system:root` for `node/stream:events`: the console and the agency read the stream under
 #   their keys, on their `service:` lines, or under the old tokens until the item that removes them.

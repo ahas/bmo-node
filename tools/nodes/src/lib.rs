@@ -1,7 +1,7 @@
 //! The hosted tool `nodes` (docs/tools.md, 「The node tools」): the node list read and changed in the verbs
 //! every noun takes, `list`, `show`, `add`, `set` and `remove`, every call judged by node ownership the way a
 //! command run on a node is (`docs/tools.md`, 「Who may run a command on which node」). Each call is one route
-//! of the node service's, asked with its token; a removal runs only once the person the caller acts for
+//! of the node service's, asked under the agency unit's key, else its token; a removal runs only once the person the caller acts for
 //! approved it. One call is handed on standard input and answered on standard output (bmo-pocket's
 //! `docs/api.md`, 「The call protocol」).
 

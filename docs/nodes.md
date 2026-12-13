@@ -126,9 +126,9 @@ service's API (`docs/api.md`); nothing else keeps a list of its own.
 
 ## A node's callers
 
-- **A node lets a caller make a run or a file transfer on it only where its own `callers` name that caller**
-  (`docs/api.md`, 「Runs」 and 「File transfer」). A node naming none takes no caller's run and moves no
-  caller's file.
+- **A node lets a caller with a token of its own make a run or a file transfer on it only where its own `callers`
+  name that caller** (`docs/api.md`, 「Runs」 and 「File transfer」). A node naming none takes no such run and moves
+  no such file. A unit calling under its key is judged by relations instead (`docs/api.md`, 「Who may call」).
 - **A caller is a name the configuration gives a token of its own** (`docs/api.md`, 「Configuration」),
   lowercase letters, digits and hyphens: a unit of the deployment that is not a session, such as a service
   driving a program on a person's PC. Nothing here keeps a list of them or reads any one of them.
@@ -320,8 +320,8 @@ routes do the same (`docs/api.md`). Every noun of the command takes the same ver
   already gets and keep nothing of the file themselves (`docs/api.md`, 「File transfer」).
 - **A unit that is not a session runs a command on a hub node through a run alone** (`docs/api.md`, 「Runs」)
   **and moves a file's bytes through a file transfer alone** (`docs/api.md`, 「File transfer」): as itself,
-  with a token of its own, on a node whose `callers` name it (「A node's callers」), for a person whose own
-  node it is (「Who reaches a node」). The hub's control token is read by the service for that one request and
+  with a token of its own on a node whose `callers` name it (「A node's callers」), or with its unit's key as the
+  relations judge it, for a person whose own node it is (「Who reaches a node」). The hub's control token is read by the service for that one request and
   handed to no caller.
 - **An agent runs a command on a hub node through the hosted tool `bmo/node_exec` alone** (`docs/tools.md`): the
   hub's exec aimed at the node's agent, with the hub's control token read by the tool and handed to no session,

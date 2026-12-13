@@ -56,7 +56,8 @@ impl Questions {
   }
 
   /// The job service agency's configuration names, a variable of this process's own environment standing first.
-  /// Where the data root holds the unit's key it is the bearer and no token is read.
+  /// Where the data root holds the unit's key it is the bearer, and the token is the one a refusal of the key is
+  /// retried under; with no key the token is the bearer.
   pub fn read(data_root: &Path) -> Result<Self, String> {
     Self::read_in(data_root, std::env::vars().collect())
   }

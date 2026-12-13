@@ -238,12 +238,12 @@ impl NodeClient {
     self.get(&["nodes", node_name, "target"]).await
   }
 
-  /// `POST /nodes/{nodeName}/runs`, asked with a caller's own token.
+  /// `POST /nodes/{nodeName}/runs`, asked with a caller's own token or its unit's key.
   pub async fn run(&self, node_name: &str, ask: &RunAsk) -> CallResult<Run> {
     self.send(Method::POST, &["nodes", node_name, "runs"], ask).await
   }
 
-  /// `POST /nodes/{nodeName}/file`, asked with a caller's own token: the bytes of `body` written on the node
+  /// `POST /nodes/{nodeName}/file`, asked with a caller's own token or its unit's key: the bytes of `body` written on the node
   /// as the whole file `query` declares, the service holding none of them itself.
   pub async fn upload_file(
     &self,
@@ -256,7 +256,7 @@ impl NodeClient {
     Self::read(self.sent(request).await?).await
   }
 
-  /// `GET /nodes/{nodeName}/file`, asked with a caller's own token: the file's bytes streamed from the node,
+  /// `GET /nodes/{nodeName}/file`, asked with a caller's own token or its unit's key: the file's bytes streamed from the node,
   /// and the byte count the answer declares. The stream ends with the file; where the transfer broke off
   /// part way, it ends short of that count.
   pub async fn download_file(

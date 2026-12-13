@@ -86,7 +86,7 @@ pub fn home_path(path: &str) -> PathBuf {
 pub struct Config {
   /// Where the service answers, as `host:port`.
   pub listen: String,
-  /// The bearer token every caller presents.
+  /// The service's own bearer token, which a caller without a key presents.
   pub token: String,
   /// The shared data root; node's own files stand in its `node/` folder.
   pub data_root: String,
