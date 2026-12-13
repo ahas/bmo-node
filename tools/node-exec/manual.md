@@ -23,6 +23,19 @@ shell the host does not run, a secret no file holds. Correct that one thing and 
 answer: never reach the node another way, through the hub's own route, its console or a script that reads its
 token.
 
+That bars another road, not mending the cause. On another person's node a refusal is final. On the owner's own
+node, one agency's person-node records (`agency/person_node_list`) name the `own` node of the owner's account,
+and for the administrator on the platform's own, it is a fault: the supervisor reads why, mends it with the
+system's own commands and makes the same call again. Where the mending command refuses, that is final too.
+
+- `holds no owner relation` or `has no owner`, where the records name the node account N's `own`: call
+  `agency/person_node_set` for account N and the node with `own` true. Still refused, the relation agency wrote
+  is gone from the account service: read the record's marks with `agency/person_node_show`, take it away with
+  `agency/person_node_remove` and add it back with `agency/person_node_add` and the same marks. Where the
+  records do not name it so, the refusal is final.
+- `belongs to no account`: an agent of the owner's lacks its owner account in agency's record of it. Set it there.
+- `the account service cannot be asked`, or agency not answering: bring that service back with its own commands.
+
 ## Arguments
 
 - `node`: the node's name, as the node service lists it.

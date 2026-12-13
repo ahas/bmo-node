@@ -39,7 +39,10 @@ each read below. A command on a hub node goes through the hosted tool `bmo/node_
   ```
 
   Never read a hub's token, never call a hub's routes yourself, and never log in to a hub node by SSH. When
-  `bmo/node_exec` refuses, the refusal is final: ask your supervisor instead of going around it.
+  `bmo/node_exec` refuses, never go around it. On another person's node the refusal is final. On the owner's own
+  node, and for the administrator on the platform's own, it is a fault to mend: a worker asks its supervisor,
+  and the supervisor mends the cause as the tool's manual says (「How a call answers」) and makes the same call
+  again.
 
 A target never holds a credential, only where one is kept. Never read a credential into the conversation.
 
