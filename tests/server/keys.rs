@@ -417,6 +417,62 @@ async fn an_owner_the_agency_records_passes_where_the_unit_holds_the_node_and_ac
   assert_eq!(stage.account.lock().unwrap().execs, 1);
 }
 
+// The key standing for `unit` with what the declaration gives it, on the node `AGENT` and the person 4.
+fn declared_for(stage: &Stage, unit: &str) {
+  let held: Vec<Held> = Keys::designed()
+    .unwrap()
+    .into_iter()
+    .filter(|line| line.subject == format!("service:{unit}"))
+    .map(|line| {
+      let object = match line.object.as_str() {
+        "node/node:*" => format!("node/node:{AGENT}"),
+        "node/user:*" => "node/user:4".to_owned(),
+        _ => line.object,
+      };
+
+      (line.relation, object, None)
+    })
+    .collect();
+
+  stage.account.lock().unwrap().keys.insert(KEY.to_owned(), (unit.to_owned(), held));
+}
+
+#[tokio::test]
+async fn the_channel_providers_run_on_their_declared_lines_and_the_song_service_only_reads() {
+  let stage = stage().await;
+
+  stage
+    .account
+    .lock()
+    .unwrap()
+    .owners
+    .insert(format!("agency/node:{AGENT}"), vec!["user:4".into()]);
+
+  for unit in ["telegram", "kakaotalk", "ms-teams"] {
+    declared_for(&stage, unit);
+
+    let (status, body) = run(&stage, KEY, AGENT, "4").await;
+
+    assert_eq!(status, StatusCode::OK, "{unit}: {body}");
+  }
+
+  declared_for(&stage, "song");
+
+  let (status, body) = stage.stood.ask_with(Some(KEY), Method::GET, "/nodes", None).await;
+
+  assert_eq!(status, StatusCode::OK, "{body}");
+
+  let target = format!("/nodes/{AGENT}/target");
+  let (status, body) = stage.stood.ask_with(Some(KEY), Method::GET, &target, None).await;
+
+  assert_ne!(status, StatusCode::FORBIDDEN, "{body}");
+
+  let (status, body) = run(&stage, KEY, AGENT, "4").await;
+
+  assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+  assert_eq!(stage.account.lock().unwrap().execs, 3);
+}
+
 #[tokio::test]
 async fn the_service_token_and_a_caller_s_token_still_stand() {
   let stage = stage().await;

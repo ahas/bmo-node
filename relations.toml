@@ -134,6 +134,54 @@ relation = "act_for"
 object = "node/user:*"
 why = "The archive makes a run or a file transfer for the document's owner."
 
+[[relation]]
+subject = "service:telegram"
+relation = "editor"
+object = "node/node:*"
+why = "The telegram provider runs a person's account on their node."
+
+[[relation]]
+subject = "service:telegram"
+relation = "act_for"
+object = "node/user:*"
+why = "The telegram provider makes a run or a file transfer for the person whose node it is."
+
+[[relation]]
+subject = "service:kakaotalk"
+relation = "editor"
+object = "node/node:*"
+why = "The kakaotalk provider runs a person's account on their node."
+
+[[relation]]
+subject = "service:kakaotalk"
+relation = "act_for"
+object = "node/user:*"
+why = "The kakaotalk provider makes a run or a file transfer for the person whose node it is."
+
+[[relation]]
+subject = "service:ms-teams"
+relation = "editor"
+object = "node/node:*"
+why = "The Teams provider runs a person's account on their node."
+
+[[relation]]
+subject = "service:ms-teams"
+relation = "act_for"
+object = "node/user:*"
+why = "The Teams provider makes a run or a file transfer for the person whose node it is."
+
+[[relation]]
+subject = "service:song"
+relation = "viewer"
+object = "node/list:nodes"
+why = "The song service reads the node list."
+
+[[relation]]
+subject = "service:song"
+relation = "viewer"
+object = "node/node:*"
+why = "The song service reads a node's login."
+
 # no relation: the owner of each node is written by the service at run time on `node/node:<name>`, not declared here:
 # a person for their own PC, `system:root` for a machine of the platform.
 # no relation: a jake hub is an outside program an agent attaches to; the service reads the hub's control token from
