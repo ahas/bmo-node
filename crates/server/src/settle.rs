@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use crate::config::{Config, home_path};
+use crate::keys;
+use crate::relations::Relations;
 
 /// The object the platform's administrators hold `admin` on.
 pub const PLATFORM: &str = "platform:root";
@@ -101,7 +103,7 @@ pub async fn settle_relations(config_path: &Path, http: &reqwest::Client) -> Res
 
   let checked = async {
     let settled = Config::read(&beside)?;
-    let relations = settled.relations().ok_or("the settled configuration names no relations")?;
+    let relations = keyed(&settled).ok_or("the settled configuration names no relations")?;
     relations.accounts(http, ADMIN, PLATFORM).await
   };
 
@@ -116,6 +118,15 @@ pub async fn settle_relations(config_path: &Path, http: &reqwest::Client) -> Res
     "bmo-node: the configuration {} names the account service's relations now",
     path.display()
   )])
+}
+
+// The account service's relations as a deployment's step asks them: under the token, and under this service's key
+// beside it where the data root holds one, which the identity step makes ahead of this one.
+fn keyed(config: &Config) -> Option<Relations> {
+  config.relations().map(|relations| Relations {
+    key: bmo_chain::identity_key(&config.data_root(), keys::NAMESPACE).ok(),
+    ..relations
+  })
 }
 
 // The account service's address its own settings file names.
@@ -168,7 +179,7 @@ pub async fn copy_secrets(config: &Config, http: &reqwest::Client) -> Result<Vec
   let Some(saved) = saved_names(config)? else {
     return Ok(Vec::new());
   };
-  let Some(relations) = config.relations() else {
+  let Some(relations) = keyed(config) else {
     return Err(
       "the configuration names no relations, so the account the secrets move to cannot be read".to_owned(),
     );

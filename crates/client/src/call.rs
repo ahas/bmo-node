@@ -2,6 +2,7 @@
 //! answer as the route's type, and the event stream read as events.
 
 use std::fmt;
+use std::sync::atomic::AtomicBool;
 
 use futures_util::{Stream, StreamExt};
 use reqwest::header::ACCEPT;
@@ -19,6 +20,7 @@ use crate::nodes::{
   HubPage, NewNode, Node, NodeChanges, NodeCheck, NodeCheckAsk, NodePage, NodeRemoveQuery, NodesQuery,
   Target,
 };
+use crate::retry;
 use crate::runs::{Run, RunAsk};
 
 /// Why a call did not come back with its route's answer.
@@ -72,11 +74,16 @@ impl From<reqwest::Error> for CallError {
 
 pub type CallResult<T> = Result<T, CallError>;
 
-/// The node service at one base address, asked with one token.
+/// Whether a call made once more under the old token has been told of in this process.
+static RETRY_SAID: AtomicBool = AtomicBool::new(false);
+
+/// The node service at one base address, asked with one token, and once more with an old one where it refuses
+/// the first.
 #[derive(Clone)]
 pub struct NodeClient {
   base: Url,
   token: String,
+  fallback: Option<String>,
   http: reqwest::Client,
 }
 
@@ -103,8 +110,16 @@ impl NodeClient {
     Ok(Self {
       base,
       token: token.into(),
+      fallback: None,
       http,
     })
+  }
+
+  /// The same client, its call made once more under `token` where the service answers 401 or 403 to the first: the
+  /// old token of a release that takes no key. None, or an empty one, leaves a refusal to stand.
+  pub fn with_fallback(mut self, token: Option<String>) -> Self {
+    self.fallback = token.filter(|token| !token.is_empty());
+    self
   }
 
   /// The address of a path, its segments given apart so each is escaped as one.
@@ -137,12 +152,17 @@ impl NodeClient {
     Err(CallError::not_answered(status.as_u16(), body))
   }
 
-  async fn answer<T: DeserializeOwned>(request: RequestBuilder) -> CallResult<T> {
-    Self::read(request.send().await?).await
+  /// The request sent, and once more under the old token where the service refuses the first.
+  async fn sent(&self, request: RequestBuilder) -> reqwest::Result<reqwest::Response> {
+    retry::send(request, self.fallback.as_deref(), &RETRY_SAID, "the node service").await
+  }
+
+  async fn answer<T: DeserializeOwned>(&self, request: RequestBuilder) -> CallResult<T> {
+    Self::read(self.sent(request).await?).await
   }
 
   async fn get<T: DeserializeOwned>(&self, segments: &[&str]) -> CallResult<T> {
-    Self::answer(self.request(Method::GET, segments)).await
+    self.answer(self.request(Method::GET, segments)).await
   }
 
   async fn get_query<T: DeserializeOwned>(
@@ -150,7 +170,7 @@ impl NodeClient {
     segments: &[&str],
     query: &impl Serialize,
   ) -> CallResult<T> {
-    Self::answer(self.request(Method::GET, segments).query(query)).await
+    self.answer(self.request(Method::GET, segments).query(query)).await
   }
 
   async fn send<T: DeserializeOwned>(
@@ -159,7 +179,7 @@ impl NodeClient {
     segments: &[&str],
     body: &impl Serialize,
   ) -> CallResult<T> {
-    Self::answer(self.request(method, segments).json(body)).await
+    self.answer(self.request(method, segments).json(body)).await
   }
 
   /// A request answered with no body, as a removal is.
@@ -168,7 +188,7 @@ impl NodeClient {
   }
 
   async fn remove_asking(&self, segments: &[&str], query: &impl Serialize) -> CallResult<()> {
-    let answer = self.request(Method::DELETE, segments).query(query).send().await?;
+    let answer = self.sent(self.request(Method::DELETE, segments).query(query)).await?;
     let status = answer.status();
 
     if status.is_success() {
@@ -218,12 +238,12 @@ impl NodeClient {
     self.get(&["nodes", node_name, "target"]).await
   }
 
-  /// `POST /nodes/{nodeName}/runs`, asked with a caller's own token.
+  /// `POST /nodes/{nodeName}/runs`, asked with a caller's own token or its unit's key.
   pub async fn run(&self, node_name: &str, ask: &RunAsk) -> CallResult<Run> {
     self.send(Method::POST, &["nodes", node_name, "runs"], ask).await
   }
 
-  /// `POST /nodes/{nodeName}/file`, asked with a caller's own token: the bytes of `body` written on the node
+  /// `POST /nodes/{nodeName}/file`, asked with a caller's own token or its unit's key: the bytes of `body` written on the node
   /// as the whole file `query` declares, the service holding none of them itself.
   pub async fn upload_file(
     &self,
@@ -233,10 +253,10 @@ impl NodeClient {
   ) -> CallResult<Upload> {
     let request = self.request(Method::POST, &["nodes", node_name, "file"]).query(query).body(body);
 
-    Self::read(request.send().await?).await
+    Self::read(self.sent(request).await?).await
   }
 
-  /// `GET /nodes/{nodeName}/file`, asked with a caller's own token: the file's bytes streamed from the node,
+  /// `GET /nodes/{nodeName}/file`, asked with a caller's own token or its unit's key: the file's bytes streamed from the node,
   /// and the byte count the answer declares. The stream ends with the file; where the transfer broke off
   /// part way, it ends short of that count.
   pub async fn download_file(
@@ -244,7 +264,7 @@ impl NodeClient {
     node_name: &str,
     query: &DownloadQuery,
   ) -> CallResult<(u64, impl Stream<Item = CallResult<Vec<u8>>> + use<>)> {
-    let answer = self.request(Method::GET, &["nodes", node_name, "file"]).query(query).send().await?;
+    let answer = self.sent(self.request(Method::GET, &["nodes", node_name, "file"]).query(query)).await?;
     let status = answer.status();
 
     if !status.is_success() {
@@ -302,7 +322,7 @@ impl NodeClient {
   pub async fn event_page(&self, query: &EventsQuery) -> CallResult<EventPage> {
     let request = self.request(Method::GET, &["events"]).query(query).header(ACCEPT, "application/json");
 
-    Self::answer(request).await
+    self.answer(request).await
   }
 
   /// `GET /events` as the stream of server-sent events, from the event `query.after` names or from now.
@@ -310,7 +330,7 @@ impl NodeClient {
     &self,
     query: &EventsQuery,
   ) -> CallResult<impl Stream<Item = CallResult<Event>> + use<>> {
-    let answer = self.request(Method::GET, &["events"]).query(query).send().await?;
+    let answer = self.sent(self.request(Method::GET, &["events"]).query(query)).await?;
     let status = answer.status();
 
     if !status.is_success() {

@@ -97,7 +97,7 @@ fn resolved(path: &mut String) -> Result<(), String> {
 pub struct Config {
   /// Where the service answers, as `host:port`.
   pub listen: String,
-  /// The bearer token every caller presents.
+  /// The service's own bearer token, which a caller without a key presents.
   pub token: String,
   /// The shared data root; node's own files stand in its `node/` folder.
   pub data_root: String,
@@ -250,6 +250,7 @@ impl Config {
     self.relations.as_ref().map(|relations| Relations {
       url: relations.url.clone(),
       token_file: PathBuf::from(&relations.token_file),
+      key: None,
     })
   }
 

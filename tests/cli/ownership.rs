@@ -44,6 +44,7 @@ async fn stood() -> Ground {
     relations: Relations {
       url: format!("http://{addr}"),
       token_file: home.path().join("relations.token"),
+      key: None,
     },
     store: Store::in_memory().unwrap(),
     machine: Machine::new("ssh", home.path()),

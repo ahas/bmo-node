@@ -1,8 +1,8 @@
 //! The hosted tool `nodes` (docs/tools.md, 「The node tools」): the node list read and changed in the verbs
 //! every noun takes, `list`, `show`, `add`, `set` and `remove`, and each node's service users listed, assigned
 //! and taken off, every call judged by node ownership the way a command run on a node is (`docs/tools.md`,
-//! 「Who may run a command on which node」). A node call is one route of the node service's, asked with its
-//! token; a removal runs only once the person the caller acts for approved it. The service-user entries speak
+//! 「Who may run a command on which node」). A node call is one route of the node service's, asked under the
+//! agency unit's key, else its token; a removal runs only once the person the caller acts for approved it. The service-user entries speak
 //! the account service's `member` tuples directly (docs/nodes.md, 「Who reaches a node」). One call is handed
 //! on standard input and answered on standard output (bmo-pocket's `docs/api.md`, 「The call protocol」).
 
@@ -15,8 +15,10 @@ use bmo_node_client::nodes::{NewNode, Node, NodeChanges, NodeKind, NodeRemoveQue
 use bmo_node_client::{CallError, NodeClient};
 use node_exec_tool::approval::{Asked, Questions};
 use node_exec_tool::caller::{self, Agency, Judged, Owners, judge, judge_adding, judgement};
+use node_exec_tool::key::unit_key;
+use node_exec_tool::node_client;
 use node_server::config::Config;
-use node_server::relations::{MEMBER, is_service_subject, node_object};
+use node_server::relations::{MEMBER, Relations, is_service_subject, node_object};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -177,21 +179,35 @@ pub struct Ground {
 
 impl Ground {
   /// The node service, agency, the account service and the job service as the data root's configuration names
-  /// them.
+  /// them, each called under the unit's key where the data root holds one, else under its token.
   pub fn read(data_root: &Path) -> Self {
+    Self::read_in(data_root, std::env::vars().collect())
+  }
+
+  /// As `read`, over the variables `environment` names in place of this process's own.
+  pub fn read_in(data_root: &Path, environment: Vec<(String, String)>) -> Self {
+    let key = unit_key(data_root);
     let config = Config::read(&data_root.join("env/node.toml"));
     let owners = match &config {
-      Ok(config) => config.relations().map(Owners::new).ok_or_else(|| {
-        "the node service's configuration names no account service to say who owns a node".to_owned()
-      }),
+      Ok(config) => config
+        .relations()
+        .map(|relations| {
+          Owners::new(Relations {
+            key: key.clone(),
+            ..relations
+          })
+        })
+        .ok_or_else(|| {
+          "the node service's configuration names no account service to say who owns a node".to_owned()
+        }),
       Err(why) => Err(why.clone()),
     };
 
     Self {
-      nodes: config.and_then(|config| NodeClient::new(&config.local_address(), config.token)),
-      agency: Agency::read(data_root),
+      nodes: config.and_then(|config| node_client(&config, key)),
+      agency: Agency::read_in(data_root, environment.clone()),
       owners,
-      questions: Questions::read(data_root),
+      questions: Questions::read_in(data_root, environment),
     }
   }
 

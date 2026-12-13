@@ -241,6 +241,10 @@ async fn stand() -> Moved {
     .route("/download", post(download))
     .route("/relations/checks", post(checks))
     .route("/relations/subjects", post(subjects))
+    .route(
+      "/callers/check",
+      post(|| async { axum::Json(json!({ "caller": null, "holds": false })) }),
+    )
     .with_state(asked.clone());
   let listener = tokio::net::TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))).await.unwrap();
   let url = format!("http://{}", listener.local_addr().unwrap());
@@ -261,6 +265,7 @@ async fn stand() -> Moved {
     relations: Some(Relations {
       url: url.clone(),
       token_file: relations_token,
+      key: None,
     }),
     ..Stand::default()
   }
@@ -441,7 +446,8 @@ async fn a_transfer_takes_a_caller_s_own_token_and_a_caller_s_token_takes_no_oth
 
   let (status, body) = moved.put("no-such-token", NODE, "4", PATH, FILE).await;
 
-  assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+  // A bearer that is no token is taken for a key, which the account service knows no unit by.
+  assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
 
   let (status, body) = moved.stood.ask_with(Some(TESTER.1), Method::GET, "/nodes", None).await;
 

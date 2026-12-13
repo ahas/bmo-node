@@ -126,9 +126,9 @@ service's API (`docs/api.md`); nothing else keeps a list of its own.
 
 ## A node's callers
 
-- **A node lets a caller make a run or a file transfer on it only where its own `callers` name that caller**
-  (`docs/api.md`, 「Runs」 and 「File transfer」). A node naming none takes no caller's run and moves no
-  caller's file.
+- **A node lets a caller with a token of its own make a run or a file transfer on it only where its own `callers`
+  name that caller** (`docs/api.md`, 「Runs」 and 「File transfer」). A node naming none takes no such run and moves
+  no such file. A unit calling under its key is judged by relations instead (`docs/api.md`, 「Who may call」).
 - **A caller is a name the configuration gives a token of its own** (`docs/api.md`, 「Configuration」),
   lowercase letters, digits and hyphens: a unit of the deployment that is not a session, such as a service
   driving a program on a person's PC. Nothing here keeps a list of them or reads any one of them.
@@ -197,6 +197,9 @@ service's API (`docs/api.md`); nothing else keeps a list of its own.
   agency's and stay, and the pass that drops a departed agent's node writes nothing.
 - **Adding a node to the list** through the hosted tools is judged on the list itself, `editor` on the object
   `node/list:nodes`, since no owner stands on a node before it is listed (`docs/tools.md`, 「The node tools」).
+- **A unit calling under a key is judged on the node's own object,** `node/node:<name>`, for the person the call is
+  made for (`docs/api.md`, 「Who may call」); the service writes each node's owner there. That person is then judged
+  as every caller's account is (「Who reaches a node」).
 - **Where no account service is configured,** no node is anyone's and no run and no file transfer is let
   through.
 
@@ -356,9 +359,9 @@ routes do the same (`docs/api.md`). Every noun of the command takes the same ver
   already gets and keep nothing of the file themselves (`docs/api.md`, 「File transfer」).
 - **A unit that is not a session runs a command on a hub node through a run alone** (`docs/api.md`, 「Runs」)
   **and moves a file's bytes through a file transfer alone** (`docs/api.md`, 「File transfer」): as itself,
-  with a token of its own, on a node whose `callers` name it (「A node's callers」), for a person who owns the
-  node or stands among its service users (「Who reaches a node」). The hub's control token is read by the
-  service for that one request and handed to no caller.
+  with a token of its own on a node whose `callers` name it (「A node's callers」), or with its unit's key as the
+  relations judge it, for a person who owns the node or stands among its service users (「Who reaches a node」). The
+  hub's control token is read by the service for that one request and handed to no caller.
 - **An agent runs a command on a hub node through the hosted tool `bmo/node_exec` alone** (`docs/tools.md`): the
   hub's exec aimed at the node's agent, with the hub's control token read by the tool and handed to no session,
   and only for a caller whose account owns the node. A hub's own exec checks

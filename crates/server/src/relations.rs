@@ -61,6 +61,9 @@ pub fn is_service_subject(subject: &str) -> bool {
 pub struct Relations {
   pub url: String,
   pub token_file: PathBuf,
+  /// The key of the unit asking, this service's or a hosted tool's, which a question carries beside the token;
+  /// none where the data root holds no key, which asks under the token alone.
+  pub key: Option<String>,
 }
 
 // What a name is escaped by in a path segment or a query value: every character but the ones RFC 3986 leaves
@@ -299,10 +302,14 @@ impl Relations {
   async fn asked(&self, http: &reqwest::Client, what: &str, question: Value) -> Result<Value, String> {
     let token = self.token()?;
     let address = format!("{}/relations/{what}", self.url.trim_end_matches('/'));
-    let answer = http
-      .post(address)
-      .bearer_auth(token)
-      .json(&question)
+    let mut ask = http.post(address).bearer_auth(token).json(&question);
+
+    // Under the caller's key where the data root holds one; the account service still takes the token.
+    if let Some(key) = self.key.as_deref() {
+      ask = ask.header(bmo_chain::CALLER_KEY, key);
+    }
+
+    let answer = ask
       .send()
       .await
       .map_err(|why| format!("the account service did not answer the relation {what}: {why}"))?;

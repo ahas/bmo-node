@@ -87,11 +87,12 @@ impl ErrorCode {
         "the body or the query is not the shape the route takes, or a file transfer names a path the node \
          will not take; the error names what is wrong"
       }
-      Self::Unauthorized => "the token is missing or wrong",
+      Self::Unauthorized => "the token or the key is missing or wrong",
       Self::Forbidden => {
-        "the token is right but the caller may not do this: a caller's token on a route but a run or a file \
-         transfer, the service's own token on either of those two, or a run or a file transfer the node does \
-         not let the caller make; the error names why"
+        "the token or the key is known but the caller may not do this: a caller's token on a route but a run or \
+         a file transfer, the service's own token on either of those two, a run or a file transfer the node does \
+         not let the caller make, or a key whose unit does not hold what the route asks or that no unit owns; the \
+         error names why"
       }
       Self::NoRoute => "no route answers this method and path",
       Self::NotFound => {
@@ -119,8 +120,8 @@ impl ErrorCode {
       }
       Self::Failed => "the service failed; the error is the failure as a sentence",
       Self::UpstreamFailed => {
-        "what a run or a file transfer needed did not answer: the node's hub, its agent, or the account \
-         service's relation check; the error names which and why"
+        "what the call needed did not answer: a node's hub or its agent, or the account service's relation \
+         check or check of a key; the error names which and why"
       }
     }
   }

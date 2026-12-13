@@ -1,0 +1,160 @@
+# The relations the node service's design allows, declared on the account service as the service starts (docs/api.md,
+# 「Who may call」). A unit that calls under a key is judged on the kind of route it calls: reads ask `viewer`, every
+# other method `editor`, which also views. The objects are `node/list:nodes` (the list, the checks and the hubs),
+# `node/node:<name>` (a node's login and what is run or moved on it), `node/machine:<name>` (a machine's hardware),
+# `node/door:tunnel` (the tunnel door, for a key its own list does not hold), `node/stream:events` and
+# `node/health:root`. A run or a file transfer is made for a person, so its caller is judged
+# acting for them: it must hold `act_for` on `node/user:<id>` and the person must hold `editor` on the node, which
+# the node's owner does. The owner of every node, a person's own PC or `system:root` for a machine of the platform,
+# is written by the service itself on the node's object as the list moves.
+
+[[relation]]
+subject = "service:web"
+relation = "editor"
+object = "node/list:nodes"
+why = "The console lists the nodes, registers, changes and removes them and runs the checks."
+
+[[relation]]
+subject = "service:web"
+relation = "editor"
+object = "node/machine:*"
+why = "The console reads every machine's hardware and changes a machine."
+
+[[relation]]
+subject = "service:web"
+relation = "viewer"
+object = "node/stream:events"
+why = "The console reads the node events for its screens."
+
+[[relation]]
+subject = "service:agency"
+relation = "editor"
+object = "node/list:nodes"
+why = "The supervisors' host reads the node list and writes the nodes it places agents on."
+
+[[relation]]
+subject = "service:agency"
+relation = "editor"
+object = "node/node:*"
+why = "The supervisors' host runs commands and moves files on a person's node, and reads a node's login."
+
+[[relation]]
+subject = "service:agency"
+relation = "act_for"
+object = "node/user:*"
+why = "The supervisors' host makes a run or a file transfer for the person whose node it is."
+
+[[relation]]
+subject = "service:arbiter"
+relation = "editor"
+object = "node/list:nodes"
+why = "The card arbiter's master lists the nodes and writes a node's role."
+
+[[relation]]
+subject = "service:arbiter"
+relation = "editor"
+object = "node/node:*"
+why = "The card arbiter's master runs commands on hub nodes and reads a node's login."
+
+[[relation]]
+subject = "service:arbiter"
+relation = "act_for"
+object = "node/user:*"
+why = "The card arbiter's master makes a run for the person whose node it is."
+
+[[relation]]
+subject = "service:discord"
+relation = "editor"
+object = "node/node:*"
+why = "The discord provider runs a person's calls on their node."
+
+[[relation]]
+subject = "service:discord"
+relation = "act_for"
+object = "node/user:*"
+why = "The discord provider makes a run for the person whose node it is."
+
+[[relation]]
+subject = "service:gate"
+relation = "editor"
+object = "node/door:tunnel"
+why = "The gate's model services dial in through the tunnel door, which joins them to this machine's SSH."
+
+[[relation]]
+subject = "service:testbed"
+relation = "viewer"
+object = "node/health:root"
+why = "The testbed waits on the node service's health after a deployment."
+
+[[relation]]
+subject = "service:web"
+relation = "editor"
+object = "node/node:*"
+why = "The console's server asks a person's node what it holds."
+
+[[relation]]
+subject = "service:web"
+relation = "act_for"
+object = "node/user:*"
+why = "The console's server makes that run for the person whose node it is."
+
+[[relation]]
+subject = "service:calendar"
+relation = "editor"
+object = "node/node:*"
+why = "The calendar reads a person's day on their node."
+
+[[relation]]
+subject = "service:calendar"
+relation = "act_for"
+object = "node/user:*"
+why = "The calendar makes that run for the person whose node it is."
+
+[[relation]]
+subject = "service:agency"
+relation = "viewer"
+object = "node/machine:*"
+why = "Agency reads the machine it runs on."
+
+[[relation]]
+subject = "service:agency"
+relation = "viewer"
+object = "node/stream:events"
+why = "Agency watches the machines' changes."
+
+[[relation]]
+subject = "service:artifact"
+relation = "editor"
+object = "node/node:*"
+why = "The archive reads a node's host and keeps a document's files in the folder of its owner's node."
+
+[[relation]]
+subject = "service:artifact"
+relation = "act_for"
+object = "node/user:*"
+why = "The archive makes a run or a file transfer for the document's owner."
+
+# no relation: the owner of each node is written by the service at run time on `node/node:<name>`, not declared here:
+# a person for their own PC, `system:root` for a machine of the platform.
+# no relation: a jake hub is an outside program an agent attaches to; the service reads the hub's control token from
+# its token file for each request, and the hub checks no owner (docs/nodes.md, 「Runs」).
+# no relation: the hosted tools `node_exec` and the node list tool run inside a session of the tool host, a process of
+# the agency unit, and call this service under the agency key (`env/identity/agency.token`), which the `service:agency`
+# lines above on `node/list:nodes` and `node/node:*` admit; a node service that refuses the key with 401 or 403 is
+# called once more under the service token read from `env/node.toml`, which is also what they present where the data
+# root holds no key. The account they act for is judged by the account service's relations.
+# no relation: a caller with a token of its own, declared in `env/node-callers`, and a unit that has no key yet hold
+# the service token or its own caller token, which this service still takes until the tokens are removed.
+# no relation: the personal screens read the node list, and the voice unit reads a node's login and registers its own
+# node, under the service token until they call under a key.
+# no relation: `bmo-node health` and the harness plugin's MCP server read the service's own configuration for the token,
+# operator commands on the host.
+# no relation: a machine's own readings reach the service through the probe's ssh road or its hub, under the node's own
+# login, an outgoing call to a machine that is no principal of the platform.
+# no relation: the account service is asked under its own server token and this service's key; the relations check
+# of an account that owns or serves a node is asked on `agency/node:<name>`, for every caller of a run or a file
+# transfer.
+# no relation: the system owner and the service users of a node are written on `agency/node:<name>` under the server
+# token alone, since the account service lets a key write objects of its own namespace and no other.
+# no relation: no call asks as `system:root` for `node/stream:events`: the console and the agency read the stream under
+#   their keys, on their `service:` lines, or under the old tokens until the item that removes them.

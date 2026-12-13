@@ -252,6 +252,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bmo-chain"
+version = "0.0.0"
+dependencies = [
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+ "toml",
+]
+
+[[package]]
 name = "bmo-node-client"
 version = "0.0.0"
 dependencies = [
@@ -1295,10 +1306,13 @@ name = "llm-bridge"
 version = "0.0.0"
 dependencies = [
  "axum",
+ "bmo-app-transport",
+ "bmo-chain",
  "clap",
  "futures-util",
  "subtle",
  "tokio",
+ "toml",
 ]
 
 [[package]]
@@ -1417,6 +1431,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "bmo-app-transport",
+ "bmo-chain",
  "bmo-node-client",
  "bmo-node-plugin",
  "clap",
@@ -1453,6 +1468,7 @@ version = "0.0.0"
 dependencies = [
  "base64 0.22.1",
  "bmo-app-transport",
+ "bmo-chain",
  "bmo-node-client",
  "dotenvy",
  "getrandom 0.3.4",
@@ -1470,6 +1486,7 @@ version = "0.0.0"
 dependencies = [
  "axum",
  "bmo-app-transport",
+ "bmo-chain",
  "bmo-node-client",
  "bmo-node-plugin",
  "chrono",

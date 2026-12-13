@@ -10,7 +10,8 @@ grouped by the resource they act on. The service's own token names no caller: an
 any route but a run or a file transfer, and whether a launch may start on a machine is the caller's own
 policy, read from the fields below. A run and a file transfer are the routes a caller calls as itself, with a
 token of its own the deployment's configuration names (「Runs」, 「File transfer」,
-「Configuration」); no name of a caller is written in the service.
+「Configuration」). A unit may present its own key in place of either token, and the account service's relations
+say what it may call (「Who may call」); the service's code names no caller.
 
 ## Wire format
 
@@ -20,7 +21,8 @@ and refusal a non-2xx status with a body of `code` and `error`, and lists as a p
 What the service adds to it:
 
 - **Every route needs `Authorization: Bearer <token>`,** `GET /health` among them: the configured token on
-  every route but a run or a file transfer, and a caller's own token on those two routes and on no other.
+  every route but a run or a file transfer, and a caller's own token on those two routes and on no other. A unit may
+  present its key instead (「Who may call」).
 - **A field written with a question mark** may be null or left out of an answer, and may be left out of a
   request.
 - **A figure is a number in the unit its name says** (`celsius`, `watts`, `mhz`, `usedGb`, `megabytes`,
@@ -37,8 +39,8 @@ What the service adds to it:
 | Status | Code | When |
 |---|---|---|
 | 400 | `bad-request` | the body or the query is not the shape the route takes, or a file transfer names a path the node will not take; the error names what is wrong |
-| 401 | `unauthorized` | the token is missing or wrong |
-| 403 | `forbidden` | the token is right but the caller may not do this: a caller's token on a route but a run or a file transfer, the service's own token on either of those two, or a run or a file transfer the node does not let the caller make; the error names why |
+| 401 | `unauthorized` | the token or the key is missing or wrong |
+| 403 | `forbidden` | the token or the key is known but the caller may not do this: a caller's token on a route but a run or a file transfer, the service's own token on either of those two, a run or a file transfer the node does not let the caller make, or a key whose unit does not hold what the route asks or that no unit owns (「Who may call」); the error names why |
 | 404 | `no-route` | no route answers this method and path |
 | 404 | `not-found` | nothing stands at the key the path names: no node, hub or machine of that name or id; or, on a file transfer, no file at the path it names on the node |
 | 409 | `conflict` | the key is taken: a node of that name, a node for that agent, or a hub at that address, is already listed |
@@ -49,7 +51,7 @@ What the service adds to it:
 | 422 | `incomplete` | the node's row lacks a field its connection type needs |
 | 422 | `not-a-hub-node` | a run or a file transfer names an ssh node, which is reached over its own login |
 | 500 | `failed` | the service failed; the error is the failure as a sentence |
-| 502 | `upstream-failed` | what a run or a file transfer needed did not answer: the node's hub, its agent, or the account service's relation check; the error names which and why |
+| 502 | `upstream-failed` | what the call needed did not answer: a node's hub or its agent, or the account service's relation check or check of a key; the error names which and why |
 
 ## The clients and the harness plugin
 
@@ -92,7 +94,7 @@ its own.
   account service's relations answer it, handing it the caller's saved secrets by name where the call names them, and answers
   its exit code and output. It is not among the plugin's tools, which know
   no caller, and neither is a run (「Runs」) or a file transfer (「File transfer」), each of which a caller
-  makes as itself with a token of its own.
+  makes as itself with a token of its own or its unit's key.
 - **The node tools, `nodes`** (`tools/nodes`, `docs/tools.md`, 「The node tools」): the tool host's entries
   `bmo/node_list`, `bmo/node_show`, `bmo/node_add`, `bmo/node_set` and `bmo/node_remove`, which list, show,
   register, change and remove nodes through the routes above. Every call is judged by node ownership the way
@@ -111,7 +113,7 @@ its own.
 | `POST /nodes` | `name`, `label?`, `role?`, and either an ssh node's `host`, `user`, `port?`, `keyPath?` and `shell?`, or a hub node's `hubAddress` and `agentName` | 201 and the new node, last in the list: an ssh node `shared`; a hub node registered by hand for an agent attached to that hub (below) |
 | `GET /nodes/{nodeName}` | | the node |
 | `PATCH /nodes/{nodeName}` | any of `label`, `role`, `ownership`, `account`, `host`, `user`, `port`, `keyPath`, `shell`; null clears `keyPath`, `role` and `account` | the node; a changed address, port, login account, key or shell clears the last check; a node made `shared` loses its account; the answer carries `runningWork`, `run-to-end`: a run already on the node finishes on the login it went out on, and the change holds from the next run |
-| `DELETE /nodes/{nodeName}` | query `leave?`, `true` to send a hub node's agent a leave first | 204; a leave the hub refuses or cannot be sent is `conflict` with the hub's reason, and nothing is removed. A removed hub node records its agent beside its hub, and the record holds the agent out of the list until it is registered again (`docs/nodes.md`, 「What a node is」). The route is the service token's; the command and the hosted tool confirm a removal before they ask it (`docs/nodes.md`, 「Registering and changing a node」; `docs/tools.md`, 「The node tools」) |
+| `DELETE /nodes/{nodeName}` | query `leave?`, `true` to send a hub node's agent a leave first | 204; a leave the hub refuses or cannot be sent is `conflict` with the hub's reason, and nothing is removed. A removed hub node records its agent beside its hub, and the record holds the agent out of the list until it is registered again (`docs/nodes.md`, 「What a node is」). The route takes the service token or a unit's key; the command and the hosted tool confirm a removal before they ask it (`docs/nodes.md`, 「Registering and changing a node」; `docs/tools.md`, 「The node tools」) |
 | `GET /nodes/{nodeName}/target` | | how to reach the node (below) |
 | `POST /nodes/{nodeName}/runs` | `account`, `command`, `shell?`, `cwd?`, `env?`, `distro?` | one command run on the node for the caller, answered with its end (「Runs」) |
 | `POST /nodes/{nodeName}/file` | query `account`, `path`, `total`, `checksum`; the body the file's raw bytes | the file written on the node through its hub (「File transfer」) |
@@ -130,7 +132,7 @@ A node holds no credential, only where one is kept:
 | `account?` | the account a personal node belongs to, its id as a decimal number written out; none on a shared node |
 | `monitored` | whether the hardware monitor reads the node, which its own ownership and account answer: a shared node, or a personal node whose row names the account it belongs to (`docs/hardware.md`, 「Which machines」) |
 | `role?` | the services the node is reserved for, joined by `+` (`docs/nodes.md`, 「A node's role」) |
-| `callers` | the callers the node lets make a run or a file transfer on it, by name, none where it lets none (`docs/nodes.md`, 「A node's callers」) |
+| `callers` | the callers with a token of their own the node lets make a run or a file transfer on it, by name, none where it lets none (`docs/nodes.md`, 「A node's callers」) |
 | `state` | the last check's state: `connected`, `disconnected`, `auth`, `hostkey`, `unreachable`, `error` or `unknown` (`docs/nodes.md`, 「The states」) |
 | `tone` | `good`, `bad` or `unknown`, as the policy's node states give it; `unknown` for a personal node that is `disconnected` or `unreachable` (`docs/nodes.md`, 「The states」) |
 | `detail?`, `checkedAt?`, `connectedAt?` | the last check's line, when it was made, and when the node was last found connected |
@@ -176,8 +178,10 @@ A run is one command a caller runs on a hub node through the node's hub, or here
 machine, for a person whose own node it is or who stands among its service users, answered with the command's
 end. It is a computation that keeps nothing: the service records no run.
 
-- **The caller is named by its own token,** one of the callers the configuration lists (「Configuration」). The
-  service's own token names no caller and is refused here `forbidden`; a token neither is `unauthorized`.
+- **The caller is named by its own token,** one of the callers the configuration lists (「Configuration」), or by
+  its unit's key (「Who may call」). The service's own token names no caller and is refused here `forbidden`. A
+  bearer that is neither token is read as a key: one no unit owns is `forbidden`, and where no account service is
+  configured it is `unauthorized`.
 - **The body:** `account`, the person the caller acts for, as the account's id written out; `command`, the
   command's text; and, as the hosted tool takes them, `shell?`, `powershell`, `wsl` or `linux`, the shell the
   node's host takes a command in where none is named; `cwd?`, the folder it runs in; `env?`, variables laid over
@@ -185,7 +189,9 @@ end. It is a computation that keeps nothing: the service records no run.
 - **What is checked, in this order,** before the hub is asked anything:
   1. a node no row holds is `not-found`; a name no node bears is read as the agent a hub node stands for, the name
      a person's machine is bound by at its hub, and reaches the one hub node standing for an agent of that name;
-  2. a node whose `callers` do not name the caller is `forbidden`, the error naming the node and the caller;
+  2. a node whose `callers` do not name a token's caller is `forbidden`, the error naming the node and the
+     caller; a key is instead judged here for `account`, by what 「Who may call」 states, and its node's
+     `callers` are not read;
   3. an ssh node is `not-a-hub-node`: it is reached over its own login with its target's `sshArgs`. The one
      ssh node a run goes to is the node that is this machine (`docs/nodes.md`, 「This machine」) whose login
      `user` is the user the service runs as, which is reached here (below);
@@ -221,8 +227,7 @@ A file transfer moves one file's bytes to or from a hub node through the node's 
 this machine, for a person whose own node it is or who stands among its service users. Through a hub it is the
 hub's own transfer relayed: the service holds no file, no part of one, and no record of a transfer.
 
-- **The caller is named by its own token,** as on a run. The service's own token names no caller and is
-  refused here `forbidden`; a token neither is `unauthorized`.
+- **The caller is named by its own token or its unit's key,** as on a run, with the same refusals.
 - **The query:** `account`, the person whose node it must be, as the account's id written out; `path`, the
   whole file's path on the node; and, on an upload, `total`, the body's byte count, and `checksum`, its sha256
   in lowercase hex.
@@ -232,7 +237,8 @@ hub's own transfer relayed: the service holds no file, no part of one, and no re
   same refusals (「Runs」):
   1. a node no row holds is `not-found`; a name no node bears is read as the agent a hub node stands for, the name
      a person's machine is bound by at its hub, and reaches the one hub node standing for an agent of that name;
-  2. a node whose `callers` do not name the caller is `forbidden`, the error naming the node and the caller;
+  2. a node whose `callers` do not name a token's caller is `forbidden`, the error naming the node and the
+     caller; a key is instead judged here, as on a run;
   3. an ssh node is `not-a-hub-node`: it is reached over its own login with its target's `sshArgs`, but for
      the node that is this machine reached as the service's own user, as on a run;
   4. the account service is asked first whom the node's `owner` is, in a `POST /relations/subjects`, and a node
@@ -422,21 +428,21 @@ each release links to it as `node.toml`; the unit does not start where the data 
 | Setting | Key | What it is |
 |---|---|---|
 | listen address | `listen` | where the service answers, as `host:port` |
-| token | `token` | the bearer token every caller presents |
+| token | `token` | the service's own bearer token, which a caller without a key presents |
 | data root | `data_root` | the shared data root; node's own files stand in its `node/` folder (`docs/store.md`) |
 | this machine's name | `machine_label` | how this machine is shown, where none is set the system's host name; where neither is had, the service does not start |
 | scope variable | `scope_variable` | the environment variable a process's scope is read from (`docs/machine.md`, 「What is read」); where none is set, no process has a scope |
 | drain | `drain_ms` | how long a call under way is given to finish once the service is told to stop, in milliseconds (「Stopping」); where none is set, thirty seconds |
 | callers | `[callers.<name>]` | one table for each caller with a token of its own, keyed by its name, lowercase letters, digits and hyphens of at most 32: `token_file`, the file holding the caller's bearer token, its surrounding whitespace dropped; and `personal_nodes`, `true` where every personal hub node is written with the caller as it joins the list (`docs/nodes.md`, 「A node's callers」), `false` where not given; where none is set, no caller makes a run or moves a file |
 | callers' folder | `callers_dir` | the folder each caller declares itself in, one `<name>.toml` holding the same table as `[callers.<name>]`; where none is set, `env/node-callers` under the data root. A name both the folder and `[callers]` hold is the table's; a declaration that does not read stops the service from starting |
-| account service | `[relations]` | the account service asked whether an account owns a node, for a run or a file transfer (`docs/nodes.md`, 「Who reaches a node」): `url`, its base address, to which `/relations/check` is posted; and `token_file`, the file holding the bearer token presented there; where none is set, no run and no file transfer is let through. A file that still holds the former `[owners]` table is read and that table never used |
+| account service | `[relations]` | the account service asked whether an account owns a node, for a run or a file transfer (`docs/nodes.md`, 「Who reaches a node」), and what a unit's key holds (「Who may call」): `url`, its base address; and `token_file`, the file holding the bearer token presented there; where none is set, no run and no file transfer is let through and no key is taken. A file that still holds the former `[owners]` table is read and that table never used |
 
 - **`monitored_accounts`, a key a file may still hold,** is read and never used: whether a node is monitored is
   its own row's (`docs/hardware.md`, 「Which machines」), so a file holding it starts the service all the same.
 - **The callers' tokens and declarations are read once, at start,** and the service does not start where a file cannot be read,
   holds no token, or holds the service's own token or another caller's. A changed token is taken up by a
   restart.
-- **The account service's token is read for each run and each file transfer,** so a token changed where it is
+- **The account service's token is read for each call made on it,** so a token changed where it is
   kept is taken up at once, and it goes nowhere else: not into an answer, an event or a log line.
 - A path in either may start `~/`, the home of the account the service runs as; where `HOME` is unset, such a
   path stops the service from starting, naming it.
@@ -483,6 +489,31 @@ The install writes `env/node.toml` only where it does not stand, so an install m
   folder 700. Each name copied is printed, never a value; a machine with no `env/testbed.env` copies nothing.
   `--dry-run` prints the names it would copy and changes nothing.
 
+## Who may call
+
+- **The service's design is `relations.toml`,** at the repository's root and compiled into the binary: each
+  `[[relation]]` is a unit that calls it, the relation it holds and why, or a `# no relation:` comment for an access
+  that is not between two units of the platform. Where `[relations]` is configured, the service declares it on the
+  account service in the background as it starts, under its key (`env/identity/node.token` of the data root, made by the
+  `identity` deploy step), asking again every five seconds while the account service does not answer, and logs
+  a refusal once. With no account service configured it declares nothing and takes the tokens alone.
+- **A bearer that is no token is a key.** The account service says which unit it belongs to and whether the unit holds
+  the relation the route asks, `viewer` for a read and `editor` for any other method, on the object of the route's
+  kind: `node/list:nodes` for the nodes, the checks and the hubs, `node/node:<name>` for a node's target,
+  `node/machine:<name>` for a machine, `node/stream:events` and `node/health:root`; `node/door:tunnel` is the
+  tunnel door's (`docs/llm-bridge.md`). A key that holds nothing, or
+  that no unit owns, is `forbidden`; an account service that does not answer is `upstream-failed`.
+- **A run or a file transfer under a key is judged for the person it is made for:** the unit must hold `editor` on
+  `node/node:<name>`, and either the person holds it too, which the owner written there does, or the unit holds
+  `act_for` on `node/user:<account>`. Who the account is to the node is then asked on `agency/node:<name>`, as of a
+  caller with a token. The node's own `callers` list is not read for a key.
+- **The owner of every listed node is written by the service** as `owner` on `node/node:<name>`: the account of a
+  personal node, `system:root` for a machine of the platform. It is brought up to the list at start and each time
+  the list moves, and an owner no longer the node's, or of a node removed while the service runs, is taken away.
+  The calls carry the service's key. An owner the account service refuses to write is logged and keeps no other
+  node from its own. A node an organisation unit holds has no owner written here; its owners are read on
+  `agency/node:<name>` as above.
+
 ## Calls the node service makes
 
 The node service names no other unit. It reaches the machines themselves, and one address its configuration
@@ -496,7 +527,8 @@ gives:
   transfer's among them;
 - **the account service,** for a run or a file transfer: a `POST /relations/subjects` of `owner` on the node's
   object, read first so a node nobody owns is refused, then a `POST /relations/checks` at the base address
-  `[relations]` names, with its token, of `{"checks": [{"subject": "user:<account>", "relation": "owner",
+  `[relations]` names, with its token and, where the data root holds `env/identity/node.token`, this service's key
+  beside it in `Caller-Key`, of `{"checks": [{"subject": "user:<account>", "relation": "owner",
   "object": "agency/node:<node>"}, {…same with "relation": "member"…}]}` (`member` and `admin` on a node the platform owns), answered by a JSON object whose
   `allowed` holds each answer in the order asked (`docs/nodes.md`, 「Who reaches a node」). An account that is
   no decimal id names no user and holds nothing. The command's `node system` and `node users` verbs, and a
@@ -519,7 +551,8 @@ token, the same access read, subjects read and relation check for every node a c
 the account service's `POST /relations/subjects` of `member` and `PUT /relations` and `DELETE /relations` for
 the service-user entries,
 and the job service's `POST /questions` and `GET /questions/{id}` with its replies for the approval of a
-node's removal; a command run on a node asks no question.
+node's removal; a command run on a node asks no question. Both tools call under the agency unit's key, else the
+token each callee is configured with (`docs/tools.md`, 「Who may run a command on which node」).
 
 ## The command
 

@@ -514,6 +514,7 @@ pub async fn stood() -> Stood {
     owners: Ok(Owners::new(Relations {
       url: url.clone(),
       token_file: home.path().join("relations.token"),
+      key: None,
     })),
     secrets: Ok(env.clone()),
     machine: Machine::new("ssh", home.path()),

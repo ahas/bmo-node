@@ -393,3 +393,136 @@ async fn a_door_with_no_data_root_and_no_home_does_not_start_and_names_both() {
   assert!(!status.success());
   assert!(said.contains("BMO_DATA_DIR") && said.contains("HOME"), "it said {said}");
 }
+
+const RELATIONS_TOKEN: &str = "relations-token";
+
+/// The account service standing in: the unit keys `gate-key` and `web-key`, each holding what the lines give its
+/// unit.
+struct Account {
+  url: String,
+  asked: Arc<AtomicUsize>,
+  /// The `Caller-Key` of the last ask.
+  under: Arc<std::sync::Mutex<Option<String>>>,
+}
+
+impl Account {
+  async fn start(lines: Vec<bmo_chain::Designed>) -> Account {
+    let asked = Arc::new(AtomicUsize::new(0));
+    let counting = Arc::clone(&asked);
+    let under = Arc::new(std::sync::Mutex::new(None));
+    let hearing = Arc::clone(&under);
+    let check = move |headers: axum::http::HeaderMap, axum::Json(body): axum::Json<serde_json::Value>| {
+      counting.fetch_add(1, Ordering::SeqCst);
+      *hearing.lock().unwrap() = headers.get("caller-key").map(|key| key.to_str().unwrap().to_owned());
+      let unit = match body["key"].as_str() {
+        Some("gate-key") => Some("gate"),
+        Some("web-key") => Some("web"),
+        _ => None,
+      };
+      let holds = headers
+        .get("authorization")
+        .is_some_and(|sent| sent == bearer(RELATIONS_TOKEN).as_str())
+        && unit.is_some_and(|unit| {
+          lines.iter().any(|line| {
+            line.subject == format!("service:{unit}")
+              && body["relation"] == line.relation.as_str()
+              && body["object"] == line.object.as_str()
+          })
+        });
+      let answer = serde_json::json!({ "caller": unit, "holds": holds });
+
+      async move { axum::Json(answer) }
+    };
+    let app = axum::Router::new().route("/callers/check", axum::routing::post(check));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    Account { url, asked, under }
+  }
+}
+
+impl Door {
+  /// The node service's configuration under the door's data root, naming the account service at `url`.
+  fn account(&self, url: &str) {
+    let env = self.dir.path().join("data/env");
+    let token = key_file(&env, "web.token", 0o600, RELATIONS_TOKEN);
+    let text = format!("[relations]\nurl = \"{url}\"\ntoken_file = \"{}\"\n", token.display());
+
+    std::fs::write(env.join("node.toml"), text).unwrap();
+  }
+}
+
+fn designed() -> Vec<bmo_chain::Designed> {
+  node_server::keys::Keys::designed().unwrap()
+}
+
+#[tokio::test]
+async fn a_unit_s_key_the_declared_relations_admit_is_taken() {
+  let echo = Echo::start().await;
+  let account = Account::start(designed()).await;
+  let door = Door::start(&echo.listen, &[]).await;
+  door.account(&account.url);
+
+  assert_eq!(door.ask(Some(&bearer("gate-key"))).await, (426, "upgrade required\n".to_owned()));
+  let mut socket = door.open(&bearer("gate-key")).await.unwrap();
+  socket.send(Message::binary(&b"SSH-2.0-check"[..])).await.unwrap();
+  assert_eq!(heard(&mut socket, 13).await, b"SSH-2.0-check");
+}
+
+#[tokio::test]
+async fn the_door_asks_about_a_key_under_the_node_service_s_own_where_it_holds_one() {
+  let echo = Echo::start().await;
+  let account = Account::start(designed()).await;
+  let door = Door::start(&echo.listen, &[]).await;
+  door.account(&account.url);
+
+  assert_eq!(door.ask(Some(&bearer("gate-key"))).await.0, 426);
+  assert_eq!(*account.under.lock().unwrap(), None);
+
+  let identity = door.dir.path().join("data/env/identity");
+  std::fs::create_dir_all(&identity).unwrap();
+  key_file(&identity, "node.token", 0o600, "node-key");
+
+  assert_eq!(door.ask(Some(&bearer("gate-key"))).await.0, 426);
+  assert_eq!(account.under.lock().unwrap().as_deref(), Some("node-key"));
+}
+
+#[tokio::test]
+async fn a_unit_s_key_is_refused_without_the_declared_row_or_where_the_unit_does_not_hold_it() {
+  let echo = Echo::start().await;
+  let account = Account::start(designed()).await;
+  let door = Door::start(&echo.listen, &[]).await;
+  door.account(&account.url);
+  let refused = (401, "unauthorized\n".to_owned());
+
+  for key in ["web-key", "unknown-key"] {
+    assert_eq!(door.ask(Some(&bearer(key))).await, refused);
+  }
+
+  let mut without = designed();
+  without.retain(|line| line.object != llm_bridge::judge::DOOR);
+  door.account(&Account::start(without).await.url);
+  assert_eq!(door.ask(Some(&bearer("gate-key"))).await, refused);
+}
+
+#[tokio::test]
+async fn where_the_account_service_cannot_be_asked_only_a_listed_key_is_taken() {
+  let echo = Echo::start().await;
+  let account = Account::start(designed()).await;
+  let door = Door::start(&echo.listen, &[]).await;
+  door.list(&[door.key_file("first.token", 0o600, KEY)]);
+
+  // No configuration, then one naming a port bound and never listening.
+  assert_eq!(door.ask(Some(&bearer("gate-key"))).await.0, 401);
+  let held = tokio::net::TcpSocket::new_v4().unwrap();
+  held.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+  door.account(&format!("http://{}", held.local_addr().unwrap()));
+  assert_eq!(door.ask(Some(&bearer("gate-key"))).await.0, 401);
+  assert_eq!(door.ask(Some(&bearer(KEY))).await.0, 426);
+
+  // A listed key asks the account service nothing.
+  door.account(&account.url);
+  assert_eq!(door.ask(Some(&bearer(KEY))).await.0, 426);
+  assert_eq!(account.asked.load(Ordering::SeqCst), 0);
+}

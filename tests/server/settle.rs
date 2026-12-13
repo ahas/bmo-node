@@ -22,8 +22,8 @@ const WEB_TOKEN: &str = "web-server-token";
 /// The platform's administrators as the stand-in answers them, account 1 among them and not first.
 const ADMINS: &[&str] = &["user:12", "unit:7", "user:1"];
 
-/// What the stand-in was asked: each question's bearer and body.
-type Asked = Arc<Mutex<Vec<(Option<String>, Value)>>>;
+/// What the stand-in was asked: each question's bearer, the key beside it and its body.
+type Asked = Arc<Mutex<Vec<(Option<String>, Option<String>, Value)>>>;
 
 /// A stand-in of the account service answering `/relations/subjects` with the subjects given, or 503 where none
 /// are given.
@@ -51,7 +51,8 @@ async fn account(subjects: Option<&'static [&'static str]>) -> Account {
             .and_then(|value| value.to_str().ok())
             .and_then(|value| value.strip_prefix("Bearer "))
             .map(str::to_owned);
-          asked.lock().unwrap().push((bearer, body.0));
+          let key = headers.get("caller-key").and_then(|value| value.to_str().ok()).map(str::to_owned);
+          asked.lock().unwrap().push((bearer, key, body.0));
 
           let answer: Response = if let Some(subjects) = subjects {
             axum::Json(json!({ "subjects": subjects })).into_response()
@@ -135,12 +136,40 @@ async fn an_earlier_configuration_gains_the_relations_and_keeps_every_other_line
   assert!(!path.with_extension("toml.settling").exists());
   assert_eq!(
     account.asked.lock().unwrap().clone(),
-    vec![(Some(WEB_TOKEN.to_owned()), json!({ "relation": "admin", "object": "platform:root" }))]
+    vec![(
+      Some(WEB_TOKEN.to_owned()),
+      None,
+      json!({ "relation": "admin", "object": "platform:root" })
+    )]
   );
 
   // A file naming the relations already is left as it is.
   assert!(settle_relations(&link, &http).await.unwrap().is_empty());
   assert_eq!(std::fs::read_to_string(&path).unwrap(), settled);
+}
+
+#[tokio::test]
+async fn the_settle_s_questions_carry_the_service_s_key_beside_the_token() {
+  let account = account(Some(ADMINS)).await;
+  let (root, path, _) = stood(&account.url);
+  let identity = root.path().join("env/identity");
+  let _set = set_beside(root.path());
+
+  std::fs::create_dir_all(&identity).unwrap();
+  std::fs::write(identity.join("node.token"), "the-node-key\n").unwrap();
+
+  settle_relations(&path, &reqwest::Client::new()).await.unwrap();
+  copy_secrets(&Config::read(&path).unwrap(), &reqwest::Client::new()).await.unwrap();
+
+  let asked = account.asked.lock().unwrap();
+
+  assert_eq!(asked.len(), 2);
+  assert!(
+    asked.iter().all(
+      |(bearer, key, _)| bearer.as_deref() == Some(WEB_TOKEN) && key.as_deref() == Some("the-node-key")
+    ),
+    "{asked:?}"
+  );
 }
 
 #[tokio::test]

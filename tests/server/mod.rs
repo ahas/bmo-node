@@ -8,6 +8,7 @@
 mod config;
 mod files;
 mod hubs;
+mod keys;
 mod machines;
 mod mcp;
 mod names;
