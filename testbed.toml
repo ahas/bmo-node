@@ -1,7 +1,7 @@
 # How the testbed tests, checks, builds and deploys this repository, in the testbed's declaration format.
 
 testbed = 0
-name = "node"
+name = "bmo-node"
 
 [test]
 # The Cargo workspace's crates, the root package's test groups among them; and bun, whose project stands in
