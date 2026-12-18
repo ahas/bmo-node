@@ -203,8 +203,10 @@ async fn the_server_lists_exactly_the_documented_tools_and_each_calls_its_route(
 /// The names of the definitions a schema keeps that nothing outside them reaches, and of those a reference names
 /// that it does not keep.
 fn stray_definitions(schema: &Value) -> (Vec<String>, Vec<String>) {
-  let kept: std::collections::BTreeSet<String> =
-    schema["$defs"].as_object().map(|kept| kept.keys().cloned().collect()).unwrap_or_default();
+  let kept: std::collections::BTreeSet<String> = schema["$defs"]
+    .as_object()
+    .map(|kept| kept.keys().cloned().collect())
+    .unwrap_or_default();
   let mut outside = schema.clone();
 
   if let Some(object) = outside.as_object_mut() {
@@ -220,7 +222,10 @@ fn stray_definitions(schema: &Value) -> (Vec<String>, Vec<String>) {
     }
   }
 
-  (kept.difference(&reached).cloned().collect(), reached.difference(&kept).cloned().collect())
+  (
+    kept.difference(&reached).cloned().collect(),
+    reached.difference(&kept).cloned().collect(),
+  )
 }
 
 fn references_in(value: &Value) -> Vec<String> {
