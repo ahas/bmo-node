@@ -137,6 +137,18 @@ async fn the_server_lists_exactly_the_documented_tools_and_each_calls_its_route(
     ]
   );
   assert_eq!(names, documented);
+
+  for tool in listed["tools"].as_array().unwrap() {
+    for schema in ["inputSchema", "outputSchema"] {
+      let (unused, missing) = stray_definitions(&tool[schema]);
+
+      assert!(
+        unused.is_empty() && missing.is_empty(),
+        "{} {schema}: definitions nothing refers to {unused:?}, references without a definition {missing:?}",
+        tool["name"]
+      );
+    }
+  }
   assert!(
     listed["tools"]
       .as_array()
@@ -186,4 +198,42 @@ async fn the_server_lists_exactly_the_documented_tools_and_each_calls_its_route(
 
   assert_eq!((wrong["isError"].clone(), said["code"].clone()), (json!(true), json!("bad-request")));
   server.stop().await;
+}
+
+/// The names of the definitions a schema keeps that nothing outside them reaches, and of those a reference names
+/// that it does not keep.
+fn stray_definitions(schema: &Value) -> (Vec<String>, Vec<String>) {
+  let kept: std::collections::BTreeSet<String> =
+    schema["$defs"].as_object().map(|kept| kept.keys().cloned().collect()).unwrap_or_default();
+  let mut outside = schema.clone();
+
+  if let Some(object) = outside.as_object_mut() {
+    object.remove("$defs");
+  }
+
+  let mut reached = std::collections::BTreeSet::new();
+  let mut pending = references_in(&outside);
+
+  while let Some(name) = pending.pop() {
+    if reached.insert(name.clone()) {
+      pending.extend(references_in(&schema["$defs"][&name]));
+    }
+  }
+
+  (kept.difference(&reached).cloned().collect(), reached.difference(&kept).cloned().collect())
+}
+
+fn references_in(value: &Value) -> Vec<String> {
+  match value {
+    Value::Object(object) => {
+      let own = match object.get("$ref") {
+        Some(Value::String(reference)) => reference.strip_prefix("#/$defs/").map(str::to_owned),
+        _ => None,
+      };
+
+      own.into_iter().chain(object.values().flat_map(references_in)).collect()
+    }
+    Value::Array(values) => values.iter().flat_map(references_in).collect(),
+    _ => Vec::new(),
+  }
 }
