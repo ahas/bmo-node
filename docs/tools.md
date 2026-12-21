@@ -13,11 +13,12 @@
   output (bmo-pocket's `docs/api.md`, 「The call protocol」).
 - **It is placed and registered by this repository's deployment:** the release's executable is copied with the
   manifest, the schemas and the manual into the tool's `.placed/` folder before the flip, and registered as this
-  service's own with `bmo pocket put … --placed --service bmo-node --allow room.tools` once the service answers
-  ready. Both steps stand in `testbed.toml`.
+  service's own with `bmo pocket put … --placed --service bmo-node --allow room.tools --allow node.exec` once the
+  service answers ready. Both steps stand in `testbed.toml`.
 - **A session sees the entry where its record holds `room.tools`,** the chat line's capability, so a supervisor
-  reaches it, by `bmo use bmo/node_exec` where it is not shown by name. The entry declares no grant of the host's:
-  whom it serves is decided per node by the tool itself (「Who may run a command on which node」).
+  reaches it, **or `node.exec`,** which the worker line holds and which shows the entry in its bundle form, with
+  every argument. It is called by `bmo use bmo/node_exec` where it is not shown by name. The entry declares no
+  grant of the host's: whom it serves is decided per node by the tool itself (「Who may run a command on which node」).
 - **The tool is a session's road; a unit that is not a session makes a run** (`docs/api.md`, 「Runs」) **and
   moves one file's bytes on the node's file-transfer routes** (`docs/api.md`, 「File transfer」). The tool and
   a run aim the hub's exec at the node's agent the same way and answer a command's end in the same shape,

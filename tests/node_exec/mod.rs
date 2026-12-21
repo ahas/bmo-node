@@ -5,6 +5,7 @@
 mod approval;
 mod call;
 mod caller;
+mod registration;
 mod restart;
 mod script;
 mod secrets;

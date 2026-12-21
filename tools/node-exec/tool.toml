@@ -20,3 +20,7 @@ input = "input.json"
 output = "output.json"
 hints = { read_only = false, destructive = true, open_world = true }
 capabilities = ["room.tools"]
+
+[entry.bundle."node.exec"]
+shown = ["node", "account", "command", "shell", "cwd", "env", "distro", "secrets"]
+required = ["command"]
