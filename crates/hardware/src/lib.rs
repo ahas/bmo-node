@@ -76,7 +76,7 @@ impl Sink for Recorded {
 pub fn source_of(node: &Node) -> Option<Source> {
   match node.kind {
     NodeKind::Hub => node.hub_url.clone().zip(node.token_file.clone()).zip(node.agent.clone()).map(
-      |((url, token_file), agent)| Source::Jake {
+      |((url, token_file), agent)| Source::Hub {
         hub: Hub { url, token_file },
         agent,
         powershell: node.powershell(),

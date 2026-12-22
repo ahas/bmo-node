@@ -687,8 +687,8 @@ async fn a_node_whose_owner_is_refused_keeps_no_other_node_from_its_own() {
   let stage = stage().await;
   let keys = stage.stood.service.keys.clone().unwrap();
   let nodes = stage.stood.service.store.nodes().unwrap();
-  let refused = keys::node_object(&nodes[0].name);
-  let other = keys::node_object(&nodes[1].name);
+  let refused = keys::own_node_object(&nodes[0].name);
+  let other = keys::own_node_object(&nodes[1].name);
 
   stage.account.lock().unwrap().refused_object = Some(refused.clone());
 

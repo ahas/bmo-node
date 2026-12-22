@@ -1,4 +1,4 @@
-//! One file's bytes moved on a jake node through its hub (docs/api.md, 「File transfer」): the hub's
+//! One file's bytes moved on a hub node through its hub (docs/api.md, 「File transfer」): the hub's
 //! `POST /upload` and `POST /download` aimed at the node's own agent, with the control token read out of the
 //! hub's token file for that one request. The bytes stream through and are held by neither side: an upload's
 //! body goes on as it arrives, and a download's chunks come on as the agent reads them. The agent moves an
@@ -53,7 +53,7 @@ impl Failed {
   }
 
   /// The code and the line of an error frame the hub or its agent answered a transfer with. The code is
-  /// jake's: `not-found` for a path with nothing at it, `permission` and `is-directory` for one its account
+  /// the hub's: `not-found` for a path with nothing at it, `permission` and `is-directory` for one its account
   /// may not write or read, `integrity` for bytes that did not verify.
   fn fault(said: &Value) -> (&str, String) {
     let code = said.get("code").and_then(Value::as_str).unwrap_or_default();

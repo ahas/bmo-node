@@ -1,4 +1,4 @@
-//! A jake node's check: its hub asked which agents are attached and which have departed, with the
+//! A hub node's check: its hub asked which agents are attached and which have departed, with the
 //! control token read out of the hub's token file for that one request.
 
 use std::collections::BTreeMap;
@@ -36,7 +36,7 @@ pub enum HubAnswer {
 }
 
 impl HubAnswer {
-  /// What a jake node's check came to, read off its hub's answer.
+  /// What a hub node's check came to, read off its hub's answer.
   pub fn state_of(&self, agent: &str) -> Met {
     match self {
       Self::Failed(met) => met.clone(),

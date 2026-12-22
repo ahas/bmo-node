@@ -1,4 +1,4 @@
-//! A script run on a jake node through its hub (docs/hardware.md, 「Which machines」): the hub's exec aimed
+//! A script run on a hub node through its hub (docs/hardware.md, 「Which machines」): the hub's exec aimed
 //! at the node's own agent, its output handed on as it comes and its ending told apart. The control token
 //! is read out of the hub's token file for the one request that needs it and is part of no answer.
 
@@ -38,7 +38,7 @@ fn last_line(text: &str) -> String {
     .unwrap_or_default()
 }
 
-/// A jake node's road: its hub's exec aimed at its own agent, the token read on the machine given.
+/// A hub node's road: its hub's exec aimed at its own agent, the token read on the machine given.
 #[derive(Clone)]
 pub struct HubExec {
   pub hub: Hub,

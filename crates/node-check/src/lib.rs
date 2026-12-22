@@ -1,5 +1,5 @@
 //! Whether each node answers (docs/nodes.md, 「How a node's state is known」): one login that runs
-//! nothing for an ssh node, the agents its hub says are attached for a jake node. The service and the
+//! nothing for an ssh node, the agents its hub says are attached for a hub node. The service and the
 //! command call it as a library, and a pass writes what it answers to the node's store. A credential is
 //! read for the one request that needs it and is never part of what a check answers.
 

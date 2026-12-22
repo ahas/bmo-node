@@ -165,7 +165,7 @@ fn local(name: &str) -> Wanted {
 }
 
 fn through_hub() -> Source {
-  Source::Jake {
+  Source::Hub {
     hub: node_check::rows::Hub {
       url: "u".into(),
       token_file: "t".into(),

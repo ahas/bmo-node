@@ -1,7 +1,7 @@
 # The node tools
 
 `bmo/node_list`, `bmo/node_show`, `bmo/node_add`, `bmo/node_set` and `bmo/node_remove` read and change the node
-list: the machines the platform reaches, each an ssh node or a hub node, an agent attached to a jake hub.
+list: the machines the platform reaches, each an ssh node or a hub node, an agent attached to a hub.
 `bmo/node_users_list`, `bmo/node_users_add` and `bmo/node_users_remove` govern each node's service users: the
 accounts and units assigned to use the services that run on it.
 

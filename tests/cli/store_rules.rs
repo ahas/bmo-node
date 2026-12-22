@@ -47,7 +47,7 @@ fn a_role_reserves_a_node_for_one_service_or_several_on_either_connection_type()
   store.add_agent(store::HUB_SEED.0, "agent_a").unwrap();
   assert_eq!(store.node("agent-a").unwrap().unwrap().role, None);
 
-  let jake = store
+  let hub_node = store
     .update_node(
       "agent-a",
       NodeChanges {
@@ -57,7 +57,7 @@ fn a_role_reserves_a_node_for_one_service_or_several_on_either_connection_type()
     )
     .unwrap();
 
-  assert_eq!((jake.role.as_deref(), jake.label.as_str()), (Some("voice"), "agent_a"));
+  assert_eq!((hub_node.role.as_deref(), hub_node.label.as_str()), (Some("voice"), "agent_a"));
   assert_eq!(
     store
       .update_node(

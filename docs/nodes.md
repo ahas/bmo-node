@@ -9,7 +9,7 @@ service's API (`docs/api.md`); nothing else keeps a list of its own.
   What differs is its connection type, `kind`, a property of the node and nothing more:
   - **`ssh`**: a machine logged into over SSH, with an address, a port, an account and the place of the
     key the login offers;
-  - **`hub`**: a machine running an agent of a jake hub, an outside program, reached through the hub the
+  - **`hub`**: a machine running an agent of a hub, the outside program jake, reached through the hub the
     agent is attached to. One hub node is one agent.
 - **This machine is a node too where its own card carries a service:** an ssh node on its own loopback,
   so a service's installer reaches its card the way it reaches any other machine's.

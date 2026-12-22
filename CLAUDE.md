@@ -1,7 +1,7 @@
 # Working in this repository
 
 This repository is the node service: the machines reachable from here and what is known of them. It
-keeps the node list and the jake hubs, checks whether each node answers, reads every machine's hardware
+keeps the node list and the hubs, checks whether each node answers, reads every machine's hardware
 live and keeps it for a month, reads this machine's room for another launch and tells a pressure that
 stands, and carries the tunnel door nodes dial in by. It decides nothing about jobs, agents or rooms:
 which job a process serves, whether a launch goes ahead and what the chat agent is told are the callers'.

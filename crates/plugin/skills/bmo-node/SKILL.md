@@ -12,7 +12,7 @@ each read below. A command on a hub node goes through the hosted tool `bmo/node_
 ## Finding a node
 
 1. `node_nodes`: every node in the list's order. Each has `name`, `kind` (`ssh`, or `hub` for a person's PC
-   attached through a jake hub), `address`, `ownership` (`shared`, or `personal` with its `account`),
+   attached through a hub), `address`, `ownership` (`shared`, or `personal` with its `account`),
    `monitored`, `role` and the last check's `state`. `up` is true when the last check found it connected
    within the last three minutes. A node whose `role` names services is reserved for them: leave it alone
    unless your work is one of them.

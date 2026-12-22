@@ -1,6 +1,6 @@
 # bmo/node_exec
 
-Runs one command on a hub node, a machine attached to a jake hub such as a person's PC, and answers the
+Runs one command on a hub node, a machine attached to a hub such as a person's PC, and answers the
 command's exit code and its output.
 
 ## Who may call it

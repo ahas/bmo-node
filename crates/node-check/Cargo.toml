@@ -1,6 +1,6 @@
 [package]
 name = "node-check"
-description = "Whether each node answers: one login that runs nothing for an ssh node, its hub asked for a jake node."
+description = "Whether each node answers: one login that runs nothing for an ssh node, its hub asked for a hub node."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -19,7 +19,7 @@ pub struct NodeRow {
   pub key_path: Option<String>,
   pub agent: Option<String>,
   pub hub_url: Option<String>,
-  /// A jake node's hub's token file.
+  /// A hub node's hub's token file.
   pub token_file: Option<String>,
   pub state: NodeState,
   pub detail: Option<String>,
@@ -51,7 +51,7 @@ pub struct SshTarget {
   pub key_path: Option<String>,
 }
 
-/// A jake hub: where its control address is, and the file holding its token.
+/// A hub: where its control address is, and the file holding its token.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hub {
   pub url: String,
@@ -62,14 +62,14 @@ pub struct Hub {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
   Ssh(SshTarget),
-  Jake { hub: Hub, agent: String },
+  Hub { hub: Hub, agent: String },
 }
 
 impl NodeRow {
   /// The target the row describes, or none where it lacks a field its kind needs.
   pub fn target(&self) -> Option<Target> {
     if self.is_hub() {
-      return Some(Target::Jake {
+      return Some(Target::Hub {
         hub: Hub {
           url: self.hub_url.clone()?,
           token_file: self.token_file.clone()?,
@@ -92,7 +92,7 @@ impl NodeRow {
   }
 
   /// The hub and agent of a hub node's row, where it names both.
-  pub fn jake(&self) -> Option<(&str, &str)> {
+  pub fn hub_agent(&self) -> Option<(&str, &str)> {
     self.is_hub().then_some(())?;
 
     Some((self.hub_url.as_deref()?, self.agent.as_deref()?))

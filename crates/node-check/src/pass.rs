@@ -14,7 +14,7 @@ pub async fn check_node(machine: &Machine, node: &NodeRow) -> NodeCheck {
   let met = match node.target() {
     None => Met::new(NodeState::Error, "the row is missing a field its connection type needs"),
     Some(Target::Ssh(target)) => ssh::check(machine, &target).await,
-    Some(Target::Jake { hub, agent }) => hub::ask(machine, &hub).await.state_of(&agent),
+    Some(Target::Hub { hub, agent }) => hub::ask(machine, &hub).await.state_of(&agent),
   };
 
   met.at(now_seconds())
@@ -32,8 +32,8 @@ pub struct Checked {
 /// Every node checked at once, or the one named, and each outcome written to its row as it lands. A whole
 /// pass asks every hub once, adds a node for each agent attached to a listed hub that none stands for yet —
 /// past every agent a person removed, which stays out of the list and is said once — removes the node of
-/// each agent a hub says has departed, and reads every jake node's state off its hub's answer. It leaves to
-/// a check still out from another pass the hub or the node that check asks, and a jake node whose hub it so
+/// each agent a hub says has departed, and reads every hub node's state off its hub's answer. It leaves to
+/// a check still out from another pass the hub or the node that check asks, and a hub node whose hub it so
 /// left.
 pub async fn check_nodes(
   store: &Store,
@@ -109,11 +109,11 @@ pub async fn check_nodes(
   let listed = nodes.len();
   let taken: Vec<(&NodeRow, Asking)> = nodes
     .iter()
-    .filter(|node| node.jake().is_none_or(|(hub, _)| !left.contains(hub)))
+    .filter(|node| node.hub_agent().is_none_or(|(hub, _)| !left.contains(hub)))
     .filter_map(|node| Some((node, machine.out.take(format!("node {}", node.name))?)))
     .collect();
   let landed = join_all(taken.iter().map(async |(node, _)| {
-    let answered = node.jake().and_then(|(hub, agent)| Some((answers.get(hub)?, agent)));
+    let answered = node.hub_agent().and_then(|(hub, agent)| Some((answers.get(hub)?, agent)));
     let check = match answered {
       Some((answer, agent)) => answer.state_of(agent).at(now_seconds()),
       None => check_node(machine, node).await,

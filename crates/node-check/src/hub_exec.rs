@@ -1,4 +1,4 @@
-//! A command run on a jake node through its hub (docs/nodes.md, 「Reaching a node」): the hub's
+//! A command run on a hub node through its hub (docs/nodes.md, 「Reaching a node」): the hub's
 //! `POST /exec` aimed at the node's own agent, with the control token read out of the hub's token file for
 //! that one request, and the hub's stream read into what the command said and how it ended. The token is
 //! part of no answer and no message. A run and the hosted tool both wait for a command's end here, keeping

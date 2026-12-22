@@ -5,7 +5,7 @@
 - **The node service provides two tools to the tool host,** each a folder under `tools/` with its `tool.toml`,
   the schemas its entries name, its manual and the Rust crate of its executable, a member of the workspace:
   - **`node-exec`,** whose one entry, **`bmo/node_exec`**, runs one command on a hub node through the node's
-    jake hub and answers the command's exit code and output;
+    hub and answers the command's exit code and output;
   - **`nodes`,** whose entries list, show, register, change and remove the nodes themselves, and list, assign
     and take off each node's service users (「The node tools」).
 - **It is declared in the tool host's manifest format,** protocol 1, a process per call: the host hands the

@@ -264,7 +264,7 @@ pub async fn let_through(
       forbidden(format!("Account {account} names no user, so {} is made on {name}.", doing.none()))
     })?;
 
-    if let Err(refused) = judged(service, key, &keys::node_object(name), "editor", Some(&person)).await
+    if let Err(refused) = judged(service, key, &keys::own_node_object(name), "editor", Some(&person)).await
       && !acts_for(service, key, name, &person).await?
     {
       return Err(refused);
@@ -339,7 +339,7 @@ fn let_in(node: &Node, caller: &str, doing: Doing) -> Result<(), Reply> {
 async fn acts_for(service: &Service, key: &str, name: &str, person: &str) -> Result<bool, Reply> {
   let acting = format!("{}/{}", keys::NAMESPACE, person);
   let checked = async {
-    judged(service, key, &keys::node_object(name), "editor", None).await?;
+    judged(service, key, &keys::own_node_object(name), "editor", None).await?;
     judged(service, key, &acting, "act_for", None).await
   };
 

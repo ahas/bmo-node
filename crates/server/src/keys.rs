@@ -30,7 +30,7 @@ pub const PAUSE: Duration = Duration::from_secs(5);
 const WAIT: Duration = Duration::from_secs(10);
 
 /// The object a node stands as in this service's own namespace.
-pub fn node_object(node: &str) -> String {
+pub fn own_node_object(node: &str) -> String {
   format!("{NAMESPACE}/node:{node}")
 }
 
@@ -50,7 +50,7 @@ pub fn asked(method: &Method, route: &str, path: &str) -> Asked {
   let object = match route {
     "/health" => format!("{NAMESPACE}/health:root"),
     "/events" => format!("{NAMESPACE}/stream:events"),
-    "/nodes/{nodeName}/target" => node_object(name.as_deref().unwrap_or("*")),
+    "/nodes/{nodeName}/target" => own_node_object(name.as_deref().unwrap_or("*")),
     "/machines" => format!("{NAMESPACE}/machine:*"),
     route if route.starts_with("/machines/") => {
       format!("{NAMESPACE}/machine:{}", name.as_deref().unwrap_or("*"))
@@ -208,7 +208,7 @@ impl Keys {
           self.kept.lock().unwrap_or_else(PoisonError::into_inner).remove(name);
         }
         Err(failed) if failed.retry => return Err(failed),
-        Err(failed) => refused.push(format!("{}: {}", node_object(name), failed.why)),
+        Err(failed) => refused.push(format!("{}: {}", own_node_object(name), failed.why)),
       }
     }
 
@@ -218,7 +218,7 @@ impl Keys {
       match self.settle_owner(&key, &node.name, owner_of(node).as_deref()).await {
         Ok(()) => {}
         Err(failed) if failed.retry => return Err(failed),
-        Err(failed) => refused.push(format!("{}: {}", node_object(&node.name), failed.why)),
+        Err(failed) => refused.push(format!("{}: {}", own_node_object(&node.name), failed.why)),
       }
     }
 
@@ -230,7 +230,7 @@ impl Keys {
 
   // The node's owner relations brought to `owner` alone among the persons and `system:root`.
   async fn settle_owner(&self, key: &str, node: &str, owner: Option<&str>) -> Result<(), Failed> {
-    let object = node_object(node);
+    let object = own_node_object(node);
     let standing = self.owners(key, &object).await?;
 
     for subject in standing.iter().filter(|subject| Some(subject.as_str()) != owner) {

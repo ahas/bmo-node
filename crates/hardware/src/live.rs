@@ -60,10 +60,10 @@ const LIVE_POWERSHELL_HUB: &str = include_str!("../probe-files/live-powershell-2
 /// runs until it is stopped.
 pub fn live_script(source: &Source) -> &'static str {
   match source {
-    Source::Jake {
+    Source::Hub {
       powershell: true, ..
     } => LIVE_POWERSHELL_HUB,
-    Source::Jake { .. } => LIVE_POSIX_HUB,
+    Source::Hub { .. } => LIVE_POSIX_HUB,
     Source::Ssh {
       powershell: true, ..
     } => LIVE_POWERSHELL,

@@ -46,7 +46,7 @@ async fn the_recorder_holds_live_runs_for_the_tracked_machines_alone_following_a
       },
     )
     .unwrap();
-  // A jake node whose hub is not listed has no token file, so no road reaches it.
+  // A hub node whose hub is not listed has no token file, so no road reaches it.
   store.add_agent("http://hub.example", "half").unwrap();
   // A person's PC is read where its row names its account, and never where it names none.
   store.add_agent("http://hub.example", "u60").unwrap();

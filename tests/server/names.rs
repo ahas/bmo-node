@@ -1,5 +1,5 @@
-//! The names behind the node list: a jake agent's node named by the node-name rule, and what names this
-//! machine, an ssh node on it marked so and a jake node through a local hub not.
+//! The names behind the node list: a hub agent's node named by the node-name rule, and what names this
+//! machine, an ssh node on it marked so and a hub node through a local hub not.
 
 use node_server::this_machine::ThisMachine;
 use node_server::views::is_this_machine;
@@ -46,7 +46,7 @@ fn another_machine_s_address_or_name_does_not() {
 }
 
 #[test]
-fn an_ssh_node_on_this_machine_is_marked_so_and_a_jake_node_through_a_local_hub_is_not() {
+fn an_ssh_node_on_this_machine_is_marked_so_and_a_hub_node_through_a_local_hub_is_not() {
   let store = Store::in_memory().unwrap();
 
   store.add_node("here", None, None, SshLogin::new("127.0.0.1", "tester")).unwrap();

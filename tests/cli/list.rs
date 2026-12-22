@@ -1,5 +1,5 @@
 //! The node verbs run against a store: a node registered, changed, reserved and removed, a hub listed and
-//! removed with a jake node checked through it, and the list saying where each node is reached, where its
+//! removed with a hub node checked through it, and the list saying where each node is reached, where its
 //! credential is kept, its state and when it was last connected.
 
 use clap::Parser;

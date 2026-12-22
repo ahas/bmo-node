@@ -1,7 +1,7 @@
 //! A machine's own road for its live run (docs/hardware.md, 「Which machines」): a local shell for this
 //! machine, the check's own login for an ssh node — a POSIX shell reading the script from its standard
 //! input, or Windows PowerShell handed it as its command — and the hub's exec aimed at the node's own
-//! agent for a jake node. Each line the script prints is handed on as it comes, and a run stopped is
+//! agent for a hub node. Each line the script prints is handed on as it comes, and a run stopped is
 //! ended at once.
 
 use std::process::Stdio;
@@ -29,7 +29,7 @@ pub enum Source {
     powershell: bool,
   },
   /// A hub node, `powershell` where its agent runs on a Windows host and takes a PowerShell command.
-  Jake {
+  Hub {
     hub: Hub,
     agent: String,
     powershell: bool,
@@ -44,19 +44,19 @@ impl Source {
       Self::Ssh {
         powershell: true,
         ..
-      } | Self::Jake {
+      } | Self::Hub {
         powershell: true,
         ..
       }
     )
   }
 
-  /// How long one live run lasts where the road itself stops a run: through a jake hub, inside the five
+  /// How long one live run lasts where the road itself stops a run: through a hub, inside the five
   /// minutes the hub gives an exec. None on a local shell or an ssh login, where a run lasts until its
   /// stream ends.
   pub fn run_seconds(&self) -> Option<i64> {
     match self {
-      Self::Jake { .. } => Some(4 * 60),
+      Self::Hub { .. } => Some(4 * 60),
       _ => None,
     }
   }
@@ -251,7 +251,7 @@ pub async fn stream(
         },
       }
     }
-    Source::Jake {
+    Source::Hub {
       hub,
       agent,
       powershell,
@@ -259,7 +259,7 @@ pub async fn stream(
   }
 }
 
-/// A script held open on a jake node through its hub, each line it prints handed on as it comes, until it
+/// A script held open on a hub node through its hub, each line it prints handed on as it comes, until it
 /// ends or `stop` stops it.
 pub async fn stream_through(
   road: &HubExec,

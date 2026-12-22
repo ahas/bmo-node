@@ -243,16 +243,16 @@ fn an_attached_agent_becomes_a_hub_node_read_with_its_hub_once() {
   assert!(store.add_agent("http://other.example", "lab box").unwrap());
 
   let nodes = store.nodes().unwrap();
-  let jake = &nodes[0];
+  let hub_node = &nodes[0];
 
   assert_eq!(
-    (jake.name.as_str(), jake.label.as_str(), jake.kind),
+    (hub_node.name.as_str(), hub_node.label.as_str(), hub_node.kind),
     ("lab-box", "Lab Box", NodeKind::Hub)
   );
-  assert_eq!(jake.hub_id, Some(hub.id));
-  assert_eq!(jake.token_file.as_deref(), Some("~/hub.env"));
-  assert_eq!(jake.credential(), Some("~/hub.env"));
-  assert_eq!(jake.address(), "Lab Box @ http://hub.example:8791");
+  assert_eq!(hub_node.hub_id, Some(hub.id));
+  assert_eq!(hub_node.token_file.as_deref(), Some("~/hub.env"));
+  assert_eq!(hub_node.credential(), Some("~/hub.env"));
+  assert_eq!(hub_node.address(), "Lab Box @ http://hub.example:8791");
   assert_eq!(nodes[1].name, "lab-box-2");
   assert_eq!(
     (nodes[1].hub_id, nodes[1].token_file.as_deref()),

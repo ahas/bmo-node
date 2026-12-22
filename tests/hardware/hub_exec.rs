@@ -1,4 +1,4 @@
-//! A script run on a jake node through its hub: the request goes to the node's own agent with the token
+//! A script run on a hub node through its hub: the request goes to the node's own agent with the token
 //! out of the hub's file, the command's lines come whole however the frames and the lines were cut, a
 //! hub's refusal is said as what it means, and a run stopped is cancelled on the hub at once.
 

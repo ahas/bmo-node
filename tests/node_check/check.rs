@@ -142,7 +142,7 @@ fn ssh_row(name: &str, key: Option<&str>) -> NodeRow {
   }
 }
 
-fn jake_row(name: &str, hub: &str, agent: &str) -> NodeRow {
+fn hub_row(name: &str, hub: &str, agent: &str) -> NodeRow {
   NodeRow {
     name: name.into(),
     kind: "hub".into(),
@@ -209,7 +209,7 @@ async fn its_agent_in_the_hub_s_list_is_connected() {
   let hub = StoodHub::new(&["agent_a", "alpha"]).await;
 
   assert_eq!(
-    met(&scratch.machine(), &jake_row("agent-a", &hub.url, "agent_a")).await,
+    met(&scratch.machine(), &hub_row("agent-a", &hub.url, "agent_a")).await,
     Met::connected()
   );
 }
@@ -220,7 +220,7 @@ async fn its_agent_missing_from_the_hub_s_list_is_disconnected() {
   let hub = StoodHub::new(&["alpha"]).await;
 
   assert_eq!(
-    met(&scratch.machine(), &jake_row("agent-a", &hub.url, "agent_a")).await,
+    met(&scratch.machine(), &hub_row("agent-a", &hub.url, "agent_a")).await,
     Met::new(NodeState::Disconnected, "the agent is not attached to its hub")
   );
 }
@@ -233,14 +233,14 @@ async fn a_status_with_no_agents_list_cannot_be_read() {
   hub.answer(StatusCode::OK, json!({ "attached": true, "agent": { "name": "agent_a" } }));
 
   assert_eq!(
-    met(&scratch.machine(), &jake_row("agent-a", &hub.url, "agent_a")).await,
+    met(&scratch.machine(), &hub_row("agent-a", &hub.url, "agent_a")).await,
     Met::new(NodeState::Error, "the hub's status could not be read")
   );
 
   hub.answer(StatusCode::INTERNAL_SERVER_ERROR, json!({}));
 
   assert_eq!(
-    met(&scratch.machine(), &jake_row("agent-a", &hub.url, "agent_a")).await,
+    met(&scratch.machine(), &hub_row("agent-a", &hub.url, "agent_a")).await,
     Met::new(NodeState::Error, "the hub answered 500")
   );
 }
@@ -250,7 +250,7 @@ async fn a_refused_token_a_silent_hub_and_an_unreadable_token_file_each_say_so_n
   let scratch = Scratch::new();
   let hub = StoodHub::new(&["agent_a"]).await;
   let machine = scratch.machine();
-  let node = jake_row("agent-a", &hub.url, "agent_a");
+  let node = hub_row("agent-a", &hub.url, "agent_a");
 
   scratch.token_file("JAKE_CONTROL_TOKEN=wrong\n");
   let refused = met(&machine, &node).await;
@@ -261,7 +261,7 @@ async fn a_refused_token_a_silent_hub_and_an_unreadable_token_file_each_say_so_n
     format!("http://{}", held.local_addr().unwrap())
   };
   scratch.token_file(&format!("JAKE_CONTROL_TOKEN={TOKEN}\n"));
-  let silent = met(&machine, &jake_row("agent-a", &silent_url, "agent_a")).await;
+  let silent = met(&machine, &hub_row("agent-a", &silent_url, "agent_a")).await;
 
   std::fs::remove_file(scratch.path(".local/share/jake/hub.env")).unwrap();
   let unread = met(&machine, &node).await;
@@ -306,7 +306,7 @@ async fn an_agent_its_hub_says_has_departed_leaves_the_list_and_is_told_apart_wh
   hub.answer(StatusCode::OK, status);
 
   assert_eq!(
-    met(&machine, &jake_row("agent-a", &hub.url, "agent_a")).await,
+    met(&machine, &hub_row("agent-a", &hub.url, "agent_a")).await,
     Met::new(NodeState::Disconnected, "the agent was uninstalled from its machine")
   );
   assert_eq!(
@@ -352,7 +352,7 @@ fn a_row_lacking_a_field_its_kind_needs_describes_no_target() {
 
   row.host = None;
   assert!(row.target().is_none());
-  assert!(jake_row("agent-a", "http://hub", "agent_a").target().is_some());
+  assert!(hub_row("agent-a", "http://hub", "agent_a").target().is_some());
 }
 
 #[tokio::test]
@@ -386,7 +386,7 @@ async fn a_pass_over_node_s_own_store_adds_the_hub_s_agents_and_writes_every_che
       .iter()
       .all(|node| node.checked_at.is_some() && node.connected_at == node.checked_at)
   );
-  assert_eq!(node_check::rows::check_row(&nodes[1]).jake(), Some((hub.url.as_str(), "agent_a")));
+  assert_eq!(node_check::rows::check_row(&nodes[1]).hub_agent(), Some((hub.url.as_str(), "agent_a")));
   assert_eq!(
     check_nodes(&store, &scratch.machine(), None).await.unwrap(),
     Checked {
