@@ -7,7 +7,7 @@
 //! on standard input and answered on standard output (bmo-pocket's `docs/api.md`, 「The call protocol」).
 
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::ExitCode;
 
 use bmo_node_client::nodes::{NewNode, Node, NodeChanges, NodeKind, NodeRemoveQuery, NodesQuery};
@@ -16,7 +16,7 @@ pub use node_exec_tool::Answer;
 use node_exec_tool::approval::{Asked, Questions};
 use node_exec_tool::caller::{self, Agency, Judged, Owners, judge, judge_adding, judgement};
 use node_exec_tool::key::unit_key;
-use node_server::relations::{MEMBER, Relations, is_service_subject, node_object};
+use node_server::relations::{MEMBER, is_service_subject, node_object};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};

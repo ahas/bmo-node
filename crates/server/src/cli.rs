@@ -8,7 +8,7 @@ use node_check::Machine;
 use node_check::pass::check_nodes;
 use policy::nodes::{NodeKind, Ownership};
 use store::Store;
-use store::nodes::{DEFAULT_LOGIN_SHELL, Hub, LOGIN_SHELLS, Node, NodeChanges, SshLogin};
+use store::nodes::{DEFAULT_LOGIN_SHELL, LOGIN_SHELLS, Node, NodeChanges, SshLogin};
 
 use crate::hub_nodes::{self, HubNode};
 use crate::node_list::{format_hub_list, format_node_list};

@@ -1,7 +1,6 @@
 //! A node as every route answers it (docs/api.md, 「Nodes」): the node and its target. Neither holds a
 //! credential, only where one is kept.
 
-use bmo_node_client::ErrorCode;
 use bmo_node_client::nodes::{LoginShell, Node as NodeView, Target};
 use hardware::series::MS_PER_SECOND;
 use node_check::Machine;
