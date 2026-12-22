@@ -167,10 +167,10 @@ pub fn now_seconds() -> i64 {
 }
 
 // The most of a line of OpenSSH's or a hub's a detail carries.
-const DETAIL_MOST: usize = 200;
+pub const DETAIL_MOST: usize = 200;
 
 /// The last line of what was said that holds anything, cut to what a detail carries.
-pub(crate) fn last_line(text: &str) -> Option<String> {
+pub fn last_line(text: &str) -> Option<String> {
   text
     .lines()
     .map(str::trim)

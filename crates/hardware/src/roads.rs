@@ -6,9 +6,9 @@
 
 use std::process::Stdio;
 
-use node_check::Machine;
 use node_check::rows::{Hub, SshTarget};
 use node_check::ssh::{SshRun, login_args, read_run};
+use node_check::{DETAIL_MOST, Machine, last_line};
 use policy::ssh::SSH;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::process::Command;
@@ -16,9 +16,6 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use crate::hub_exec::{Ended, HubExec};
-
-/// The most a road's failure says.
-const DETAIL_MOST: usize = 200;
 
 /// What a machine is read by.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -72,14 +69,6 @@ impl Source {
 pub struct StreamEnd {
   pub ok: bool,
   pub failure: String,
-}
-
-fn last_line(text: &str) -> Option<String> {
-  text
-    .lines()
-    .map(str::trim)
-    .rfind(|line| !line.is_empty())
-    .map(|line| line.chars().take(DETAIL_MOST).collect())
 }
 
 /// Lines out of a stream of bytes, each without its carriage return, the last one handed on even

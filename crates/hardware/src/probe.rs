@@ -223,7 +223,8 @@ static TOPOLOGY_LINE: LazyLock<Regex> = LazyLock::new(|| {
     .expect("the topology pattern")
 });
 
-static SPACES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+").expect("the spaces pattern"));
+pub(crate) static SPACES: LazyLock<Regex> =
+  LazyLock::new(|| Regex::new(r"\s+").expect("the spaces pattern"));
 
 /// The threads in the order the kernel numbered them, the CPU's model, and where the clocks came from.
 fn read_threads(found: &Sections, wsl: bool) -> (Vec<CpuThread>, Option<String>, Option<&'static str>) {

@@ -2,9 +2,9 @@
 //! at the node's own agent, its output handed on as it comes and its ending told apart. The control token
 //! is read out of the hub's token file for the one request that needs it and is part of no answer.
 
-use node_check::Machine;
 use node_check::hub_exec::{ExecBody, Said, start};
 use node_check::rows::Hub;
+use node_check::{Machine, last_line};
 use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
 
@@ -25,18 +25,6 @@ pub struct Running {
 
 // How many chunks of a script's output wait for whoever reads them before the script is held.
 const WAITING_CHUNKS: usize = 8;
-
-// The most a road's failure says.
-const DETAIL_MOST: usize = 200;
-
-fn last_line(text: &str) -> String {
-  text
-    .lines()
-    .map(str::trim)
-    .rfind(|line| !line.is_empty())
-    .map(|line| line.chars().take(DETAIL_MOST).collect())
-    .unwrap_or_default()
-}
 
 /// A hub node's road: its hub's exec aimed at its own agent, the token read on the machine given.
 #[derive(Clone)]
@@ -133,7 +121,7 @@ impl HubExec {
         Ok(Said::Exit { code, .. }) => {
           let code = code.and_then(|code| i32::try_from(code).ok()).unwrap_or(-1);
 
-          return Ended::Code(code, last_line(&stderr));
+          return Ended::Code(code, last_line(&stderr).unwrap_or_default());
         }
         Err(why) => return Ended::Failed(why),
       }

@@ -6,11 +6,11 @@ use axum::body::Bytes;
 use axum::extract::Path;
 use axum::http::StatusCode;
 use bmo_node_client::nodes::{Hub, HubPage, NewHub};
+use hardware::series::MS_PER_SECOND;
 use store::nodes::Hub as Kept;
 
 use super::{Shared, settle};
 use crate::reply::{Answer, Done, Made, Reply, body};
-use crate::views::MS_PER_SECOND;
 
 /// A hub as every route answers it.
 pub fn view(hub: Kept) -> Hub {

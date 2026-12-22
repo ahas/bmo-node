@@ -10,7 +10,7 @@ use base64::engine::general_purpose::STANDARD;
 use regex::Regex;
 
 use super::js::{parse_float, round, round_to, shown};
-use super::probe::{Fan, Sensor, plausible_celsius};
+use super::probe::{Fan, SPACES, Sensor, plausible_celsius};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct WindowsVolume {
@@ -102,7 +102,6 @@ static DISK_READING: LazyLock<Regex> =
   LazyLock::new(|| Regex::new(r"^(Composite )?Temperature$").expect("the disk reading pattern"));
 static MICROSOFT: LazyLock<Regex> =
   LazyLock::new(|| Regex::new(r"^Microsoft\s+").expect("the edition pattern"));
-static SPACES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+").expect("the spaces pattern"));
 
 /// LibreHardwareMonitor's CPU sensor names, said the way the kernel's own drivers name them. A figure
 /// the library works out from others is left out.

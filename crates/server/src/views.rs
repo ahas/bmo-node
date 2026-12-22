@@ -3,6 +3,7 @@
 
 use bmo_node_client::ErrorCode;
 use bmo_node_client::nodes::{LoginShell, Node as NodeView, Target};
+use hardware::series::MS_PER_SECOND;
 use node_check::Machine;
 use node_check::rows::SshTarget;
 use node_check::ssh::{login_args, login_options};
@@ -17,10 +18,6 @@ use crate::this_machine::ThisMachine;
 /// How long after its last check a connected node's link still stands: two passes and the check's own
 /// wait (docs/nodes.md, 「A node's link」).
 pub const LINK_WINDOW_SECONDS: i64 = 180;
-
-/// Milliseconds in a second: the store keeps its moments in seconds, and every answer gives them in
-/// epoch milliseconds.
-pub const MS_PER_SECOND: i64 = 1_000;
 
 /// Whether an ssh node is this machine; a hub node never is, since its hub says nothing of where its agent
 /// runs.
