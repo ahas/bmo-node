@@ -7,10 +7,10 @@
 use std::sync::LazyLock;
 
 use regex::Regex;
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 use super::chips::chip_view;
-use super::js::{round, round_to};
+use super::js::{figure, round, round_to};
 use super::probe::{Gpu, Memory, Sensor, ServiceCount, Snapshot, Watts};
 use super::storage::{StorageDevice, is_drive_sensor};
 pub use bmo_node_client::hardware::{
@@ -187,15 +187,6 @@ pub fn hardware_view(snapshot: &Snapshot) -> HardwareView {
       fans: snapshot.fans.clone(),
     },
     services: services_view(&snapshot.services),
-  }
-}
-
-/// A figure as JSON, without a point where it is whole, as the console writes one.
-fn figure(value: f64) -> Value {
-  if value.fract() == 0.0 && value.abs() < 9_007_199_254_740_992.0 {
-    json!(value as i64)
-  } else {
-    json!(value)
   }
 }
 

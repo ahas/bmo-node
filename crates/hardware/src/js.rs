@@ -3,6 +3,8 @@
 //! longest leading run of text that is one, rounded half up, and written without a point where it is
 //! whole.
 
+use serde_json::{Value, json};
+
 /// The longest leading run of the text that is a number, after its leading spaces; none where it holds
 /// none or what it holds is not finite.
 pub fn parse_float(text: &str) -> Option<f64> {
@@ -76,6 +78,15 @@ pub fn round(value: f64) -> f64 {
 /// Rounded to so many places, as the record keeps a figure.
 pub fn round_to(value: f64, places: f64) -> f64 {
   round(value * places) / places
+}
+
+/// A figure as JSON, without a point where it is whole, as the console writes one.
+pub fn figure(value: f64) -> Value {
+  if value.fract() == 0.0 && value.abs() < 9_007_199_254_740_992.0 {
+    json!(value as i64)
+  } else {
+    json!(value)
+  }
 }
 
 /// A number as text, without a point where it is whole.

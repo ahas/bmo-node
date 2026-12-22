@@ -5,12 +5,13 @@
 //! store.
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 use store::Store;
 use store::history::Row;
 
-use super::js::round_to;
+use super::js::{figure, round_to};
 use super::record::Sample;
 
 /// The stretch one minute's row covers, and one rolled-up row.
@@ -26,22 +27,13 @@ pub const ROLLUP_KEEP_SECONDS: i64 = 31 * 86_400;
 pub const ROLLUP_BATCH: i64 = 200;
 
 /// A figure over a stretch: its lowest, its highest, the sum and how many readings.
-type Tally = [f64; 4];
+pub(crate) type Tally = [f64; 4];
 
 fn tally_of(value: &Value) -> Option<Tally> {
   let values = value.as_array().filter(|values| values.len() == 4)?;
   let read: Vec<f64> = values.iter().map(Value::as_f64).collect::<Option<_>>()?;
 
   Some([read[0], read[1], read[2], read[3]])
-}
-
-/// A figure as JSON, without a point where it is whole.
-fn figure(value: f64) -> Value {
-  if value.fract() == 0.0 && value.abs() < 9_007_199_254_740_992.0 {
-    json!(value as i64)
-  } else {
-    json!(value)
-  }
 }
 
 /// One stretch's tallies, every reading or rolled-up row adding to them.
@@ -73,6 +65,14 @@ impl Tallies {
     }
   }
 
+  pub fn is_empty(&self) -> bool {
+    self.0.is_empty()
+  }
+
+  pub(crate) fn into_figures(self) -> impl Iterator<Item = (String, Tally)> {
+    self.0.into_iter()
+  }
+
   /// One tally per figure, its sum to a hundredth, as JSON.
   pub fn totals(&self) -> String {
     let found: Map<String, Value> = self
@@ -95,6 +95,15 @@ pub fn parsed(text: &str) -> Map<String, Value> {
   serde_json::from_str(text).unwrap_or_default()
 }
 
+/// The closed minutes still to be folded at `now`: those after the minute of the `last` row, no further
+/// back than `reach`, short of the minute under way.
+pub fn minutes_due(last: Option<i64>, now: i64, reach: i64) -> Range<i64> {
+  let start_of = |instant: i64| instant.div_euclid(MINUTE_SECONDS) * MINUTE_SECONDS;
+  let after_last = last.map_or(0, |last| start_of(last) + MINUTE_SECONDS);
+
+  after_last.max(start_of(now - reach))..start_of(now)
+}
+
 /// Every minute closed by `now` since the machine's last row, as far back as the live record reaches,
 /// folded out of the record's readings into one row each under the minute's start; a minute with no
 /// reading leaves no row. How many rows were written.
@@ -105,18 +114,15 @@ pub fn fold(
   reach: i64,
   samples: impl FnOnce(i64, i64) -> Vec<Sample>,
 ) -> store::Result<usize> {
-  let last = store.last_sample_at(machine)?;
-  let closed = now.div_euclid(MINUTE_SECONDS) * MINUTE_SECONDS;
-  let after_last = last.map_or(0, |last| last.div_euclid(MINUTE_SECONDS) * MINUTE_SECONDS + MINUTE_SECONDS);
-  let from = after_last.max((now - reach).div_euclid(MINUTE_SECONDS) * MINUTE_SECONDS);
+  let due = minutes_due(store.last_sample_at(machine)?, now, reach);
 
-  if from >= closed {
+  if due.is_empty() {
     return Ok(0);
   }
 
   let mut minutes: BTreeMap<i64, Tallies> = BTreeMap::new();
 
-  for one in samples(from, closed) {
+  for one in samples(due.start, due.end) {
     minutes
       .entry(one.at.div_euclid(MINUTE_SECONDS) * MINUTE_SECONDS)
       .or_default()

@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 pub use bmo_node_client::hardware::{MemorySample, MemorySamplePage, ProcessMemory, UnitMemory};
 use store::Store;
 
-use super::history::MINUTE_SECONDS;
+use super::history::{MINUTE_SECONDS, minutes_due};
 use super::js::round_to;
 use super::probe::Sections;
 use super::record::{KEEP_SECONDS as RECORD_KEEP_SECONDS, Reader};
@@ -112,14 +112,11 @@ pub fn fold(
   reach: i64,
   looks: Vec<(i64, String)>,
 ) -> store::Result<usize> {
-  let last = store.last_memory_sample_at(machine)?;
-  let closed = now.div_euclid(MINUTE_SECONDS) * MINUTE_SECONDS;
-  let after_last = last.map_or(0, |last| last.div_euclid(MINUTE_SECONDS) * MINUTE_SECONDS + MINUTE_SECONDS);
-  let from = after_last.max((now - reach).div_euclid(MINUTE_SECONDS) * MINUTE_SECONDS);
+  let due = minutes_due(store.last_memory_sample_at(machine)?, now, reach);
   let mut minutes: BTreeMap<i64, (f64, i64, String)> = BTreeMap::new();
 
   for (at, text) in looks {
-    if at < from || at >= closed {
+    if !due.contains(&at) {
       continue;
     }
 

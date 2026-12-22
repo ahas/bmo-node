@@ -11,7 +11,9 @@ pub use bmo_node_client::hardware::{
   Band, CpuFigures, FanFigures, GpuFigures, MemoryFigures, Reading, ReadingPage, StorageFigures,
 };
 
-use super::history::{MINUTE_SECONDS, ROLLUP_KEEP_SECONDS, ROLLUP_SECONDS, SAMPLE_KEEP_SECONDS, parsed};
+use super::history::{
+  MINUTE_SECONDS, ROLLUP_KEEP_SECONDS, ROLLUP_SECONDS, SAMPLE_KEEP_SECONDS, Tallies, Tally, parsed,
+};
 use super::js::round_to;
 use super::record::{KEEP_SECONDS, Reader};
 
@@ -64,20 +66,10 @@ impl Rows {
   }
 }
 
-/// A figure over a stretch: its lowest, its highest, the sum and how many readings.
-type Tally = [f64; 4];
-
-fn tally_of(value: &Value) -> Option<Tally> {
-  let values = value.as_array().filter(|values| values.len() == 4)?;
-  let read: Vec<f64> = values.iter().map(Value::as_f64).collect::<Option<_>>()?;
-
-  Some([read[0], read[1], read[2], read[3]])
-}
-
 /// Tallies gathered into stretches: every reading or row adds to the stretch its instant falls in.
 struct Stretches {
   count: usize,
-  by_index: BTreeMap<usize, BTreeMap<String, Tally>>,
+  by_index: BTreeMap<usize, Tallies>,
 }
 
 impl Stretches {
@@ -88,28 +80,17 @@ impl Stretches {
     }
   }
 
-  fn add(&mut self, index: i64, key: &str, [min, max, sum, count]: Tally) {
-    if index < 0 || index as usize >= self.count || count <= 0.0 {
-      return;
-    }
-
-    let tallies = self.by_index.entry(index as usize).or_default();
-    let known = tallies.entry(key.to_owned()).or_insert([min, max, 0.0, 0.0]);
-
-    *known = [known[0].min(min), known[1].max(max), known[2] + sum, known[3] + count];
-  }
-
-  /// A row's figures, each a single reading or a tally of several.
+  /// A row outside the stretches is dropped, and one with no figure to tally makes no stretch.
   fn add_sample(&mut self, index: i64, sample: &Map<String, Value>) {
-    for (key, value) in sample {
-      match value.as_f64().filter(|value| value.is_finite()) {
-        Some(reading) => self.add(index, key, [reading, reading, reading, 1.0]),
-        None => {
-          if let Some(tally) = tally_of(value) {
-            self.add(index, key, tally);
-          }
-        }
-      }
+    let Some(index) = usize::try_from(index).ok().filter(|index| *index < self.count) else {
+      return;
+    };
+    let tallies = self.by_index.entry(index).or_default();
+
+    tallies.add_sample(sample);
+
+    if tallies.is_empty() {
+      self.by_index.remove(&index);
     }
   }
 }
@@ -326,13 +307,7 @@ pub fn read_readings(
     }
     Rows::HalfHours => {
       for row in store.rollups(machine, from, until).map_err(ReadingsError::Store)? {
-        if let Value::Object(figures) = serde_json::from_str::<Value>(&row.figures).unwrap_or(Value::Null) {
-          for (key, value) in &figures {
-            if let Some(tally) = tally_of(value) {
-              stretches.add(index_of(row.at), key, tally);
-            }
-          }
-        }
+        stretches.add_sample(index_of(row.at), &parsed(&row.figures));
       }
 
       for row in store
@@ -351,7 +326,7 @@ pub fn read_readings(
     .into_iter()
     .take(limit)
     .map(|(index, tallies)| {
-      let figures = tallies.into_iter().map(|(key, tally)| (key, band_of(tally))).collect();
+      let figures = tallies.into_figures().map(|(key, tally)| (key, band_of(tally))).collect();
 
       reading_of(machine, (from + index as i64 * span) * MS_PER_SECOND, span_ms, &figures)
     })
