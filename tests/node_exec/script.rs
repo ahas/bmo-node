@@ -103,27 +103,38 @@ fn the_file_arrives_whole_and_the_folder_goes(script: Script) -> tempfile::TempD
 }
 
 fn the_command_s_status_stands_and_the_folder_goes_however_it_ends(script: Script, ends: &[(&str, i32)]) {
-  for (command, code) in ends {
-    let tmp = tempfile::tempdir().unwrap();
-    let output = run(script, &script.wrap(ID, &carried(), command), tmp.path());
+  // Each command has a folder of its own, so they run together: a shell that is slow to start costs one start.
+  std::thread::scope(|scope| {
+    for (command, code) in ends {
+      scope.spawn(move || {
+        let tmp = tempfile::tempdir().unwrap();
+        let output = run(script, &script.wrap(ID, &carried(), command), tmp.path());
 
-    assert_eq!(output.status.code(), Some(*code), "{command}: {}", said(&output));
-    assert!(!folder(tmp.path()).exists(), "{command}");
-  }
+        assert_eq!(output.status.code(), Some(*code), "{command}: {}", said(&output));
+        assert!(!folder(tmp.path()).exists(), "{command}");
+      });
+    }
+  });
 }
 
 fn the_removal_takes_a_folder_left_and_ends_with_0_where_none_is(script: Script) {
-  let tmp = tempfile::tempdir().unwrap();
+  std::thread::scope(|scope| {
+    for left in [true, false] {
+      scope.spawn(move || {
+        let tmp = tempfile::tempdir().unwrap();
 
-  std::fs::create_dir(folder(tmp.path())).unwrap();
-  std::fs::write(folder(tmp.path()).join("0"), BYTES).unwrap();
+        if left {
+          std::fs::create_dir(folder(tmp.path())).unwrap();
+          std::fs::write(folder(tmp.path()).join("0"), BYTES).unwrap();
+        }
 
-  for _ in 0..2 {
-    let output = run(script, &script.removal(ID), tmp.path());
+        let output = run(script, &script.removal(ID), tmp.path());
 
-    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
-    assert!(!folder(tmp.path()).exists());
-  }
+        assert_eq!(output.status.code(), Some(0), "{left}: {}", said(&output));
+        assert!(!folder(tmp.path()).exists(), "{left}");
+      });
+    }
+  });
 }
 
 #[test]

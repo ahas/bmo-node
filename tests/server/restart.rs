@@ -24,8 +24,9 @@ const TOKEN: &str = "test-token";
 /// How long a test waits on what should come at once before it fails, so a fault fails rather than hangs.
 const BOUND: Duration = Duration::from_secs(20);
 
-/// A scratch place for the service: its configuration, its data root, and an OpenSSH on its path that waits
-/// at a named pipe until the test opens the pipe's other end, then logs in.
+/// A scratch place for the service: its configuration, its data root, and an OpenSSH on its path. A node
+/// check's login waits at a named pipe until the test opens the pipe's other end; the hardware recorder's run
+/// ends at once, so it never takes the gate.
 struct Place {
   dir: tempfile::TempDir,
   config: PathBuf,
@@ -43,7 +44,7 @@ impl Place {
 
     std::fs::create_dir(&bin).unwrap();
     make_pipe(&dir.path().join("gate"));
-    std::fs::write(&ssh, "#!/bin/sh\ncat \"$(dirname \"$0\")/../gate\" >/dev/null\nexit 0\n").unwrap();
+    std::fs::write(&ssh, "#!/bin/sh\ncase \"$*\" in *'sh -s') exit 0 ;; esac\ncat \"$(dirname \"$0\")/../gate\" >/dev/null\nexit 0\n").unwrap();
     std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755)).unwrap();
     std::fs::write(
       &config,
