@@ -2,6 +2,7 @@
 //! out of the hub's file, the command's lines come whole however the frames and the lines were cut, a
 //! hub's refusal is said as what it means, and a run stopped is cancelled on the hub at once.
 
+use crate::support::sse::frame;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
 
@@ -32,10 +33,6 @@ struct Asked {
   body: Arc<Mutex<Option<Value>>>,
   status: Arc<Mutex<Option<StatusCode>>>,
   stream: Arc<Mutex<String>>,
-}
-
-fn frame(event: &str, data: Value) -> String {
-  format!("event: {event}\ndata: {data}\n\n")
 }
 
 fn out(text: &str, seq: i64) -> String {

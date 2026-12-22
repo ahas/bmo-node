@@ -1,6 +1,7 @@
 //! The node list and the hubs: registering, changing and removing a node, the refusals, the agents a hub
 //! adds and removes, a check written to its row, every node read with its hub, and whose each node is.
 
+use crate::support::refusal::code;
 use policy::node_states::NodeState;
 use policy::nodes::{NodeKind, Ownership, PersonalCallers};
 use store::Store;
@@ -10,10 +11,6 @@ use crate::store::scratch;
 
 fn login(host: &str) -> SshLogin {
   SshLogin::new(host, "someone")
-}
-
-fn code(error: store::StoreError) -> &'static str {
-  error.refusal().map(|refusal| refusal.code.as_str()).unwrap_or("not a refusal")
 }
 
 #[test]

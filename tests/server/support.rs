@@ -6,12 +6,18 @@
 
 use std::ffi::CString;
 use std::fs::File;
+use std::net::{Ipv4Addr, SocketAddr};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
+use axum::Router;
+use axum::extract::State;
+use axum::http::HeaderMap;
+use axum::response::{IntoResponse, Response};
+use axum::routing::post;
 use hardware::live::Road;
 use hardware::roads::StreamEnd;
 use node_server::Service;
@@ -24,6 +30,8 @@ use serde_json::{Value, json};
 use store::Store;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
+
+use crate::support::proc::fake_proc;
 
 pub const TOKEN: &str = "test-token";
 
@@ -157,7 +165,7 @@ impl Stand {
     service.road = self.road;
     service.here = ThisMachine::new(Some("host-a".into()), vec!["192.0.2.84".parse().unwrap()]);
     service.proc_root = dir.path().join("proc");
-    fake_proc(&service.proc_root, 74.0, 24, 2_097_152, 25.0);
+    fake_proc(&service.proc_root, 74.0, 24, 2_097_152, 25.0, 0);
 
     let service = Arc::new(service);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -188,30 +196,6 @@ pub fn make_pipe(path: &Path) {
 
   // SAFETY: `named` is a NUL-terminated path that outlives the call.
   assert_eq!(unsafe { libc::mkfifo(named.as_ptr(), 0o600) }, 0, "{}", path.display());
-}
-
-/// A proc root of the test's own: load, threads, memory and memory pressure as the kernel words them.
-pub fn fake_proc(dir: &Path, load1: f64, threads: usize, available_kb: u64, memory_full60: f64) {
-  std::fs::create_dir_all(dir.join("pressure")).unwrap();
-  std::fs::write(dir.join("loadavg"), format!("{load1} 30.10 28.00 12/7136 80143\n")).unwrap();
-  std::fs::write(
-    dir.join("stat"),
-    format!(
-      "cpu  1 2 3 4\n{}intr 1\n",
-      (0..threads).map(|cpu| format!("cpu{cpu} 1 2 3 4\n")).collect::<String>()
-    ),
-  )
-  .unwrap();
-  std::fs::write(
-    dir.join("meminfo"),
-    format!("MemTotal:       33554432 kB\nMemAvailable:   {available_kb} kB\nSwapTotal:      16777216 kB\nSwapFree:       0 kB\n"),
-  )
-  .unwrap();
-  std::fs::write(
-    dir.join("pressure/memory"),
-    format!("some avg10=1.00 avg60=1.00 avg300=1.00 total=1\nfull avg10=1.00 avg60={memory_full60} avg300=1.00 total=1\n"),
-  )
-  .unwrap();
 }
 
 /// The committed OpenAPI document.
@@ -383,4 +367,110 @@ impl Stood {
       .await
       .unwrap()
   }
+}
+
+pub const HUB_TOKEN: &str = "hub-control-token";
+pub const RELATIONS_TOKEN: &str = "relations-token";
+
+/// One relation check: the node it named and its bearer.
+pub type Read = (String, Option<String>);
+
+pub fn bearer(headers: &HeaderMap) -> Option<String> {
+  headers.get("authorization").and_then(|value| value.to_str().ok()).map(str::to_owned)
+}
+
+/// The account service's batched relation check: every node is account 4's and account 7's service user, and
+/// the node a check named is kept.
+async fn checks(
+  State(reads): State<Arc<Mutex<Vec<Read>>>>,
+  headers: HeaderMap,
+  body: axum::Json<Value>,
+) -> Response {
+  let asked_items = body["checks"].as_array().cloned().unwrap_or_default();
+  let node = asked_items
+    .first()
+    .and_then(|one| one["object"].as_str())
+    .and_then(|object| object.strip_prefix("agency/node:"))
+    .unwrap_or_default()
+    .to_owned();
+
+  reads.lock().unwrap().push((node, bearer(&headers)));
+
+  let allowed: Vec<bool> = asked_items
+    .iter()
+    .map(|one| {
+      (one["subject"] == "user:4" && one["relation"] == "owner")
+        || (one["subject"] == "user:7" && one["relation"] == "member")
+        || (one["subject"] == "user:1" && one["relation"] == "admin")
+    })
+    .collect();
+
+  axum::Json(json!({ "allowed": allowed })).into_response()
+}
+
+/// The account service's subjects read: every node is account 4's, except the one nobody owns and the one the
+/// platform owns.
+async fn subjects(body: axum::Json<Value>) -> Response {
+  let owners: Vec<&str> = match body["object"].as_str() {
+    Some("agency/node:desk-ownerless") => vec![],
+    Some("agency/node:desk-system") => vec!["system:root"],
+    _ => vec!["user:4"],
+  };
+
+  axum::Json(json!({ "subjects": owners })).into_response()
+}
+
+/// The service with the two callers and the relation check, before it a hub answering `hub`'s routes, and the
+/// hub node `node` letting the first caller on. Each relation check is kept in `reads`. The folder holds the
+/// relation check's token file, read for each call, so it is held as long as the service is.
+pub async fn stand_with_hub_node(
+  hub: Router,
+  reads: Arc<Mutex<Vec<Read>>>,
+  callers: [(&str, &str); 2],
+  node: &str,
+) -> (Stood, tempfile::TempDir) {
+  let account = Router::new()
+    .route("/relations/checks", post(checks))
+    .route("/relations/subjects", post(subjects))
+    .route(
+      "/callers/check",
+      post(|| async { axum::Json(json!({ "caller": null, "holds": false })) }),
+    )
+    .with_state(reads);
+  let app = hub.merge(account);
+  let listener = tokio::net::TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))).await.unwrap();
+  let url = format!("http://{}", listener.local_addr().unwrap());
+
+  tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+  let keys = tempfile::tempdir().unwrap();
+  let relations_token = keys.path().join("relations.token");
+
+  std::fs::write(&relations_token, format!("{RELATIONS_TOKEN}\n")).unwrap();
+
+  let caller = |(name, token): (&str, &str)| Caller {
+    name: name.into(),
+    token: token.into(),
+  };
+  let stood = Stand {
+    callers: callers.map(caller).to_vec(),
+    relations: Some(Relations {
+      url: url.clone(),
+      token_file: relations_token,
+      key: None,
+    }),
+    ..Stand::default()
+  }
+  .up()
+  .await;
+
+  std::fs::write(stood.dir.path().join("hub.env"), format!("JAKE_CONTROL_TOKEN={HUB_TOKEN}\n")).unwrap();
+
+  let store = &stood.service.store;
+
+  store.add_hub(&url, "~/hub.env", None).unwrap();
+  store.add_agent(&url, node).unwrap();
+  store.set_callers(node, Some(callers[0].0.into())).unwrap();
+
+  (stood, keys)
 }

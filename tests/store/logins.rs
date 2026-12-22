@@ -1,6 +1,7 @@
 //! A Windows login and a hub node's fields as the store keeps them: the shell kept, carried in the node's
 //! target and said beside its address, and a hub node taking a label and a role alone.
 
+use crate::support::refusal::code;
 use node_check::Machine;
 use node_server::views::target;
 use policy::node_states::NodeState;
@@ -14,10 +15,6 @@ fn home() -> SshLogin {
     key_path: Some("~/.ssh/id_home".into()),
     ..SshLogin::new("192.0.2.82", "someone")
   }
-}
-
-fn code(error: store::StoreError) -> &'static str {
-  error.refusal().map(|refusal| refusal.code.as_str()).unwrap_or("not a refusal")
 }
 
 #[test]

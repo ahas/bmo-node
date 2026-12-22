@@ -1,10 +1,8 @@
 //! The Windows side of a machine: the records the Windows scripts print read into the machine's own
 //! figures, and the command a login into Windows PowerShell is handed to run a script.
 
-use std::io::Read;
+use crate::support::powershell::carried;
 
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD;
 use hardware::live::live_script;
 use hardware::probe::{Fan, Sensor};
 use hardware::windows::{WindowsThread, powershell_command, read_windows};
@@ -141,27 +139,6 @@ fn a_windows_machine_s_own_records_give_its_kernel_version_its_cpu_s_counts_and_
     ("AMD Ryzen 7 5800X 8-Core Processor", Some(8.0), Some(16.0))
   );
   assert_eq!(found.swap, Some((4096.0 * 1024.0, 3584.0 * 1024.0)));
-}
-
-/// The script a command carries, unpacked.
-fn carried(command: &str) -> String {
-  let encoded = command.strip_prefix("powershell -NoProfile -NonInteractive -EncodedCommand ").unwrap();
-  let units: Vec<u16> = STANDARD
-    .decode(encoded)
-    .unwrap()
-    .chunks(2)
-    .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
-    .collect();
-  let unpack = String::from_utf16(&units).unwrap();
-  let packed = unpack.split('\'').nth(1).unwrap();
-  let mut script = String::new();
-
-  assert!(unpack.ends_with("ReadToEnd()))"));
-  flate2::read::GzDecoder::new(STANDARD.decode(packed).unwrap().as_slice())
-    .read_to_string(&mut script)
-    .unwrap();
-
-  script
 }
 
 #[test]

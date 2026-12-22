@@ -15,16 +15,14 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use node_server::config::Caller;
 use node_server::relations::Relations;
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 use store::nodes::SshLogin;
 
-use super::support::{Stand, Stood, TOKEN};
+use super::support::{HUB_TOKEN, RELATIONS_TOKEN, Read, Stood, TOKEN, bearer, stand_with_hub_node};
+use crate::support::sse::frame;
 
-const HUB_TOKEN: &str = "hub-control-token";
-const RELATIONS_TOKEN: &str = "relations-token";
 const GRANTED: (&str, &str) = ("desk-driver", "desk-driver-token");
 const OTHER: (&str, &str) = ("other-driver", "other-driver-token");
 const AGENT: &str = "pc-four";
@@ -32,22 +30,11 @@ const AGENT: &str = "pc-four";
 /// One exec the hub was asked: its agent, its bearer and its body.
 type Exec = (Option<String>, Option<String>, Value);
 
-/// One relation check: the node it named and its bearer.
-type Read = (String, Option<String>);
-
 /// What the stand-in was asked: each exec, and each relation check.
 #[derive(Clone, Default)]
 struct Asked {
   execs: Arc<Mutex<Vec<Exec>>>,
   reads: Arc<Mutex<Vec<Read>>>,
-}
-
-fn bearer(headers: &HeaderMap) -> Option<String> {
-  headers.get("authorization").and_then(|value| value.to_str().ok()).map(str::to_owned)
-}
-
-fn frame(event: &str, data: Value) -> String {
-  format!("event: {event}\ndata: {data}\n\n")
 }
 
 /// The hub's exec: the command started, said `hello` and ended 0.
@@ -73,43 +60,6 @@ async fn exec(
   ([("content-type", "text/event-stream")], Body::from(stream)).into_response()
 }
 
-/// The account service's batched relation check: every node is account 4's and account 7's service user, and
-/// the node a check named is kept.
-async fn checks(State(asked): State<Asked>, headers: HeaderMap, body: axum::Json<Value>) -> Response {
-  let asked_items = body["checks"].as_array().cloned().unwrap_or_default();
-  let node = asked_items
-    .first()
-    .and_then(|one| one["object"].as_str())
-    .and_then(|object| object.strip_prefix("agency/node:"))
-    .unwrap_or_default()
-    .to_owned();
-
-  asked.reads.lock().unwrap().push((node, bearer(&headers)));
-
-  let allowed: Vec<bool> = asked_items
-    .iter()
-    .map(|one| {
-      (one["subject"] == "user:4" && one["relation"] == "owner")
-        || (one["subject"] == "user:7" && one["relation"] == "member")
-        || (one["subject"] == "user:1" && one["relation"] == "admin")
-    })
-    .collect();
-
-  axum::Json(json!({ "allowed": allowed })).into_response()
-}
-
-/// The account service's subjects read: every node is account 4's, except the one nobody owns and the one the
-/// platform owns.
-async fn subjects(body: axum::Json<Value>) -> Response {
-  let owners: Vec<&str> = match body["object"].as_str() {
-    Some("agency/node:desk-ownerless") => vec![],
-    Some("agency/node:desk-system") => vec!["system:root"],
-    _ => vec!["user:4"],
-  };
-
-  axum::Json(json!({ "subjects": owners })).into_response()
-}
-
 struct Ran {
   stood: Stood,
   asked: Asked,
@@ -121,48 +71,8 @@ struct Ran {
 /// The service with two callers and the relation check, and the hub node `pc-four` letting the first caller on.
 async fn stand() -> Ran {
   let asked = Asked::default();
-  let app = Router::new()
-    .route("/exec", post(exec))
-    .route("/relations/checks", post(checks))
-    .route("/relations/subjects", post(subjects))
-    .route(
-      "/callers/check",
-      post(|| async { axum::Json(json!({ "caller": null, "holds": false })) }),
-    )
-    .with_state(asked.clone());
-  let listener = tokio::net::TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))).await.unwrap();
-  let url = format!("http://{}", listener.local_addr().unwrap());
-
-  tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-
-  let keys = tempfile::tempdir().unwrap();
-  let relations_token = keys.path().join("relations.token");
-
-  std::fs::write(&relations_token, format!("{RELATIONS_TOKEN}\n")).unwrap();
-
-  let caller = |(name, token): (&str, &str)| Caller {
-    name: name.into(),
-    token: token.into(),
-  };
-  let stood = Stand {
-    callers: vec![caller(GRANTED), caller(OTHER)],
-    relations: Some(Relations {
-      url: url.clone(),
-      token_file: relations_token,
-      key: None,
-    }),
-    ..Stand::default()
-  }
-  .up()
-  .await;
-
-  std::fs::write(stood.dir.path().join("hub.env"), format!("JAKE_CONTROL_TOKEN={HUB_TOKEN}\n")).unwrap();
-
-  let store = &stood.service.store;
-
-  store.add_hub(&url, "~/hub.env", None).unwrap();
-  store.add_agent(&url, AGENT).unwrap();
-  store.set_callers(AGENT, Some(GRANTED.0.into())).unwrap();
+  let hub = Router::new().route("/exec", post(exec)).with_state(asked.clone());
+  let (stood, keys) = stand_with_hub_node(hub, asked.reads.clone(), [GRANTED, OTHER], AGENT).await;
 
   Ran {
     stood,

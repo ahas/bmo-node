@@ -2,13 +2,11 @@
 //! Windows left alone, a Windows machine reached in its own PowerShell handed the setup script itself over
 //! the hardware monitor's road, and a machine whose owner is not named refused.
 
-use std::io::Read;
+use crate::support::powershell::carried;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD;
 use node_server::windows_setup::{WindowsSetup, read_setup, windows_setup_script, windows_shell_line};
 use policy::windows_sensors::WINDOWS_SENSORS;
 use store::Store;
@@ -54,25 +52,6 @@ fn ssh_stand_in(folder: &Path) -> String {
   std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755)).unwrap();
 
   format!("{}:{}", folder.display(), std::env::var("PATH").unwrap_or_default())
-}
-
-/// The script a PowerShell command carries, unpacked.
-fn carried(command: &str) -> String {
-  let encoded = command.strip_prefix("powershell -NoProfile -NonInteractive -EncodedCommand ").unwrap();
-  let units: Vec<u16> = STANDARD
-    .decode(encoded)
-    .unwrap()
-    .chunks(2)
-    .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
-    .collect();
-  let unpack = String::from_utf16(&units).unwrap();
-  let packed = unpack.split('\'').nth(1).unwrap();
-  let mut script = String::new();
-
-  flate2::read::GzDecoder::new(STANDARD.decode(packed).unwrap().as_slice())
-    .read_to_string(&mut script)
-    .unwrap();
-  script
 }
 
 fn run(dir: &Path, path: &str, words: &[&str]) -> (i32, String, String) {

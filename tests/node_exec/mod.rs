@@ -10,6 +10,7 @@ mod restart;
 mod script;
 mod secrets;
 
+use crate::support::sse::frame;
 use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
@@ -109,10 +110,6 @@ async fn replies(State(world): State<World>, Path(id): Path<usize>) -> Response 
     Some((_, replies)) => axum::Json(json!({ "items": replies, "more": false })).into_response(),
     None => StatusCode::NOT_FOUND.into_response(),
   }
-}
-
-pub fn frame(event: &str, data: Value) -> String {
-  format!("event: {event}\ndata: {data}\n\n")
 }
 
 pub fn out(stream: &str, bytes: &[u8], seq: i64) -> String {

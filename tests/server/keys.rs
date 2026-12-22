@@ -3,6 +3,7 @@
 //! own object for the person it is made for, the relations of the design stand inside this service's namespace and
 //! are declared under its key, and the owner of each node is written on the node's object.
 
+use crate::support::sse::frame;
 use std::collections::{BTreeMap, HashMap};
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
@@ -182,7 +183,6 @@ async fn exec(State(account): State<Shared>) -> axum::response::Response {
 
   account.lock().unwrap().execs += 1;
 
-  let frame = |event: &str, data: Value| format!("event: {event}\ndata: {data}\n\n");
   let stream = [
     frame("started", json!({ "id": "run-1" })),
     frame("stdout", json!({ "seq": 1, "chunk": { "base64": STANDARD.encode(b"hello\n") } })),
