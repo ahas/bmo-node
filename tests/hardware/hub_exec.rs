@@ -14,12 +14,15 @@ use axum::routing::post;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use hardware::hub_exec::HubExec;
+use hardware::live::live_script;
 use hardware::roads::{StreamEnd, stream_through};
 use node_check::Machine;
 use node_check::rows::Hub;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
+
+use crate::hardware::through_hub;
 
 /// What the stood hub was asked, and what it answers.
 #[derive(Clone, Default)]
@@ -150,7 +153,7 @@ fn a_windows_agent_is_handed_the_probe_packed_as_a_powershell_command() {
     url: "http://hub".into(),
     token_file: "~/hub.env".into(),
   };
-  let script = include_str!("../../crates/hardware/probe-files/live-powershell-240.ps1");
+  let script = live_script(&through_hub(true));
   let windows = HubExec::new(hub.clone(), "agent_w".into(), true).request(script);
   let linux = HubExec::new(hub, "agent_l".into(), false).request("echo hi");
   let command = windows["command"].as_str().unwrap();

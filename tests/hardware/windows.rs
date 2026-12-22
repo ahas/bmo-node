@@ -5,8 +5,11 @@ use std::io::Read;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use hardware::live::live_script;
 use hardware::probe::{Fan, Sensor};
 use hardware::windows::{WindowsThread, powershell_command, read_windows};
+
+use crate::hardware::over_ssh;
 
 fn lines(records: &[&str]) -> Vec<String> {
   records.iter().map(|one| (*one).to_owned()).collect()
@@ -168,12 +171,8 @@ fn a_powershell_command_carries_the_script_compressed_inside_an_encoded_command(
 
 #[test]
 fn the_live_powershell_script_travels_whole_in_one_command_of_bounded_length() {
-  let script = std::fs::read_to_string(
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-      .join("crates/hardware/probe-files/live-powershell.ps1"),
-  )
-  .unwrap();
-  let command = powershell_command(&script);
+  let script = live_script(&over_ssh(true));
+  let command = powershell_command(script);
 
   assert_eq!(carried(&command), script);
   assert!(command.len() < 16_000, "{} characters", command.len());

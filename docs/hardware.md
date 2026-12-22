@@ -46,9 +46,9 @@ what this service answers (`docs/api.md`, 「Machines」).
 - **It runs in two forms, made of the same sections:** once, one reading and done, which is how a machine
   is read where the recorder has nothing fresh of it (「How often」); and live, one run that stays open
   over the machine's road and prints a reading every second (「Live」).
-- **The scripts stand written in this repository** and the recorder embeds them: two POSIX live scripts,
-  one for a hub's exec, which ends itself after four minutes, and one that runs until it is stopped, and
-  the PowerShell live script, which runs until it is stopped.
+- **The scripts stand written in this repository** and the recorder embeds them: the POSIX live script, the
+  Windows side a WSL run starts, and the Windows PowerShell live script. Each runs until it is stopped; the
+  form a hub's exec is handed is made of the same script and ends itself after four minutes.
 - **The probe's fixtures** stand beside the tests: each a probe output, from a test sample or a real
   machine, with the readings the parser makes of it written beside it. The parity test reads every output
   and fails where a reading differs from the one written.

@@ -10,8 +10,12 @@ use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use hardware::live::live_script;
+use hardware::roads::Source;
 use hardware::windows::{encoded_command, packed_script};
 use regex::Regex;
+
+use crate::hardware::over_ssh;
 
 /// How many readings after the system query hangs the run must still print.
 const AFTER_THE_HANG: usize = 6;
@@ -43,7 +47,7 @@ fn stood(script: &str, dir: &Path) -> String {
 
 /// The Windows side a WSL run starts, as the POSIX live script carries it.
 fn wsl_side() -> String {
-  let posix = include_str!("../../crates/hardware/probe-files/live-posix.sh");
+  let posix = live_script(&Source::Local);
   let encoded =
     Regex::new(r"-EncodedCommand ([A-Za-z0-9+/=]+)").unwrap().captures(posix).unwrap()[1].to_owned();
   let units: Vec<u16> = STANDARD
@@ -110,7 +114,7 @@ fn blocks(encoded: &str, end: &str, count: usize) -> Vec<String> {
 
 #[test]
 fn a_windows_run_prints_its_first_block_at_once_and_every_second_though_a_query_hangs() {
-  let native = include_str!("../../crates/hardware/probe-files/live-powershell.ps1");
+  let native = live_script(&over_ssh(true));
   let roads = [
     // A Windows node's road hands the script packed into a script block of its own.
     ("native", native.to_owned(), "@@end"),

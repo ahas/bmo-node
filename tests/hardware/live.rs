@@ -12,6 +12,8 @@ use hardware::live::{
 };
 use hardware::roads::{Source, StreamEnd};
 use hardware::view::HardwareView;
+
+use crate::hardware::{over_ssh, through_hub};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -164,17 +166,6 @@ fn local(name: &str) -> Wanted {
   }
 }
 
-fn through_hub() -> Source {
-  Source::Hub {
-    hub: node_check::rows::Hub {
-      url: "u".into(),
-      token_file: "t".into(),
-    },
-    agent: "a".into(),
-    powershell: false,
-  }
-}
-
 #[tokio::test(start_paused = true)]
 async fn hands_on_each_reading_from_a_runs_second_on_use_worked_out_against_the_reading_before() {
   let mut stand = Stand::new();
@@ -239,14 +230,14 @@ async fn relieves_a_hubs_run_before_the_hub_stops_it_the_next_taking_over_at_its
 
   stand.reader.keep(&[Wanted {
     name: "box".into(),
-    source: Some(through_hub()),
+    source: Some(through_hub(false)),
   }]);
   settle().await;
   stand.say(0, &reading(10, 0, true)).await;
   stand.say(0, &reading(11, 10, false)).await;
 
   // The run keeps talking, so only the span the hub gives it ends it.
-  for _ in (0..through_hub().run_seconds().unwrap() - RELIEF_SECONDS).step_by(10) {
+  for _ in (0..through_hub(false).run_seconds().unwrap() - RELIEF_SECONDS).step_by(10) {
     advance(Duration::from_secs(10)).await;
     stand.say(0, "@@uptime").await;
   }
@@ -339,13 +330,13 @@ async fn drops_a_relief_that_stalls_while_the_run_it_was_to_relieve_still_carrie
 
   stand.reader.keep(&[Wanted {
     name: "box".into(),
-    source: Some(through_hub()),
+    source: Some(through_hub(false)),
   }]);
   settle().await;
   stand.say(0, &reading(10, 0, true)).await;
   stand.say(0, &reading(11, 10, false)).await;
 
-  let relief = through_hub().run_seconds().unwrap() - RELIEF_SECONDS;
+  let relief = through_hub(false).run_seconds().unwrap() - RELIEF_SECONDS;
 
   for _ in (0..relief + STALL_SECONDS as i64).step_by(10) {
     advance(Duration::from_secs(10)).await;
@@ -423,24 +414,14 @@ async fn holds_runs_for_exactly_the_machines_it_is_given() {
 
 #[test]
 fn each_road_takes_the_live_script_written_for_its_language_and_how_its_runs_end() {
-  let ssh = |powershell| Source::Ssh {
-    target: node_check::rows::SshTarget {
-      host: "h".into(),
-      port: 22,
-      user: "u".into(),
-      key_path: None,
-    },
-    powershell,
-  };
-
   // A run on a local shell or an ssh login lasts until it is stopped; a hub's ends itself inside the hub's
   // five minutes.
-  for runs_on in [live_script(&Source::Local), live_script(&ssh(false))] {
+  for runs_on in [live_script(&Source::Local), live_script(&over_ssh(false))] {
     assert!(runs_on.contains("while :; do"));
     assert!(!runs_on.contains("live_end"));
   }
 
-  assert!(live_script(&through_hub()).contains("live_end=$((live_cs + 24000))"));
-  assert!(live_script(&ssh(true)).contains("while ($true) {"));
-  assert!(!live_script(&ssh(true)).contains("AddSeconds"));
+  assert!(live_script(&through_hub(false)).contains("live_end=$((live_cs + 24000))"));
+  assert!(live_script(&over_ssh(true)).contains("while ($true) {"));
+  assert!(!live_script(&over_ssh(true)).contains("AddSeconds"));
 }

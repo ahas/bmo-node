@@ -6,9 +6,11 @@ use std::io::Read;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 
+use hardware::live::live_script;
 use hardware::probe::{LiveProbe, Snapshot, Watts, read_sections, sections};
+use hardware::roads::Source;
 
-use crate::hardware::fixtures;
+use crate::hardware::{fixtures, through_hub};
 
 /// What the probe prints on a bare Linux box with two cores of two threads, cpufreq, k10temp, an NVMe
 /// drive, one NVIDIA GPU with its report, the energy counter refused, and systemd.
@@ -158,21 +160,20 @@ fn a_reading_cut_off_or_not_moving_on_is_no_reading() {
   assert!(probe.take(&often(100, 10, 0)).is_none());
 }
 
-fn script(name: &str) -> String {
-  std::fs::read_to_string(
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-      .join("crates/hardware/probe-files")
-      .join(name),
-  )
-  .unwrap()
+/// The POSIX live scripts: the one a hub takes, which ends itself, and the one that runs until stopped.
+fn scripts() -> [(&'static str, &'static str); 2] {
+  [
+    ("through a hub", live_script(&through_hub(false))),
+    ("on a shell", live_script(&Source::Local)),
+  ]
 }
 
 #[test]
 fn the_live_scripts_are_plain_posix_shell() {
-  for name in ["live-posix-240.sh", "live-posix.sh"] {
+  for (name, script) in scripts() {
     let mut check = Command::new("sh").arg("-n").stdin(Stdio::piped()).spawn().unwrap();
 
-    std::io::Write::write_all(&mut check.stdin.take().unwrap(), script(name).as_bytes()).unwrap();
+    std::io::Write::write_all(&mut check.stdin.take().unwrap(), script.as_bytes()).unwrap();
     assert!(check.wait().unwrap().success(), "{name}");
   }
 }
@@ -181,8 +182,8 @@ fn the_live_scripts_are_plain_posix_shell() {
 // characters.
 #[test]
 fn the_windows_side_of_a_wsl_run_fits_on_a_windows_command_line() {
-  for name in ["live-posix-240.sh", "live-posix.sh"] {
-    let text = script(name);
+  for (name, script) in scripts() {
+    let text = script;
     let line = text.lines().find(|line| line.contains("-EncodedCommand")).unwrap();
     let command = &line[line.find("powershell.exe").unwrap()..line.find(" </dev/null").unwrap()];
 
@@ -202,7 +203,7 @@ fn the_live_script_reads_this_machine_a_reading_at_a_time() {
     .unwrap();
   let pid = run.id() as i32;
 
-  std::io::Write::write_all(&mut run.stdin.take().unwrap(), script("live-posix-240.sh").as_bytes())
+  std::io::Write::write_all(&mut run.stdin.take().unwrap(), live_script(&through_hub(false)).as_bytes())
     .unwrap();
 
   let mut out = run.stdout.take().unwrap();
@@ -257,8 +258,8 @@ fn a_wsl_run_whose_windows_side_answers_nothing_reads_the_virtual_machine_instea
     std::fs::write(&powershell, stub).unwrap();
     std::fs::set_permissions(&powershell, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
 
-    for name in ["live-posix-240.sh", "live-posix.sh"] {
-      let as_wsl = script(name).replace("grep -qi microsoft /proc/version 2>/dev/null", "true").replace(
+    for (name, script) in scripts() {
+      let as_wsl = script.replace("grep -qi microsoft /proc/version 2>/dev/null", "true").replace(
         "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe",
         &powershell.to_string_lossy(),
       );

@@ -5,9 +5,8 @@ $ProgressPreference = 'SilentlyContinue'
 $t = [char]9
 $nl = [char]10
 $out = [Console]::Out
-# The run's first block, printed before anything slow: it only sets the run's start.
-$clock = [Diagnostics.Stopwatch]::StartNew()
-try { $out.Write("@@windows$nl@@host$nl$env:COMPUTERNAME$nl@@uptime$nl$($clock.Elapsed.TotalSeconds)$nl@@end$nl"); $out.Flush() } catch { exit }
+# The run's first block, printed before anything slow: an empty Windows side, which only sets the run's start.
+try { $out.Write("@@winend$nl"); $out.Flush() } catch { exit }
 # The parts that hardly change are asked in the background, the system's and the storage's each on a
 # runspace of a pool of their own, so a query that hangs costs only its own figures: each reading carries the
 # last answers, and an asking still out is not asked again.
@@ -53,87 +52,6 @@ foreach ($p in Get-Partition) {
 '@
 Ask $system
 Ask $storage
-
-$env:Path = "$env:Path;$env:ProgramFiles\NVIDIA Corporation\NVSMI"
-$nvml = $false
-try {
-Add-Type -TypeDefinition @'
-using System;
-using System.Globalization;
-using System.Runtime.InteropServices;
-using System.Text;
-public static class BmoNvml {
-  [StructLayout(LayoutKind.Sequential)] struct Utilization { public uint Gpu; public uint Memory; }
-  [StructLayout(LayoutKind.Sequential)] struct Memory { public ulong Total; public ulong Free; public ulong Used; }
-  [DllImport("nvml.dll")] static extern int nvmlInit_v2();
-  [DllImport("nvml.dll")] static extern int nvmlDeviceGetCount_v2(out uint count);
-  [DllImport("nvml.dll")] static extern int nvmlDeviceGetHandleByIndex_v2(uint index, out IntPtr device);
-  [DllImport("nvml.dll", CharSet = CharSet.Ansi)] static extern int nvmlDeviceGetName(IntPtr device, StringBuilder name, uint length);
-  [DllImport("nvml.dll")] static extern int nvmlDeviceGetUtilizationRates(IntPtr device, out Utilization rates);
-  [DllImport("nvml.dll")] static extern int nvmlDeviceGetTemperature(IntPtr device, int sensor, out uint celsius);
-  [DllImport("nvml.dll")] static extern int nvmlDeviceGetClockInfo(IntPtr device, int type, out uint mhz);
-  [DllImport("nvml.dll")] static extern int nvmlDeviceGetMaxClockInfo(IntPtr device, int type, out uint mhz);
-  [DllImport("nvml.dll")] static extern int nvmlDeviceGetPowerUsage(IntPtr device, out uint milliwatts);
-  [DllImport("nvml.dll")] static extern int nvmlDeviceGetEnforcedPowerLimit(IntPtr device, out uint milliwatts);
-  [DllImport("nvml.dll")] static extern int nvmlDeviceGetMemoryInfo(IntPtr device, out Memory memory);
-  [DllImport("nvml.dll")] static extern int nvmlDeviceGetFanSpeed(IntPtr device, out uint percent);
-  [DllImport("nvml.dll")] static extern int nvmlDeviceGetTemperatureThreshold(IntPtr device, int type, out uint celsius);
-  [DllImport("nvml.dll")] static extern int nvmlDeviceGetCurrentClocksThrottleReasons(IntPtr device, out ulong reasons);
-  const int GRAPHICS = 0;
-  const int MEM = 2;
-  const int SLOWDOWN = 1;
-  const ulong SW_THERMAL = 0x20;
-  const ulong HW_THERMAL = 0x40;
-  static IntPtr[] devices = new IntPtr[0];
-  static string[] names = new string[0];
-  public static bool Open() {
-    uint count;
-    if (nvmlInit_v2() != 0 || nvmlDeviceGetCount_v2(out count) != 0) return false;
-    devices = new IntPtr[count];
-    names = new string[count];
-    for (uint i = 0; i < count; i++) {
-      StringBuilder name = new StringBuilder(96);
-      nvmlDeviceGetHandleByIndex_v2(i, out devices[i]);
-      names[i] = nvmlDeviceGetName(devices[i], name, 96) == 0 ? name.ToString().Replace(",", " ") : "GPU " + i;
-    }
-    return true;
-  }
-  static string Cell(int status, double value) {
-    return status == 0 ? Math.Round(value, 2).ToString(CultureInfo.InvariantCulture) : "";
-  }
-  static string Flag(int status, bool on) {
-    return status == 0 ? (on ? "Active" : "Not Active") : "";
-  }
-  public static string[] Read() {
-    string[] lines = new string[devices.Length];
-    for (int i = 0; i < devices.Length; i++) {
-      IntPtr d = devices[i];
-      Utilization use; Memory memory;
-      uint celsius, mhz, most, memoryMhz, watts, limit, fan, slowdown;
-      ulong reasons;
-      int useOk = nvmlDeviceGetUtilizationRates(d, out use);
-      int celsiusOk = nvmlDeviceGetTemperature(d, 0, out celsius);
-      int mhzOk = nvmlDeviceGetClockInfo(d, GRAPHICS, out mhz);
-      int mostOk = nvmlDeviceGetMaxClockInfo(d, GRAPHICS, out most);
-      int memoryMhzOk = nvmlDeviceGetClockInfo(d, MEM, out memoryMhz);
-      int wattsOk = nvmlDeviceGetPowerUsage(d, out watts);
-      int limitOk = nvmlDeviceGetEnforcedPowerLimit(d, out limit);
-      int memoryOk = nvmlDeviceGetMemoryInfo(d, out memory);
-      int fanOk = nvmlDeviceGetFanSpeed(d, out fan);
-      int reasonsOk = nvmlDeviceGetCurrentClocksThrottleReasons(d, out reasons);
-      int slowdownOk = nvmlDeviceGetTemperatureThreshold(d, SLOWDOWN, out slowdown);
-      lines[i] = String.Join(", ", new string[] {
-        i.ToString(CultureInfo.InvariantCulture), names[i], Cell(useOk, use.Gpu), Cell(celsiusOk, celsius), Cell(mhzOk, mhz), Cell(mostOk, most),
-        Cell(memoryMhzOk, memoryMhz), Cell(wattsOk, watts / 1000.0), Cell(limitOk, limit / 1000.0),
-        Cell(memoryOk, Math.Round(memory.Used / 1048576.0)), Cell(memoryOk, Math.Round(memory.Total / 1048576.0)), Cell(fanOk, fan),
-        Flag(reasonsOk, (reasons & HW_THERMAL) != 0), Flag(reasonsOk, (reasons & SW_THERMAL) != 0), Cell(slowdownOk, slowdown) });
-    }
-    return lines;
-  }
-}
-'@
-$nvml = [BmoNvml]::Open()
-} catch { $nvml = $false }
 
 $proc = New-Object Diagnostics.PerformanceCounterCategory 'Processor Information'
 $meter = $null
@@ -185,9 +103,7 @@ $boot = $null
 $totalKb = $null
 $k = 0
 $next = [DateTime]::UtcNow
-# Through a hub the run ends itself after four minutes, inside the five the hub gives an exec.
-$end = $next.AddSeconds(240)
-while ([DateTime]::UtcNow -lt $end) {
+while ($true) {
   if ($k % 30 -eq 0) {
     Ask $system
     Ask $storage
@@ -211,9 +127,7 @@ while ([DateTime]::UtcNow -lt $end) {
   $known = $system.answer | Select-Object -Last 1
   if ($known) { $boot = $known.boot; $totalKb = $known.totalKb }
   $lines = New-Object Collections.Generic.List[string]
-  $lines.Add('@@windows'); $lines.Add('@@host'); $lines.Add($env:COMPUTERNAME); $lines.Add('@@uptime')
-  if ($boot) { $lines.Add("$(((Get-Date) - $boot).TotalSeconds)") } else { $lines.Add("$($clock.Elapsed.TotalSeconds)") }
-  $lines.Add('@@win')
+  
   if ($known) { foreach ($one in $known.lines) { $lines.Add([string]$one) } }
   foreach ($one in $storage.answer) { $lines.Add([string]$one) }
   if ($totalKb) { $lines.Add("mem$t$totalKb$t$($avail.RawValue)") }
@@ -240,7 +154,7 @@ while ([DateTime]::UtcNow -lt $end) {
     }
     foreach ($one in $drives) { $lines.Add($one) }
   }
-  $lines.Add('@@gpu'); if ($nvml) { foreach ($g in [BmoNvml]::Read()) { $lines.Add($g) } }; $lines.Add('@@end')
+  $lines.Add('@@winend')
   try { $out.Write(($lines -join $nl) + $nl); $out.Flush() } catch { break }
 }
 if ($pc) { $pc.Close() }

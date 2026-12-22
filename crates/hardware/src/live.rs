@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use tokio::sync::mpsc;
@@ -22,6 +22,7 @@ use super::memory::{MemorySample, holders, sample_of};
 use super::probe::{LiveProbe, read_sections};
 use super::roads::{Source, StreamEnd, stream};
 use super::view::{HardwareView, hardware_view};
+use super::windows::encoded_command;
 
 /// How far ahead of the end a road gives a run the next is started: past the slowest start of a run, a
 /// WSL machine's counters and sensor library included.
@@ -49,12 +50,53 @@ pub const RETRY_MOST_MS: u64 = 30_000;
 /// afresh from now.
 const ANCHOR_DRIFT_SECONDS: i64 = 5;
 
-// The probe's live form as each road takes it, written out whole under the crate's `probe-files/`, which
-// is the one source of the script (docs/hardware.md, 「The probe」).
-const LIVE_POSIX: &str = include_str!("../probe-files/live-posix.sh");
-const LIVE_POSIX_HUB: &str = include_str!("../probe-files/live-posix-240.sh");
+// The probe's live form, written under the crate's `probe-files/`, which is the one source of the script
+// (docs/hardware.md, 「The probe」): each language's script as it runs until stopped, and the Windows side a
+// WSL run starts, which the POSIX one carries encoded. The forms a hub takes, which end themselves, are
+// made of these.
+const POSIX_SOURCE: &str = include_str!("../probe-files/live-posix.sh");
+const WSL_SOURCE: &str = include_str!("../probe-files/live-wsl.ps1");
 const LIVE_POWERSHELL: &str = include_str!("../probe-files/live-powershell.ps1");
-const LIVE_POWERSHELL_HUB: &str = include_str!("../probe-files/live-powershell-240.ps1");
+
+/// Where the POSIX script takes the Windows side.
+const WINDOWS_SIDE: &str = "__WINDOWS_SIDE__";
+
+static LIVE_POSIX: LazyLock<String> =
+  LazyLock::new(|| replaced(POSIX_SOURCE, WINDOWS_SIDE, &encoded_command(WSL_SOURCE)));
+
+static LIVE_POSIX_HUB: LazyLock<String> = LazyLock::new(|| {
+  let windows = replaced(
+    WSL_SOURCE,
+    "\nAsk $storage\n",
+    "\nAsk $storage\n$until = [DateTime]::UtcNow.AddSeconds(240)\n",
+  );
+  let windows = replaced(&windows, "while ($true) {", "while ([DateTime]::UtcNow -lt $until) {");
+  let shell = replaced(
+    POSIX_SOURCE,
+    "live_now; live_next=$live_cs\n  while :; do",
+    "live_now; live_end=$((live_cs + 24000)); live_next=$live_cs\n  while [ $live_cs -lt $live_end ]; do",
+  );
+
+  replaced(&shell, WINDOWS_SIDE, &encoded_command(&windows))
+});
+
+static LIVE_POWERSHELL_HUB: LazyLock<String> = LazyLock::new(|| {
+  replaced(
+    LIVE_POWERSHELL,
+    "while ($true) {",
+    "# Through a hub the run ends itself after four minutes, inside the five the hub gives an exec.\n\
+     $end = $next.AddSeconds(240)\n\
+     while ([DateTime]::UtcNow -lt $end) {",
+  )
+});
+
+/// The script with its one stretch of `from` replaced; a script that does not hold it exactly once is a
+/// broken build.
+fn replaced(script: &str, from: &str, to: &str) -> String {
+  assert_eq!(script.matches(from).count(), 1, "a live script holds {from:?} once");
+
+  script.replace(from, to)
+}
 
 /// The live script a road takes: one that ends itself inside the span the road gives a run, or one that
 /// runs until it is stopped.
@@ -62,12 +104,12 @@ pub fn live_script(source: &Source) -> &'static str {
   match source {
     Source::Hub {
       powershell: true, ..
-    } => LIVE_POWERSHELL_HUB,
-    Source::Hub { .. } => LIVE_POSIX_HUB,
+    } => &LIVE_POWERSHELL_HUB,
+    Source::Hub { .. } => &LIVE_POSIX_HUB,
     Source::Ssh {
       powershell: true, ..
     } => LIVE_POWERSHELL,
-    _ => LIVE_POSIX,
+    _ => &LIVE_POSIX,
   }
 }
 
