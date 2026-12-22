@@ -216,10 +216,10 @@ pub async fn check(service: Shared, bytes: Bytes) -> Made<NodeCheck> {
   }
 
   if asked.node_names.is_empty() {
-    check_nodes(&*service.store, &service.machine, None).await?;
+    check_nodes(&service.store, &service.machine, None).await?;
   } else {
     for name in &asked.node_names {
-      check_nodes(&*service.store, &service.machine, Some(name)).await?;
+      check_nodes(&service.store, &service.machine, Some(name)).await?;
     }
   }
 
