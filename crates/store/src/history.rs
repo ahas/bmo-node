@@ -15,6 +15,14 @@ pub struct Row {
   pub figures: String,
 }
 
+fn row_of(row: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
+  Ok(Row {
+    machine: row.get(0)?,
+    at: row.get(1)?,
+    figures: row.get(2)?,
+  })
+}
+
 /// The half hour a moment falls in, as SQL over the column given.
 fn grain_of(column: &str, width: i64) -> String {
   format!("({column} - ({column} % {width}))")
@@ -32,20 +40,11 @@ impl Store {
 
   /// Minute rows of one machine written together, each replacing a row of its minute.
   pub fn put_samples(&self, machine: &str, rows: &[(i64, String)]) -> Result<()> {
-    let mut connection = self.connection();
-    let unit = connection.transaction()?;
-
-    for (at, figures) in rows {
-      unit.execute(
-        "INSERT INTO hardware_samples (machine, at, sample) VALUES (?1, ?2, ?3)
-         ON CONFLICT (machine, at) DO UPDATE SET sample = excluded.sample",
-        params![machine, at, figures],
-      )?;
-    }
-
-    unit.commit()?;
-
-    Ok(())
+    self.put(
+      "hardware_samples",
+      "sample",
+      rows.iter().map(|(at, figures)| (machine, *at, figures.as_str())),
+    )
   }
 
   /// The second of a machine's last memory sample, or none where it has none.
@@ -59,20 +58,11 @@ impl Store {
 
   /// Memory samples of one machine written together, each replacing a sample of its second.
   pub fn put_memory_samples(&self, machine: &str, rows: &[(i64, String)]) -> Result<()> {
-    let mut connection = self.connection();
-    let unit = connection.transaction()?;
-
-    for (at, sample) in rows {
-      unit.execute(
-        "INSERT INTO memory_samples (machine, at, sample) VALUES (?1, ?2, ?3)
-         ON CONFLICT (machine, at) DO UPDATE SET sample = excluded.sample",
-        params![machine, at, sample],
-      )?;
-    }
-
-    unit.commit()?;
-
-    Ok(())
+    self.put(
+      "memory_samples",
+      "sample",
+      rows.iter().map(|(at, sample)| (machine, *at, sample.as_str())),
+    )
   }
 
   /// A machine's memory samples from `from` up to `until`, the oldest first.
@@ -108,13 +98,7 @@ impl Store {
       grain = grain_of("s.at", width)
     ))?;
     let rows = query
-      .query_map(params![machine, from, until], |row| {
-        Ok(Row {
-          machine: row.get(0)?,
-          at: row.get(1)?,
-          figures: row.get(2)?,
-        })
-      })?
+      .query_map(params![machine, from, until], row_of)?
       .collect::<rusqlite::Result<Vec<_>>>()?;
 
     Ok(rows)
@@ -131,13 +115,7 @@ impl Store {
       "SELECT machine, at, {column} FROM {table} WHERE machine = ?1 AND at >= ?2 AND at < ?3 ORDER BY at"
     ))?;
     let rows = query
-      .query_map(params![machine, from, until], |row| {
-        Ok(Row {
-          machine: row.get(0)?,
-          at: row.get(1)?,
-          figures: row.get(2)?,
-        })
-      })?
+      .query_map(params![machine, from, until], row_of)?
       .collect::<rusqlite::Result<Vec<_>>>()?;
 
     Ok(rows)
@@ -162,14 +140,28 @@ impl Store {
 
   /// Rolled-up rows written together, each replacing a row of its stretch.
   pub fn put_rollups(&self, rows: &[Row]) -> Result<()> {
+    let rows = rows.iter().map(|row| (row.machine.as_str(), row.at, row.figures.as_str()));
+
+    self.put("hardware_rollups", "tally", rows)
+  }
+
+  /// Rows written together, each replacing the row of its machine and moment.
+  fn put<'a>(
+    &self,
+    table: &str,
+    column: &str,
+    rows: impl Iterator<Item = (&'a str, i64, &'a str)>,
+  ) -> Result<()> {
     let mut connection = self.connection();
     let unit = connection.transaction()?;
 
-    for row in rows {
+    for (machine, at, text) in rows {
       unit.execute(
-        "INSERT INTO hardware_rollups (machine, at, tally) VALUES (?1, ?2, ?3)
-         ON CONFLICT (machine, at) DO UPDATE SET tally = excluded.tally",
-        params![row.machine, row.at, row.figures],
+        &format!(
+          "INSERT INTO {table} (machine, at, {column}) VALUES (?1, ?2, ?3)
+           ON CONFLICT (machine, at) DO UPDATE SET {column} = excluded.{column}"
+        ),
+        params![machine, at, text],
       )?;
     }
 
