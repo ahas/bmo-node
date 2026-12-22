@@ -1,10 +1,8 @@
 //! The `bmo-node` command: the node verbs read from their arguments and run against a store, the list as
-//! it prints, the Windows sensor setup read and handed to a Windows machine over its own road, and the
-//! node list's own rules as the store keeps them.
+//! it prints, and the Windows sensor setup read and handed to a Windows machine over its own road.
 
 mod list;
 mod nouns;
 mod ownership;
 mod setup;
-mod store_rules;
 mod verbs;

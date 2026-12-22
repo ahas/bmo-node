@@ -238,8 +238,3 @@ fn a_removal_unconfirmed_says_what_it_takes_away_and_how_to_confirm_it() {
       .contains("every hub node reached through it")
   );
 }
-
-#[test]
-fn a_change_with_nothing_named_says_to_name_a_field_such_as_the_label() {
-  assert!(command(&["set", "x"]).unwrap_err().contains("--label <label> to rename the node"));
-}

@@ -1,25 +1,15 @@
-//! The names behind the node list: a hub agent's node named by the node-name rule, and what names this
-//! machine, an ssh node on it marked so and a hub node through a local hub not.
+//! What names this machine: an ssh node on it marked so, and a hub node through a local hub not.
 
 use node_server::this_machine::ThisMachine;
 use node_server::views::is_this_machine;
 use store::Store;
-use store::nodes::{SshLogin, agent_node_name};
+use store::nodes::SshLogin;
 
 fn here() -> ThisMachine {
   ThisMachine::new(
     Some("host-a".into()),
     vec!["192.0.2.84".parse().unwrap(), "2001:db8::1".parse().unwrap()],
   )
-}
-
-#[test]
-fn an_agent_s_node_is_named_by_the_node_name_rule() {
-  assert_eq!(agent_node_name("agent_a"), "agent-a");
-  assert_eq!(agent_node_name("__Laptop  Home__"), "laptop-home");
-  assert_eq!(agent_node_name("a_-b"), "a--b");
-  assert_eq!(agent_node_name("___"), "jake");
-  assert_eq!(agent_node_name(&"x".repeat(40)).len(), 32);
 }
 
 #[test]

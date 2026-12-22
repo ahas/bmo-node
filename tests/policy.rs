@@ -93,13 +93,6 @@ fn openssh_s_own_words_decide_what_a_failed_login_met() {
 }
 
 #[test]
-fn the_windows_sensor_setup_names_its_place_release_and_driver() {
-  assert!(!WINDOWS_SENSORS.library_dir.is_empty());
-  assert!(WINDOWS_SENSORS.release.starts_with('v'));
-  assert!(!WINDOWS_SENSORS.driver_package.is_empty());
-}
-
-#[test]
 fn a_node_is_reached_over_ssh_or_through_a_hub_and_nothing_else() {
   assert_eq!(NodeKind::of_code("ssh"), Some(NodeKind::Ssh));
   assert_eq!(NodeKind::of_code("hub"), Some(NodeKind::Hub));

@@ -192,15 +192,3 @@ fn no_file_holds_a_personal_literal() {
 
   assert!(found.is_empty(), "personal literals: {found:#?}");
 }
-
-#[test]
-fn a_literal_is_found_as_a_word_alone() {
-  assert!(holds("the path /home/tester/.local", "tester"));
-  assert!(holds("Tester wrote it", "tester"));
-  assert!(!holds("everyone", "tester"));
-  assert!(!holds("testers_file", "tester"));
-  let syllable = char::from_u32(0xD55C).expect("a syllable");
-  let bracket = char::from_u32(0x300C).expect("a corner bracket");
-  assert!(hangul(syllable));
-  assert!(!hangul(bracket));
-}

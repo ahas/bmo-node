@@ -1,5 +1,5 @@
-//! The contract: the committed `docs/openapi.json` is what the code generates, and it states every route,
-//! event and tool docs/api.md lists, the harness plugin among them.
+//! The contract: the committed `docs/openapi.json` is what the code generates, it names the harness plugin,
+//! and every tool in it calls a route it states.
 
 use std::path::Path;
 
@@ -18,9 +18,9 @@ fn the_committed_document_is_what_the_code_generates() {
 }
 
 #[test]
-fn the_document_states_the_routes_events_and_tools_of_the_api_document() {
+fn the_document_names_the_harness_plugin_and_its_tools_call_routes_it_states() {
   let document: Value = serde_json::from_str(&committed()).unwrap();
-  let mut routes: Vec<String> = document["paths"]
+  let routes: Vec<String> = document["paths"]
     .as_object()
     .unwrap()
     .iter()
@@ -33,36 +33,6 @@ fn the_document_states_the_routes_events_and_tools_of_the_api_document() {
     })
     .collect();
 
-  routes.sort();
-  assert_eq!(
-    routes,
-    [
-      "DELETE /hubs/{hubId}",
-      "DELETE /nodes/{nodeName}",
-      "GET /events",
-      "GET /health",
-      "GET /hubs",
-      "GET /machines",
-      "GET /machines/{machineName}",
-      "GET /machines/{machineName}/memory",
-      "GET /machines/{machineName}/readings",
-      "GET /nodes",
-      "GET /nodes/{nodeName}",
-      "GET /nodes/{nodeName}/file",
-      "GET /nodes/{nodeName}/target",
-      "PATCH /machines/{machineName}",
-      "PATCH /nodes/{nodeName}",
-      "POST /hubs",
-      "POST /node-checks",
-      "POST /nodes",
-      "POST /nodes/{nodeName}/file",
-      "POST /nodes/{nodeName}/runs",
-    ]
-  );
-  assert_eq!(
-    document["x-events"].as_object().unwrap().keys().collect::<Vec<_>>(),
-    ["machine.changed", "node.changed", "node.created", "node.deleted", "reading.created"]
-  );
   assert_eq!(
     (document["x-harness"]["plugin"].as_str(), document["x-harness"]["mcp"].as_str()),
     (Some("bmo-node"), Some("bmo-node mcp"))

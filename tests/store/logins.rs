@@ -1,14 +1,12 @@
-//! The node list's rules the node registry's own tests held that the store's tests do not already: an
-//! agent whose name is taken gets the next free one, a role on either connection type and refused where it
-//! is not words, a Windows login kept, carried in its target and said beside its address, and a hub node
-//! that takes a label and a role alone.
+//! A Windows login and a hub node's fields as the store keeps them: the shell kept, carried in the node's
+//! target and said beside its address, and a hub node taking a label and a role alone.
 
 use node_check::Machine;
 use node_server::views::target;
 use policy::node_states::NodeState;
 use serde_json::json;
 use store::Store;
-use store::nodes::{Checked, NodeChanges, SshLogin, agent_node_name};
+use store::nodes::{Checked, NodeChanges, SshLogin};
 
 fn home() -> SshLogin {
   SshLogin {
@@ -20,96 +18,6 @@ fn home() -> SshLogin {
 
 fn code(error: store::StoreError) -> &'static str {
   error.refusal().map(|refusal| refusal.code.as_str()).unwrap_or("not a refusal")
-}
-
-#[test]
-fn an_agent_whose_name_is_taken_gets_the_next_free_one() {
-  let store = Store::in_memory().unwrap();
-
-  store.add_node("alpha", None, None, home()).unwrap();
-  store.add_agent(store::HUB_SEED.0, "alpha").unwrap();
-  store.add_agent(store::HUB_SEED.0, "ALPHA").unwrap();
-
-  let names: Vec<String> = store.nodes().unwrap().into_iter().map(|node| node.name).collect();
-
-  assert_eq!(names, ["alpha", "alpha-2", "alpha-3"]);
-  assert_eq!(agent_node_name("node2.lab.local"), "node2-lab-local");
-}
-
-#[test]
-fn a_role_reserves_a_node_for_one_service_or_several_on_either_connection_type() {
-  let store = Store::in_memory().unwrap();
-
-  assert_eq!(
-    store.add_node("pc-node", None, Some("text".into()), home()).unwrap().role.as_deref(),
-    Some("text")
-  );
-  store.add_agent(store::HUB_SEED.0, "agent_a").unwrap();
-  assert_eq!(store.node("agent-a").unwrap().unwrap().role, None);
-
-  let hub_node = store
-    .update_node(
-      "agent-a",
-      NodeChanges {
-        role: Some(Some("voice".into())),
-        ..NodeChanges::default()
-      },
-    )
-    .unwrap();
-
-  assert_eq!((hub_node.role.as_deref(), hub_node.label.as_str()), (Some("voice"), "agent_a"));
-  assert_eq!(
-    store
-      .update_node(
-        "pc-node",
-        NodeChanges {
-          role: Some(None),
-          ..NodeChanges::default()
-        }
-      )
-      .unwrap()
-      .role,
-    None
-  );
-  assert_eq!(
-    store
-      .update_node(
-        "pc-node",
-        NodeChanges {
-          label: Some("home".into()),
-          ..NodeChanges::default()
-        }
-      )
-      .unwrap()
-      .role,
-    None
-  );
-
-  for refused in ["Two Words", "text+"] {
-    let error = store
-      .update_node(
-        "pc-node",
-        NodeChanges {
-          role: Some(Some(refused.into())),
-          ..NodeChanges::default()
-        },
-      )
-      .unwrap_err();
-
-    assert_eq!(code(error), "bad-field", "{refused}");
-  }
-
-  let both = store
-    .update_node(
-      "pc-node",
-      NodeChanges {
-        role: Some(Some("text+gate".into())),
-        ..NodeChanges::default()
-      },
-    )
-    .unwrap();
-
-  assert_eq!(both.services(), ["text", "gate"]);
 }
 
 #[test]

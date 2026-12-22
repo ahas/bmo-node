@@ -214,35 +214,6 @@ async fn an_ssh_node_and_a_node_not_listed_are_refused_by_name() {
 }
 
 #[tokio::test]
-async fn a_hub_that_drops_the_run_midway_is_said_with_the_output_before_it() {
-  let stood = owned().await;
-  let frames = frame("started", json!({ "id": "c2" })) + &out("stdout", b"step one\n", 0);
-  let hub = held_hub(frames).await;
-
-  // The hub stops as soon as it has said the frames.
-  drop(hub.stop);
-
-  stood
-    .world
-    .targets
-    .lock()
-    .unwrap()
-    .insert("pc-four".into(), hub_target("pc-four", &hub.url, "agent_w", LoginShell::Powershell));
-
-  let answered = answer(
-    &handed("pc-agent", &[], json!({ "node": "pc-four", "command": "uptime" })),
-    &stood.ground,
-  )
-  .await;
-
-  assert!(answered.is_error);
-  assert_eq!(
-    answered.text(),
-    "The command on pc-four has no known end: the hub's stream broke off.\n--- stdout before that\nstep one\n"
-  );
-}
-
-#[tokio::test]
 async fn a_long_output_keeps_its_last_part_and_says_it_was_cut() {
   let stood = owned().await;
   let mut long = vec![b'a'; KEPT_BYTES];

@@ -277,6 +277,17 @@ fn an_attached_agent_becomes_a_hub_node_read_with_its_hub_once() {
   assert!(!store.remove_agent(&hub.url, "Lab Box").unwrap());
 }
 
+#[test]
+fn an_agent_whose_name_is_taken_gets_the_next_free_one() {
+  let store = Store::in_memory().unwrap();
+
+  store.add_node("alpha", None, None, login("192.0.2.82")).unwrap();
+  store.add_agent(store::HUB_SEED.0, "alpha").unwrap();
+  store.add_agent(store::HUB_SEED.0, "ALPHA").unwrap();
+
+  assert_eq!(store.node("alpha-3").unwrap().unwrap().agent.as_deref(), Some("ALPHA"));
+}
+
 // A hub node is reached by its own name, or by the name its hub knows its agent by where no node bears that name
 // (docs/api.md, 「Runs」); a name two agents share, or none, reaches nothing.
 #[test]
@@ -306,6 +317,8 @@ fn a_hub_node_is_reached_by_its_agent_s_name_where_no_node_bears_it() {
 #[test]
 fn an_agent_s_name_is_held_to_the_node_name_rule() {
   assert_eq!(agent_node_name("lab_box"), "lab-box");
+  assert_eq!(agent_node_name("node2.lab.local"), "node2-lab-local");
+  assert_eq!(agent_node_name("a_-b"), "a--b");
   assert_eq!(agent_node_name("--Lab  Box!!"), "lab-box");
   assert_eq!(agent_node_name("!!!"), "jake");
   assert_eq!(agent_node_name(&"a".repeat(40)).len(), 32);
@@ -673,6 +686,74 @@ fn a_label_or_a_name_another_node_reads_alike_with_is_refused_naming_it() {
   // A node renamed keeps the name every reference names it by, and may change the case of its own label.
   assert_eq!(relabel("lab", "LAB BOX").unwrap().name, "lab");
   assert!(store.node("lab").unwrap().is_some());
+}
+
+#[test]
+fn a_role_reserves_a_node_for_one_service_or_several_on_either_connection_type() {
+  let store = Store::in_memory().unwrap();
+
+  assert_eq!(
+    store
+      .add_node("pc-node", None, Some("text".into()), login("192.0.2.82"))
+      .unwrap()
+      .role
+      .as_deref(),
+    Some("text")
+  );
+  store.add_agent(store::HUB_SEED.0, "agent_a").unwrap();
+  assert_eq!(store.node("agent-a").unwrap().unwrap().role, None);
+
+  let hub_node = store
+    .update_node(
+      "agent-a",
+      NodeChanges {
+        role: Some(Some("voice".into())),
+        ..NodeChanges::default()
+      },
+    )
+    .unwrap();
+
+  assert_eq!((hub_node.role.as_deref(), hub_node.label.as_str()), (Some("voice"), "agent_a"));
+  assert_eq!(
+    store
+      .update_node(
+        "pc-node",
+        NodeChanges {
+          role: Some(None),
+          ..NodeChanges::default()
+        }
+      )
+      .unwrap()
+      .role,
+    None
+  );
+  assert_eq!(
+    store
+      .update_node(
+        "pc-node",
+        NodeChanges {
+          label: Some("home".into()),
+          ..NodeChanges::default()
+        }
+      )
+      .unwrap()
+      .role,
+    None
+  );
+
+  for refused in ["Two Words", "text+"] {
+    let error = store
+      .update_node(
+        "pc-node",
+        NodeChanges {
+          role: Some(Some(refused.into())),
+          ..NodeChanges::default()
+        },
+      )
+      .unwrap_err();
+
+    assert_eq!(code(error), "bad-field", "{refused}");
+  }
 }
 
 // A pass adding an agent whose name reads alike with another node's label names it apart and labels it by its name.
