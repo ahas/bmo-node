@@ -13,6 +13,7 @@ use std::time::Duration;
 use policy::node_states::NodeState;
 use serde_json::{Value, json};
 use store::Store;
+use store::nodes::SshLogin;
 use tokio::io::AsyncReadExt;
 use tokio::process::{Child, Command};
 
@@ -25,8 +26,8 @@ const TOKEN: &str = "test-token";
 const BOUND: Duration = Duration::from_secs(20);
 
 /// A scratch place for the service: its configuration, its data root, and an OpenSSH on its path. A node
-/// check's login waits at a named pipe until the test opens the pipe's other end; the hardware recorder's run
-/// ends at once, so it never takes the gate.
+/// check's login to `lab` waits at a named pipe until the test opens the pipe's other end. The hardware
+/// recorder's run and a login to `early`, the node listed from the start, end at once.
 struct Place {
   dir: tempfile::TempDir,
   config: PathBuf,
@@ -44,7 +45,7 @@ impl Place {
 
     std::fs::create_dir(&bin).unwrap();
     make_pipe(&dir.path().join("gate"));
-    std::fs::write(&ssh, "#!/bin/sh\ncase \"$*\" in *'sh -s') exit 0 ;; esac\ncat \"$(dirname \"$0\")/../gate\" >/dev/null\nexit 0\n").unwrap();
+    std::fs::write(&ssh, "#!/bin/sh\ncase \"$*\" in *'sh -s' | *@192.0.2.5*) exit 0 ;; esac\ncat \"$(dirname \"$0\")/../gate\" >/dev/null\nexit 0\n").unwrap();
     std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755)).unwrap();
     std::fs::write(
       &config,
@@ -57,6 +58,10 @@ impl Place {
       ]),
     )
     .unwrap();
+    Store::open_in(&dir.path().join("data"))
+      .unwrap()
+      .add_node("early", None, None, SshLogin::new("192.0.2.5", "someone"))
+      .unwrap();
 
     Self {
       dir,
@@ -143,8 +148,21 @@ impl Place {
       .unwrap()
   }
 
-  async fn lab_state(&self) -> Value {
-    self.call(reqwest::Method::GET, "/nodes/lab", None).await.unwrap()["state"].clone()
+  async fn state(&self, node: &str) -> Value {
+    self.call(reqwest::Method::GET, &format!("/nodes/{node}"), None).await.unwrap()["state"].clone()
+  }
+
+  /// Waits until a pass has written `node` as connected.
+  async fn connected(&self, node: &str) {
+    for _ in 0..2_000 {
+      if self.state(node).await == json!("connected") {
+        return;
+      }
+
+      tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+
+    panic!("no pass checked {node}");
   }
 }
 
@@ -194,7 +212,9 @@ impl Drop for Running {
   }
 }
 
+/// `lab` listed once the run's first pass is over, so that pass's login never takes the gate from the check.
 async fn with_lab(place: &Place) {
+  place.connected("early").await;
   place
     .call(
       reqwest::Method::POST,
@@ -234,7 +254,7 @@ async fn a_check_under_way_at_sigterm_finishes_and_the_next_run_starts_from_what
 
   let _second = place.start().await;
 
-  assert_eq!(place.lab_state().await, json!("connected"));
+  assert_eq!(place.state("lab").await, json!("connected"));
 }
 
 #[tokio::test]
@@ -272,13 +292,5 @@ async fn a_check_outliving_the_drain_is_cut_with_the_process_and_the_next_run_ch
   // The next run's first pass checks the node, its login at the gate.
   drop(tokio::time::timeout(BOUND, place.login_at_gate()).await.unwrap());
 
-  for _ in 0..2_000 {
-    if place.lab_state().await == json!("connected") {
-      return;
-    }
-
-    tokio::time::sleep(Duration::from_millis(10)).await;
-  }
-
-  panic!("the next run never checked the node again");
+  place.connected("lab").await;
 }
