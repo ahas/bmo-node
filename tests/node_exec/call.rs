@@ -8,7 +8,7 @@ use node_exec_tool::script::Script;
 use node_exec_tool::{Answer, ENTRY, answer};
 use serde_json::{Value, json};
 
-use super::{HUB_TOKEN, frame, handed, held_hub, hub_target, out, owned};
+use super::{HUB_TOKEN, frame, handed, hub_target, out, owned};
 
 fn holds_to_the_output_schema(answer: &Answer) {
   let schema: Value = serde_json::from_str(include_str!("../../tools/node-exec/output.json")).unwrap();

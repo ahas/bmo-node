@@ -6,7 +6,6 @@
 use policy::node_states::{NODE_STATES, NodeState, Ownership, StateTone, Tone};
 use policy::nodes::{NodeKind, PersonalCallers, is_monitored, is_node_name};
 use policy::ssh::SSH;
-use policy::windows_sensors::WINDOWS_SENSORS;
 
 #[test]
 fn the_file_declares_every_state_and_no_other_each_with_its_tone() {
