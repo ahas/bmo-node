@@ -8,6 +8,7 @@ pub mod hub_nodes;
 pub mod keys;
 mod loops;
 pub mod machines;
+pub mod node_list;
 pub mod relations;
 mod removal;
 pub mod reply;
@@ -16,6 +17,7 @@ pub mod settle;
 pub mod stop;
 pub mod this_machine;
 pub mod views;
+pub mod windows_setup;
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;

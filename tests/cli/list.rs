@@ -4,7 +4,8 @@
 
 use clap::Parser;
 use node_check::Machine;
-use node_server::cli::{NodesArgs, clock, format_hub_list, format_node_list, nodes};
+use node_server::cli::{NodesArgs, nodes};
+use node_server::node_list::{clock, format_hub_list, format_node_list};
 use node_server::views::target;
 use policy::node_states::NodeState;
 use serde_json::{Value, json};

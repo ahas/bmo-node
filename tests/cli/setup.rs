@@ -9,7 +9,7 @@ use std::process::{Command, Stdio};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use node_server::cli::{WindowsSetup, read_setup, windows_setup_script, windows_shell_line};
+use node_server::windows_setup::{WindowsSetup, read_setup, windows_setup_script, windows_shell_line};
 use policy::windows_sensors::WINDOWS_SENSORS;
 use store::Store;
 use store::nodes::{NodeChanges, SshLogin};

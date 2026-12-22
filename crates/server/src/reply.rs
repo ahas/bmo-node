@@ -35,6 +35,11 @@ impl Reply {
     Self::not_found(format!("no node named {name}: GET /nodes, or node list, shows the nodes there are"))
   }
 
+  /// The refusal saying a node's row lacks a field its connection type needs.
+  pub fn incomplete(name: &str) -> Self {
+    Self::new(ErrorCode::Incomplete, format!("{name} is missing a field its connection type needs"))
+  }
+
   pub fn bad_field(error: impl Into<String>) -> Self {
     Self::new(ErrorCode::BadField, error)
   }

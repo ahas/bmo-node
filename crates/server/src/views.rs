@@ -69,17 +69,10 @@ pub fn moved(before: &NodeView, after: &NodeView) -> bool {
   untimed(before) != untimed(after)
 }
 
-fn incomplete(node: &Node) -> Reply {
-  Reply::new(
-    ErrorCode::Incomplete,
-    format!("{} is missing a field its connection type needs", node.name),
-  )
-}
-
 /// An ssh node's login target, or why the row has none.
 fn ssh_target(node: &Node) -> Result<SshTarget, Reply> {
   let (Some(host), Some(user)) = (&node.host, &node.user) else {
-    return Err(incomplete(node));
+    return Err(Reply::incomplete(&node.name));
   };
 
   Ok(SshTarget {
@@ -115,7 +108,7 @@ pub fn target(node: &Node, machine: &Machine) -> Result<Target, Reply> {
       let (Some(hub_id), Some(hub_url), Some(token_file), Some(agent)) =
         (node.hub_id, &node.hub_url, &node.token_file, &node.agent)
       else {
-        return Err(incomplete(node));
+        return Err(Reply::incomplete(&node.name));
       };
 
       target.hub_id = Some(hub_id);

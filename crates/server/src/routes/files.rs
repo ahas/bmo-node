@@ -13,7 +13,8 @@ use bmo_node_client::files::{DownloadQuery, Upload, UploadQuery};
 use futures_util::StreamExt;
 use node_check::hub_files::{self, Failed};
 
-use super::{Caller, Doing, Reached, Road, Shared, let_through, upstream};
+use super::Shared;
+use super::admission::{Caller, Doing, Reached, Road, let_through, upstream};
 use crate::reply::{Answer, Reply, query};
 
 /// Where a transfer's failure lay, in the answer docs/api.md gives it (「File transfer」).
