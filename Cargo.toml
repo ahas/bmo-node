@@ -71,6 +71,70 @@ publish = false
 # One test target, the harness at tests/main.rs (bmo-chat's docs/conventions.md, 「Rust builds」).
 autotests = false
 
+# The package's library is empty. It stands so the test target's dev-dependency on this package can turn on
+# `test-binaries`: Cargo turns a feature on through a dependency only where the package depended on has a
+# library.
+[lib]
+path = "tests/package.rs"
+doc = false
+test = false
+
+# The workspace binaries the tests start, each compiled from its crate's own entry point under a name of its
+# own. Cargo builds a package's binaries before its integration tests and names each one's path to them, so no
+# test runs Cargo. They need `test-binaries`, which only the test target's dev-dependency turns on, so a build
+# of the workspace for a release builds none of them.
+[features]
+test-binaries = [
+  "dep:axum",
+  "dep:bmo-node-client",
+  "dep:bmo-node-plugin",
+  "dep:clap",
+  "dep:llm-bridge",
+  "dep:node-check",
+  "dep:node-exec-tool",
+  "dep:node-server",
+  "dep:reqwest",
+  "dep:rmcp",
+  "dep:store",
+  "dep:tokio",
+]
+
+[[bin]]
+name = "test-bmo-node"
+path = "crates/server/src/main.rs"
+required-features = ["test-binaries"]
+test = false
+doc = false
+
+[[bin]]
+name = "test-llm-bridge"
+path = "crates/llm-bridge/src/main.rs"
+required-features = ["test-binaries"]
+test = false
+doc = false
+
+[[bin]]
+name = "test-node-exec-tool"
+path = "tools/node-exec/src/main.rs"
+required-features = ["test-binaries"]
+test = false
+doc = false
+
+# What the test binaries are built of, each as its own crate names it.
+[dependencies]
+axum = { workspace = true, optional = true }
+bmo-node-client = { path = "crates/client", optional = true }
+bmo-node-plugin = { path = "crates/plugin", optional = true }
+clap = { workspace = true, optional = true }
+llm-bridge = { path = "crates/llm-bridge", optional = true }
+node-check = { path = "crates/node-check", optional = true }
+node-exec-tool = { path = "tools/node-exec", optional = true }
+node-server = { path = "crates/server", optional = true }
+reqwest = { workspace = true, optional = true }
+rmcp = { workspace = true, optional = true }
+store = { path = "crates/store", optional = true }
+tokio = { workspace = true, optional = true }
+
 [dev-dependencies]
 axum.workspace = true
 base64.workspace = true
@@ -93,6 +157,7 @@ node-check = { path = "crates/node-check" }
 node-exec-tool = { path = "tools/node-exec" }
 nodes-tool = { path = "tools/nodes" }
 node-server = { path = "crates/server" }
+node-checks = { path = ".", features = ["test-binaries"] }
 policy = { path = "crates/policy" }
 reqwest.workspace = true
 regex.workspace = true

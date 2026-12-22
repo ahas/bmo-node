@@ -75,7 +75,7 @@ fn a_path_under_the_home_with_no_home_set_stops_the_read_naming_home() {
 
   std::fs::write(&path, "listen = \"127.0.0.1:0\"\ntoken = \"t\"\ndata_root = \"~/data\"\n").unwrap();
 
-  let done = std::process::Command::new(crate::support::binary::built("node-server", "bmo-node"))
+  let done = std::process::Command::new(env!("CARGO_BIN_EXE_test-bmo-node"))
     .args(["health", "--config", path.to_str().unwrap()])
     .env_remove("HOME")
     .stdin(std::process::Stdio::null())

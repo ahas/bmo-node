@@ -12,7 +12,6 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
 use crate::server::support::{CONTRACT, Stand, TOKEN};
-use crate::support::binary::built;
 
 /// How long the server may take to answer one request before the test fails; a guard, never a wait.
 const PATIENCE: Duration = Duration::from_secs(30);
@@ -27,7 +26,7 @@ struct Server {
 
 impl Server {
   fn start(url: &str) -> Self {
-    let mut child = Command::new(built("node-server", "bmo-node"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_test-bmo-node"))
       .args(["mcp", "--url", url])
       .env("BMO_NODE_TOKEN", TOKEN)
       .stdin(Stdio::piped())

@@ -9,7 +9,6 @@ use node_exec_tool::{Answer, ENTRY, answer};
 use serde_json::{Value, json};
 
 use super::{HUB_TOKEN, frame, handed, held_hub, hub_target, out, owned};
-use crate::support::binary::built;
 
 fn holds_to_the_output_schema(answer: &Answer) {
   let schema: Value = serde_json::from_str(include_str!("../../tools/node-exec/output.json")).unwrap();
@@ -348,7 +347,7 @@ fn the_executable_answers_one_call_on_its_standard_output() {
     "arguments": { "node": "pc-four", "command": "hostname" },
     "session": { "holderName": "pc-agent", "namespaces": ["bmo"], "capabilities": [], "grants": [] },
   });
-  let mut child = Command::new(built("node-exec-tool", "node-exec-tool"))
+  let mut child = Command::new(env!("CARGO_BIN_EXE_test-node-exec-tool"))
     .env_remove("BMO_DATA_DIR")
     .stdin(Stdio::piped())
     .stdout(Stdio::piped())

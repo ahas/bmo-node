@@ -18,7 +18,6 @@ use tokio::process::{Child, Command};
 
 use crate::server::stop::refuses;
 use crate::server::support::make_pipe;
-use crate::support::binary::built;
 
 const TOKEN: &str = "test-token";
 
@@ -72,7 +71,7 @@ impl Place {
       self.dir.path().join("bin").display(),
       std::env::var("PATH").unwrap_or_default()
     );
-    let child = Command::new(built("node-server", "bmo-node"))
+    let child = Command::new(env!("CARGO_BIN_EXE_test-bmo-node"))
       .arg("--config")
       .arg(&self.config)
       .arg("serve")
