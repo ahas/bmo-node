@@ -102,8 +102,8 @@ pub struct Download {
   pub bytes: BoxStream<'static, Vec<u8>>,
 }
 
-/// The hub's transfer stream, read the same way for either verb.
-fn stream_of(answer: reqwest::Response) -> BoxStream<'static, Option<Sse>> {
+/// A hub's event stream, read the same way for a command and a transfer.
+pub(crate) fn stream_of(answer: reqwest::Response) -> BoxStream<'static, Option<Sse>> {
   SseStream::from_bytes_stream(answer.bytes_stream()).map(|event| event.ok()).boxed()
 }
 

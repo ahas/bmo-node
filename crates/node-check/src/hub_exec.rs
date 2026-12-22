@@ -15,9 +15,10 @@ use futures::stream::BoxStream;
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::Serialize;
 use serde_json::{Value, json};
-use sse_stream::{Sse, SseStream};
+use sse_stream::Sse;
 
 use crate::hub::hub_token;
+use crate::hub_files::stream_of;
 use crate::rows::Hub;
 use crate::{Machine, last_line};
 
@@ -125,7 +126,7 @@ pub async fn start(machine: &Machine, hub: &Hub, agent: &str, body: &ExecBody) -
   }
 
   Ok(HubRun {
-    events: SseStream::from_bytes_stream(answer.bytes_stream()).map(|event| event.ok()).boxed(),
+    events: stream_of(answer),
     machine: machine.clone(),
     url: hub.url.clone(),
     token,
@@ -199,13 +200,13 @@ pub const KEPT_BYTES: usize = 64 * 1024;
 
 /// One stream of a command's output: its last `KEPT_BYTES`, and whether more came.
 #[derive(Debug, Default)]
-struct Kept {
+pub struct Kept {
   bytes: Vec<u8>,
   cut: bool,
 }
 
 impl Kept {
-  fn push(&mut self, more: &[u8]) {
+  pub fn push(&mut self, more: &[u8]) {
     self.bytes.extend_from_slice(more);
 
     if self.bytes.len() > KEPT_BYTES {
@@ -214,8 +215,12 @@ impl Kept {
     }
   }
 
-  fn text(&self) -> String {
+  pub fn text(&self) -> String {
     String::from_utf8_lossy(&self.bytes).into_owned()
+  }
+
+  pub fn cut(&self) -> bool {
+    self.cut
   }
 }
 

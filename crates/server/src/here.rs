@@ -12,11 +12,9 @@ use std::time::Duration;
 
 use bmo_node_client::runs::Run;
 use futures_util::{Stream, StreamExt};
+use node_check::hub_exec::Kept;
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
-
-/// The last bytes of each stream a run answers with, as a hub's agent keeps them.
-const KEPT_BYTES: usize = 64 * 1024;
 
 /// How long a run here may take before its tree is ended, as long as a hub holds one to.
 pub const RUN_CEILING: Duration = Duration::from_secs(600);
@@ -71,18 +69,18 @@ pub async fn run(
     Ok(status) => status.map_err(|why| format!("the command's end could not be read here: {why}"))?,
     Err(_) => end_tree(&mut child, group).await,
   };
-  let (stdout, stdout_cut) = stdout.await.unwrap_or_default();
-  let (stderr, stderr_cut) = stderr.await.unwrap_or_default();
+  let stdout = stdout.await.unwrap_or_default();
+  let stderr = stderr.await.unwrap_or_default();
 
   Ok(Run {
     node: node.to_owned(),
     shell: shell.to_owned(),
     exit_code: status.code().map(i64::from),
     signal: status.signal().map(signal_name),
-    stdout,
-    stderr,
-    stdout_cut,
-    stderr_cut,
+    stdout: stdout.text(),
+    stderr: stderr.text(),
+    stdout_cut: stdout.cut(),
+    stderr_cut: stderr.cut(),
   })
 }
 
@@ -109,11 +107,10 @@ fn signal_group(group: Option<u32>, signal: libc::c_int) {
   }
 }
 
-// A stream read to its end, its last bytes kept as text, and whether more came than they hold.
-async fn tail(pipe: Option<impl AsyncRead + Unpin>) -> (String, bool) {
-  let Some(mut pipe) = pipe else { return (String::new(), false) };
-  let mut kept: Vec<u8> = Vec::new();
-  let mut cut = false;
+// A stream read to its end, keeping what a hub's agent keeps of one.
+async fn tail(pipe: Option<impl AsyncRead + Unpin>) -> Kept {
+  let mut kept = Kept::default();
+  let Some(mut pipe) = pipe else { return kept };
   let mut buffer = vec![0u8; 16 * 1024];
 
   while let Ok(read) = pipe.read(&mut buffer).await {
@@ -121,15 +118,10 @@ async fn tail(pipe: Option<impl AsyncRead + Unpin>) -> (String, bool) {
       break;
     }
 
-    kept.extend_from_slice(&buffer[..read]);
-
-    if kept.len() > KEPT_BYTES {
-      kept.drain(..kept.len() - KEPT_BYTES);
-      cut = true;
-    }
+    kept.push(&buffer[..read]);
   }
 
-  (String::from_utf8_lossy(&kept).into_owned(), cut)
+  kept
 }
 
 /// A signal's conventional name, as a hub's agent says it.
