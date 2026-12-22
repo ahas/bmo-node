@@ -12,7 +12,6 @@ use policy::nodes::PersonalCallers;
 use rusqlite::Connection;
 
 pub mod history;
-pub mod import;
 mod migration;
 pub mod nodes;
 pub mod settings;
