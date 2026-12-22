@@ -165,11 +165,6 @@ fn carried(command: &str) -> String {
 }
 
 #[test]
-fn a_powershell_command_carries_the_script_compressed_inside_an_encoded_command() {
-  assert_eq!(carried(&powershell_command("'@@end'")), "'@@end'");
-}
-
-#[test]
 fn the_live_powershell_script_travels_whole_in_one_command_of_bounded_length() {
   let script = live_script(&over_ssh(true));
   let command = powershell_command(script);

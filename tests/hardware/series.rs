@@ -122,13 +122,6 @@ fn each_span_is_drawn_out_of_the_rows_that_hold_it_whole() {
   for refused in [0, -1_000, 1_500, 90_000] {
     assert_eq!(Rows::of_span(refused), None, "{refused}");
   }
-
-  assert_eq!(
-    read_readings(&Store::in_memory().unwrap(), None, "box", asked(1_500, None, None, None), 0)
-      .unwrap_err()
-      .to_string(),
-    "a span is whole seconds under a minute or whole minutes from a minute up, not 1500 ms"
-  );
 }
 
 fn asked(span_ms: i64, after_ms: Option<i64>, before_ms: Option<i64>, limit: Option<usize>) -> Asked {

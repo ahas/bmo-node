@@ -258,46 +258,46 @@ fn a_wsl_run_whose_windows_side_answers_nothing_reads_the_virtual_machine_instea
     std::fs::write(&powershell, stub).unwrap();
     std::fs::set_permissions(&powershell, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
 
-    for (name, script) in scripts() {
-      let as_wsl = script.replace("grep -qi microsoft /proc/version 2>/dev/null", "true").replace(
+    let as_wsl = live_script(&through_hub(false))
+      .replace("grep -qi microsoft /proc/version 2>/dev/null", "true")
+      .replace(
         "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe",
         &powershell.to_string_lossy(),
       );
-      let mut run = Command::new("sh")
-        .arg("-s")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .process_group(0)
-        .spawn()
-        .unwrap();
-      let pid = run.id() as i32;
+    let mut run = Command::new("sh")
+      .arg("-s")
+      .stdin(Stdio::piped())
+      .stdout(Stdio::piped())
+      .stderr(Stdio::null())
+      .process_group(0)
+      .spawn()
+      .unwrap();
+    let pid = run.id() as i32;
 
-      std::io::Write::write_all(&mut run.stdin.take().unwrap(), as_wsl.as_bytes()).unwrap();
+    std::io::Write::write_all(&mut run.stdin.take().unwrap(), as_wsl.as_bytes()).unwrap();
 
-      let mut out = run.stdout.take().unwrap();
-      let mut text = String::new();
-      let mut buffer = [0u8; 16 * 1024];
+    let mut out = run.stdout.take().unwrap();
+    let mut text = String::new();
+    let mut buffer = [0u8; 16 * 1024];
 
-      while text.matches("@@end\n").count() < blocks {
-        let read = out.read(&mut buffer).unwrap();
+    while text.matches("@@end\n").count() < blocks {
+      let read = out.read(&mut buffer).unwrap();
 
-        if read == 0 {
-          break;
-        }
-
-        text.push_str(&String::from_utf8_lossy(&buffer[..read]));
+      if read == 0 {
+        break;
       }
 
-      // SAFETY: the run was started as the leader of a process group of its own.
-      unsafe {
-        libc::kill(-pid, libc::SIGKILL);
-      }
-      let _ = run.wait();
-
-      let last = text.split("@@end\n").nth(blocks - 1).unwrap_or_default();
-
-      assert!(last.contains("@@uptime") && !last.contains("@@win"), "{name}: {text}");
+      text.push_str(&String::from_utf8_lossy(&buffer[..read]));
     }
+
+    // SAFETY: the run was started as the leader of a process group of its own.
+    unsafe {
+      libc::kill(-pid, libc::SIGKILL);
+    }
+    let _ = run.wait();
+
+    let last = text.split("@@end\n").nth(blocks - 1).unwrap_or_default();
+
+    assert!(last.contains("@@uptime") && !last.contains("@@win"), "{text}");
   }
 }

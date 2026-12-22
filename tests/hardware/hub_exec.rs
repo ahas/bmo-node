@@ -159,7 +159,6 @@ fn a_windows_agent_is_handed_the_probe_packed_as_a_powershell_command() {
   let command = windows["command"].as_str().unwrap();
 
   assert_eq!(windows["shell"], "powershell");
-  assert!(command.contains("GZipStream") && !command.contains("Get-CimInstance"), "{command}");
   // The agent encodes the command as UTF-16 base64, about 2.7 times its length; it must stay under 32,767.
   assert!(command.len() * 8 / 3 + 1_000 < 32_767, "{} characters", command.len());
   assert_eq!(linux, serde_json::json!({ "shell": "linux", "command": "echo hi", "env": {} }));

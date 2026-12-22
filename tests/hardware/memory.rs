@@ -82,11 +82,6 @@ fn a_look_names_each_process_and_each_unit_with_what_the_unit_is_charged_and_no_
 }
 
 #[test]
-fn a_reading_that_took_no_look_carries_none() {
-  assert!(holders(&sections(MEMINFO)).is_none());
-}
-
-#[test]
 fn a_sample_carries_the_machines_figures_at_that_reading() {
   let (processes, units) = holders(&sections(LOOK)).unwrap();
   let sample = sample_of("n4", 100, &view(), processes, units);

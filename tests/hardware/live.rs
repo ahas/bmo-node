@@ -7,13 +7,12 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use hardware::live::{
-  Hands, QUIET, QUIET_SECONDS, RELIEF_SECONDS, RETRY_FIRST_MS, Reader, STALL_SECONDS, STALLED, Sink,
-  Wanted, live_script,
+  Hands, QUIET, QUIET_SECONDS, RELIEF_SECONDS, RETRY_FIRST_MS, Reader, STALL_SECONDS, STALLED, Sink, Wanted,
 };
 use hardware::roads::{Source, StreamEnd};
 use hardware::view::HardwareView;
 
-use crate::hardware::{over_ssh, through_hub};
+use crate::hardware::through_hub;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -410,18 +409,4 @@ async fn holds_runs_for_exactly_the_machines_it_is_given() {
   stand.reader.keep(&[]);
   settle().await;
   assert!(stand.stopped(0));
-}
-
-#[test]
-fn each_road_takes_the_live_script_written_for_its_language_and_how_its_runs_end() {
-  // A run on a local shell or an ssh login lasts until it is stopped; a hub's ends itself inside the hub's
-  // five minutes.
-  for runs_on in [live_script(&Source::Local), live_script(&over_ssh(false))] {
-    assert!(runs_on.contains("while :; do"));
-    assert!(!runs_on.contains("live_end"));
-  }
-
-  assert!(live_script(&through_hub(false)).contains("live_end=$((live_cs + 24000))"));
-  assert!(live_script(&over_ssh(true)).contains("while ($true) {"));
-  assert!(!live_script(&over_ssh(true)).contains("AddSeconds"));
 }

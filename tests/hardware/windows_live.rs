@@ -122,28 +122,33 @@ fn a_windows_run_prints_its_first_block_at_once_and_every_second_though_a_query_
     ("wsl", wsl_side(), "@@winend"),
   ];
 
-  for (name, script, end) in roads {
-    let dir = tempfile::tempdir().unwrap();
-    let stood = stood(&script, dir.path());
-    let encoded = if name == "native" {
-      encoded_command(&packed_script(&stood))
-    } else {
-      encoded_command(&stood)
-    };
-    // The first block, three readings before the system is asked again, and the readings after.
-    let count = 1 + 3 + AFTER_THE_HANG;
-    let found = blocks(&encoded, end, count);
+  // Each road's run takes seconds, so both are held at once.
+  std::thread::scope(|scope| {
+    for (name, script, end) in &roads {
+      scope.spawn(move || {
+        let dir = tempfile::tempdir().unwrap();
+        let stood = stood(script, dir.path());
+        let encoded = if *name == "native" {
+          encoded_command(&packed_script(&stood))
+        } else {
+          encoded_command(&stood)
+        };
+        // The first block, three readings before the system is asked again, and the readings after.
+        let count = 1 + 3 + AFTER_THE_HANG;
+        let found = blocks(&encoded, end, count);
 
-    assert_eq!(found.len(), count, "{name}: {found:?}");
-    assert!(!found[0].contains("@@win\n") && !found[0].contains("Stood"), "{name}: {}", found[0]);
+        assert_eq!(found.len(), count, "{name}: {found:?}");
+        assert!(!found[0].contains("@@win\n") && !found[0].contains("Stood"), "{name}: {}", found[0]);
 
-    for reading in &found[1..] {
-      assert!(
-        reading.contains("os\tStood Windows") && reading.contains("disk\t0\tStood disk"),
-        "{name}: {reading}"
-      );
+        for reading in &found[1..] {
+          assert!(
+            reading.contains("os\tStood Windows") && reading.contains("disk\t0\tStood disk"),
+            "{name}: {reading}"
+          );
+        }
+
+        assert!(dir.path().join("hanging").exists(), "{name}: the system was not asked again");
+      });
     }
-
-    assert!(dir.path().join("hanging").exists(), "{name}: the system was not asked again");
-  }
+  });
 }
