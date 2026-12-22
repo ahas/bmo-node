@@ -207,9 +207,6 @@ service's API (`docs/api.md`); nothing else keeps a list of its own.
 
 - **A check is made in one place, the `node-check` crate:** the service's pass, its check route and the
   command's check call it as a library, and each writes what it answers to the node's row.
-  - Its binary takes its input as JSON on its standard input and answers JSON: `node-check hubs` asks
-    every hub it is handed which agents are attached; `node-check nodes` checks every row it is handed,
-    reading a hub node off the hub answers handed with it.
   - How OpenSSH is started for a node and how its end is read are the policy's `ssh.toml`, so the check,
     the hardware monitor and the target the service hands out log in the same way.
 - **When a check runs:**

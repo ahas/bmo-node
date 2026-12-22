@@ -1,5 +1,5 @@
 //! A node's check against a hub and an OpenSSH stood in for (docs/nodes.md, 「How a node's state is
-//! known」), and a pass writing what each check met through the rows it is handed.
+//! known」), and a pass writing what each check met to the store.
 
 use std::net::{Ipv4Addr, SocketAddr};
 use std::os::unix::fs::PermissionsExt;
@@ -10,10 +10,10 @@ use axum::Router;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
 use axum::routing::get;
-use node_check::hub::{self, HubAnswer};
-use node_check::pass::{Checked, Joining, NodeRows, check_node, check_nodes};
+use node_check::hub;
+use node_check::pass::{Checked, check_node, check_nodes};
 use node_check::rows::{Hub, NodeRow};
-use node_check::{Machine, Met, NodeCheck, NodeState};
+use node_check::{Machine, Met, NodeState};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -288,193 +288,51 @@ async fn a_refused_token_a_silent_hub_and_an_unreadable_token_file_each_say_so_n
   }
 }
 
-#[tokio::test]
-async fn a_hub_s_answer_names_its_agents_or_what_its_nodes_met() {
-  let scratch = Scratch::new();
-  let stood = StoodHub::new(&["agent_a", "alpha"]).await;
-  let answer = hub::ask(
-    &scratch.machine(),
-    &Hub {
-      url: stood.url.clone(),
-      token_file: "~/.local/share/jake/hub.env".into(),
-    },
-  )
-  .await;
-
-  assert_eq!(answer.agents(), ["agent_a", "alpha"]);
-  assert_eq!(
-    serde_json::to_value(&answer).unwrap(),
-    json!({ "agents": ["agent_a", "alpha"], "departed": [], "windows": [], "desktop": [], "machines": {} })
-  );
-  // An answer handed back from another program, which names no departures for a hub without a record.
-  assert_eq!(
-    serde_json::from_value::<HubAnswer>(json!({ "agents": ["alpha"] })).unwrap().departed(),
-    [] as [String; 0]
-  );
-  assert_eq!(
-    serde_json::to_value(HubAnswer::Failed(Met::new(NodeState::Auth, "refused"))).unwrap(),
-    json!({ "state": "auth", "detail": "refused" })
-  );
-}
-
-/// The node list held in memory, written as a store writes it.
-#[derive(Default)]
-struct Rows {
-  hubs: Vec<Hub>,
-  nodes: Mutex<Vec<NodeRow>>,
-  recorded: Mutex<Vec<(String, NodeCheck)>>,
-}
-
-impl NodeRows for Rows {
-  type Error = std::convert::Infallible;
-
-  async fn hubs(&self) -> Result<Vec<Hub>, Self::Error> {
-    Ok(self.hubs.clone())
-  }
-
-  async fn list(&self) -> Result<Vec<NodeRow>, Self::Error> {
-    Ok(self.nodes.lock().unwrap().clone())
-  }
-
-  async fn add_agent(&self, joining: &Joining<'_>) -> Result<(), Self::Error> {
-    let (hub, agent) = (joining.hub, joining.agent);
-    let mut nodes = self.nodes.lock().unwrap();
-
-    if !nodes.iter().any(|node| node.jake() == Some((hub, agent))) {
-      nodes.push(jake_row(&agent.replace('_', "-"), hub, agent));
-    }
-
-    Ok(())
-  }
-
-  async fn removed_agent(&self, _hub: &str, _agent: &str) -> Result<Option<bool>, Self::Error> {
-    Ok(None)
-  }
-
-  async fn remove_agent(&self, hub: &str, agent: &str) -> Result<bool, Self::Error> {
-    let mut nodes = self.nodes.lock().unwrap();
-    let before = nodes.len();
-
-    nodes.retain(|node| node.jake() != Some((hub, agent)));
-
-    Ok(nodes.len() != before)
-  }
-
-  async fn exists(&self, name: &str) -> Result<bool, Self::Error> {
-    Ok(self.nodes.lock().unwrap().iter().any(|node| node.name == name))
-  }
-
-  async fn record(&self, name: &str, check: &NodeCheck) -> Result<(), Self::Error> {
-    let mut nodes = self.nodes.lock().unwrap();
-
-    if let Some(node) = nodes.iter_mut().find(|node| node.name == name) {
-      node.state = check.state;
-      node.detail = check.detail.clone();
-    }
-
-    self.recorded.lock().unwrap().push((name.into(), check.clone()));
-
-    Ok(())
-  }
-}
-
-fn states(rows: &Rows) -> Vec<(String, NodeState)> {
-  rows.nodes.lock().unwrap().iter().map(|node| (node.name.clone(), node.state)).collect()
-}
-
-#[tokio::test]
-async fn a_whole_pass_asks_each_hub_once_stands_a_node_for_each_new_agent_and_says_whether_anything_moved()
-{
-  let scratch = Scratch::new();
-  let hub = StoodHub::new(&["agent_a", "alpha"]).await;
-  let rows = Rows {
-    hubs: vec![Hub {
-      url: hub.url.clone(),
-      token_file: "~/.local/share/jake/hub.env".into(),
-    }],
-    nodes: Mutex::new(vec![ssh_row("pc-node", None)]),
-    ..Rows::default()
-  };
-  let machine = scratch.machine();
-
-  assert_eq!(
-    check_nodes(&rows, &machine, None).await.unwrap(),
-    Checked {
-      changed: true,
-      checked: 3,
-      notices: Vec::new()
-    }
-  );
-  assert_eq!(hub.asked(), 1);
-  assert_eq!(
-    states(&rows),
-    [
-      ("pc-node".to_owned(), NodeState::Connected),
-      ("agent-a".to_owned(), NodeState::Connected),
-      ("alpha".to_owned(), NodeState::Connected),
-    ]
-  );
-  assert_eq!(
-    check_nodes(&rows, &machine, None).await.unwrap(),
-    Checked {
-      changed: false,
-      checked: 3,
-      notices: Vec::new()
-    }
-  );
-
-  hub.answer(StatusCode::OK, attached(&["alpha"]));
-  assert!(check_nodes(&rows, &machine, None).await.unwrap().changed);
-  assert_eq!(states(&rows)[1], ("agent-a".to_owned(), NodeState::Disconnected));
+fn states(store: &store::Store) -> Vec<(String, NodeState)> {
+  store.nodes().unwrap().into_iter().map(|node| (node.name, node.state)).collect()
 }
 
 #[tokio::test]
 async fn an_agent_its_hub_says_has_departed_leaves_the_list_and_is_told_apart_when_checked_alone() {
   let scratch = Scratch::new();
-  let hub = StoodHub::new(&["alpha"]).await;
+  let hub = StoodHub::new(&["agent_a", "alpha"]).await;
+  let store = store_on(&hub);
+  let machine = scratch.machine();
+
+  check_nodes(&store, &machine, None).await.unwrap();
+
   let mut status = attached(&["alpha"]);
   status["departed"] = json!([{ "name": "agent_a", "departedAt": 1 }]);
   hub.answer(StatusCode::OK, status);
-  let rows = Rows {
-    hubs: vec![Hub {
-      url: hub.url.clone(),
-      token_file: "~/.local/share/jake/hub.env".into(),
-    }],
-    nodes: Mutex::new(vec![jake_row("agent-a", &hub.url, "agent_a"), jake_row("alpha", &hub.url, "alpha")]),
-    ..Rows::default()
-  };
-  let machine = scratch.machine();
 
   assert_eq!(
     met(&machine, &jake_row("agent-a", &hub.url, "agent_a")).await,
     Met::new(NodeState::Disconnected, "the agent was uninstalled from its machine")
   );
   assert_eq!(
-    check_nodes(&rows, &machine, None).await.unwrap(),
+    check_nodes(&store, &machine, None).await.unwrap(),
     Checked {
       changed: true,
       checked: 1,
       notices: Vec::new()
     }
   );
-  assert_eq!(states(&rows), [("alpha".to_owned(), NodeState::Connected)]);
+  assert_eq!(states(&store), [("alpha".to_owned(), NodeState::Connected)]);
 }
 
 #[tokio::test]
 async fn a_pass_for_one_node_checks_that_one_alone() {
   let scratch = Scratch::new();
-  let hub = StoodHub::new(&["agent_a", "alpha"]).await;
-  let rows = Rows {
-    hubs: vec![Hub {
-      url: hub.url.clone(),
-      token_file: "~/.local/share/jake/hub.env".into(),
-    }],
-    nodes: Mutex::new(vec![ssh_row("pc-node", None), jake_row("agent-a", &hub.url, "agent_a")]),
-    ..Rows::default()
-  };
+  let hub = StoodHub::new(&["agent_a"]).await;
+  let store = store_on(&hub);
+
+  store
+    .add_node("pc-node", None, None, store::nodes::SshLogin::new("192.0.2.82", "someone"))
+    .unwrap();
+  store.add_agent(&hub.url, "agent_a").unwrap();
 
   assert_eq!(
-    check_nodes(&rows, &scratch.machine(), Some("agent-a")).await.unwrap(),
+    check_nodes(&store, &scratch.machine(), Some("agent-a")).await.unwrap(),
     Checked {
       changed: true,
       checked: 1,
@@ -482,7 +340,7 @@ async fn a_pass_for_one_node_checks_that_one_alone() {
     }
   );
   assert_eq!(
-    states(&rows),
+    states(&store),
     [("pc-node".to_owned(), NodeState::Unknown), ("agent-a".to_owned(), NodeState::Connected)]
   );
   assert!(scratch.logins().is_empty());
@@ -517,6 +375,7 @@ async fn a_pass_over_node_s_own_store_adds_the_hub_s_agents_and_writes_every_che
       notices: Vec::new()
     }
   );
+  assert_eq!(hub.asked(), 1);
 
   let nodes = store.nodes().unwrap();
   let read: Vec<(&str, NodeState)> = nodes.iter().map(|node| (node.name.as_str(), node.state)).collect();
@@ -527,7 +386,7 @@ async fn a_pass_over_node_s_own_store_adds_the_hub_s_agents_and_writes_every_che
       .iter()
       .all(|node| node.checked_at.is_some() && node.connected_at == node.checked_at)
   );
-  assert_eq!(node_check::check_row(&nodes[1]).jake(), Some((hub.url.as_str(), "agent_a")));
+  assert_eq!(node_check::rows::check_row(&nodes[1]).jake(), Some((hub.url.as_str(), "agent_a")));
   assert_eq!(
     check_nodes(&store, &scratch.machine(), None).await.unwrap(),
     Checked {
@@ -536,6 +395,10 @@ async fn a_pass_over_node_s_own_store_adds_the_hub_s_agents_and_writes_every_che
       notices: Vec::new()
     }
   );
+
+  hub.answer(StatusCode::OK, attached(&[]));
+  assert!(check_nodes(&store, &scratch.machine(), None).await.unwrap().changed);
+  assert_eq!(states(&store)[1], ("agent-a".to_owned(), NodeState::Disconnected));
 }
 
 // A hub node a person removed keeps its agent out of the list (docs/nodes.md, 「What a node is」): a pass

@@ -4,7 +4,6 @@
 use std::collections::BTreeMap;
 
 use reqwest::StatusCode;
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::rows::Hub;
@@ -20,22 +19,17 @@ const DESKTOP_VERSION_PREFIX: &str = "desktop-";
 /// What a hub said when asked which agents are attached to it, and which have departed — been
 /// uninstalled, which a hub tells apart from merely dropping — or what every node reached through it
 /// met when it could not be asked.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(untagged)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HubAnswer {
   Attached {
     agents: Vec<String>,
     // A hub that keeps no record of departures names none.
-    #[serde(default)]
     departed: Vec<String>,
     // The attached agents on a Windows host: those offering PowerShell and no Linux shell.
-    #[serde(default)]
     windows: Vec<String>,
     // The attached agents that are a desktop app's built-in agent rather than an installed one.
-    #[serde(default)]
     desktop: Vec<String>,
     // Each attached agent's machine fingerprint, where its hello carried one.
-    #[serde(default)]
     machines: BTreeMap<String, String>,
   },
   Failed(Met),

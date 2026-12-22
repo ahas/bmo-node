@@ -31,8 +31,8 @@ id = "node-client"
 command = "bun run --cwd packages/node-client check"
 
 [build]
-# The service and its command, the node check's own binary, the tunnel door, and the hosted tools' executables.
-binaries = ["bmo-node", "node-check", "llm-bridge", "node-exec-tool", "nodes-tool"]
+# The service and its command, the tunnel door, and the hosted tools' executables.
+binaries = ["bmo-node", "llm-bridge", "node-exec-tool", "nodes-tool"]
 
 # The node service's own deploy tree, and the shared data root its configuration and its own folder stand
 # under (docs/api.md, 「Configuration」; docs/store.md).

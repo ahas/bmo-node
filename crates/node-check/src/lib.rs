@@ -9,9 +9,6 @@ pub mod hub_files;
 pub mod pass;
 pub mod rows;
 pub mod ssh;
-mod store_rows;
-
-pub use store_rows::check_row;
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -19,10 +16,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub use policy::node_states::NodeState;
-use serde::{Deserialize, Serialize};
 
 /// What a check met: the state, and a line saying why where there is one to say.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Met {
   pub state: NodeState,
   pub detail: Option<String>,
@@ -54,7 +50,7 @@ impl Met {
 }
 
 /// One check's outcome as a row records it, `at` in seconds since the epoch.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NodeCheck {
   pub state: NodeState,
   pub detail: Option<String>,

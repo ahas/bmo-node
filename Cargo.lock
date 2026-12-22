@@ -1411,7 +1411,6 @@ dependencies = [
  "base64 0.22.1",
  "bmo-app-transport",
  "bmo-node-client",
- "clap",
  "dotenvy",
  "futures",
  "percent-encoding",
@@ -2441,7 +2440,6 @@ dependencies = [
  "bmo-node-client",
  "policy",
  "rusqlite",
- "serde_json",
  "url",
 ]
 

@@ -1,7 +1,7 @@
 //! A node row as a check reads it, and the target it describes.
 
 use policy::nodes::NodeKind;
-use serde::{Deserialize, Serialize};
+use store::nodes::Node;
 
 use crate::NodeState;
 
@@ -9,29 +9,37 @@ use crate::NodeState;
 pub const DEFAULT_SSH_PORT: u16 = 22;
 
 /// The parts of a node row a check reads, named as the store hands them.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NodeRow {
   pub name: String,
   pub kind: String,
-  #[serde(default)]
   pub host: Option<String>,
-  #[serde(default)]
   pub port: Option<u16>,
-  #[serde(default)]
   pub user: Option<String>,
-  #[serde(default)]
   pub key_path: Option<String>,
-  #[serde(default)]
   pub agent: Option<String>,
-  #[serde(default)]
   pub hub_url: Option<String>,
   /// A jake node's hub's token file.
-  #[serde(default)]
   pub token_file: Option<String>,
   pub state: NodeState,
-  #[serde(default)]
   pub detail: Option<String>,
+}
+
+/// A node as its check reads it.
+pub fn check_row(node: &Node) -> NodeRow {
+  NodeRow {
+    name: node.name.clone(),
+    kind: node.kind.name().to_owned(),
+    host: node.host.clone(),
+    port: node.port.and_then(|port| u16::try_from(port).ok()),
+    user: node.user.clone(),
+    key_path: node.key_path.clone(),
+    agent: node.agent.clone(),
+    hub_url: node.hub_url.clone(),
+    token_file: node.token_file.clone(),
+    state: node.state,
+    detail: node.detail.clone(),
+  }
 }
 
 /// An ssh node's login.
@@ -44,8 +52,7 @@ pub struct SshTarget {
 }
 
 /// A jake hub: where its control address is, and the file holding its token.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hub {
   pub url: String,
   pub token_file: String,
