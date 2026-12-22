@@ -4,7 +4,7 @@
 
 use bmo_node_client::ErrorCode;
 use policy::node_states::NodeState;
-use policy::nodes::{NodeKind, Ownership, is_account, is_monitored, is_node_name, personal_account};
+use policy::nodes::{NodeKind, Ownership, is_monitored, is_node_name};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use crate::{Result, Store, StoreError, now_seconds};
