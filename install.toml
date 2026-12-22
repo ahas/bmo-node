@@ -44,7 +44,7 @@ text = """
 listen = "127.0.0.1:{{port.node.server}}"
 token = "{{token.node.service}}"
 data_root = "{{data_root}}"
-scope_variable = "BMO_TURN_AGENT"
+scope_variable = "BMO_RUN_AGENT"
 
 [relations]
 url = "{{value.web.address}}"

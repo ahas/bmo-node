@@ -79,7 +79,7 @@ fn earlier(root: &Path) -> String {
 token = "service-token"
 data_root = "{root}"
 machine_label = "tester-box"
-scope_variable = "BMO_TURN_AGENT"
+scope_variable = "BMO_RUN_AGENT"
 monitored_accounts = ["1"]
 
 [owners]
