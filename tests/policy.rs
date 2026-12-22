@@ -1,7 +1,6 @@
 //! The node policy's files read as their types: every node state declared with its tone on a shared and on
-//! a personal node, the logins'
-//! options and how a login's end is read, the Windows sensor setup, what a node's name and kind may be, and
-//! which nodes the hardware monitor reads, and the callers a person's machine joins with.
+//! a personal node, the logins' options and how a login's end is read, what a node's name and kind may be,
+//! and which nodes the hardware monitor reads, and the callers a person's machine joins with.
 
 use policy::node_states::{NODE_STATES, NodeState, Ownership, StateTone, Tone};
 use policy::nodes::{NodeKind, PersonalCallers, is_monitored, is_node_name};
