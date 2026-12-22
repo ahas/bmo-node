@@ -5,6 +5,7 @@
 //! holds each machine's memory, kept beside its figures (「Who holds the memory」).
 
 pub mod chips;
+pub mod gpu;
 pub mod history;
 pub mod hub_exec;
 pub mod js;
@@ -15,6 +16,7 @@ pub mod once;
 pub mod probe;
 pub mod record;
 pub mod roads;
+pub mod sensors;
 pub mod series;
 pub mod storage;
 pub mod view;

@@ -9,8 +9,8 @@ use bmo_node_client::hardware::{MemorySamplePage, MemorySamplesQuery, ReadingPag
 use bmo_node_client::machines::{Machine, MachineChanges, MachinePage};
 use hardware::follow_tracking;
 use hardware::memory::{AskedSamples, read_samples};
-use hardware::probe::plausible_celsius;
 use hardware::record::Reader;
+use hardware::sensors::plausible_celsius;
 use hardware::series::{Asked, DEFAULT_SPAN_MS, ReadingsError, read_readings};
 
 use super::Shared;

@@ -4,7 +4,8 @@
 
 use std::collections::BTreeMap;
 
-use hardware::probe::{Fan, Gpu, Memory, Sensor, Snapshot, Watts};
+use hardware::gpu::Gpu;
+use hardware::probe::{Fan, Memory, Sensor, Snapshot, Watts};
 use hardware::record::{Reader, Writer};
 use hardware::series::{Asked, Band, Rows, live_reading, read_readings, reading_of};
 use hardware::storage::{StorageDevice, StorageVolume};

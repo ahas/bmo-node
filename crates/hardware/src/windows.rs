@@ -10,7 +10,8 @@ use base64::engine::general_purpose::STANDARD;
 use regex::Regex;
 
 use super::js::{parse_float, round, round_to, shown};
-use super::probe::{Fan, SPACES, Sensor, plausible_celsius};
+use super::probe::{Fan, SPACES, Sensor};
+use super::sensors::plausible_celsius;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct WindowsVolume {

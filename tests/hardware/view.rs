@@ -1,7 +1,8 @@
 //! One machine's reading as a screen draws it: each piece of hardware with its own use, fill, temperature,
 //! limit and power, and what the machine did not answer left unread.
 
-use hardware::probe::{CpuThread, Fan, Gpu, Memory, Sensor, ServiceCount, Snapshot, Watts};
+use hardware::gpu::Gpu;
+use hardware::probe::{CpuThread, Fan, Memory, Sensor, ServiceCount, Snapshot, Watts};
 use hardware::storage::{StorageDevice, StorageVolume};
 use hardware::view::hardware_view;
 use serde_json::{Value, json};

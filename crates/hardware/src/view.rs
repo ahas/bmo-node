@@ -10,8 +10,9 @@ use regex::Regex;
 use serde_json::{Map, Value};
 
 use super::chips::chip_view;
+use super::gpu::Gpu;
 use super::js::{figure, round, round_to};
-use super::probe::{Gpu, Memory, Sensor, ServiceCount, Snapshot, Watts};
+use super::probe::{Memory, Sensor, ServiceCount, Snapshot, Watts};
 use super::storage::{StorageDevice, is_drive_sensor};
 pub use bmo_node_client::hardware::{
   BoardView, CpuView, GpuView, HardwareView, MemoryView, ServicesView, StorageView, VolumeView,
