@@ -7,20 +7,18 @@
 //! on standard input and answered on standard output (bmo-pocket's `docs/api.md`, 「The call protocol」).
 
 use std::collections::BTreeSet;
-use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use bmo_node_client::nodes::{NewNode, Node, NodeChanges, NodeKind, NodeRemoveQuery, NodesQuery};
 use bmo_node_client::{CallError, NodeClient};
+pub use node_exec_tool::Answer;
 use node_exec_tool::approval::{Asked, Questions};
 use node_exec_tool::caller::{self, Agency, Judged, Owners, judge, judge_adding, judgement};
 use node_exec_tool::key::unit_key;
-use node_exec_tool::node_client;
-use node_server::config::Config;
 use node_server::relations::{MEMBER, Relations, is_service_subject, node_object};
+use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 /// The namespace the entries are shown under.
@@ -127,45 +125,6 @@ struct SetUser {
 #[serde(deny_unknown_fields)]
 struct Nothing {}
 
-/// The host's tool result: a person's reading first, and the route's answer for a program beside it.
-#[derive(Debug, Serialize)]
-pub struct Answer {
-  pub content: Vec<Value>,
-  #[serde(rename = "isError")]
-  pub is_error: bool,
-  #[serde(rename = "structuredContent", skip_serializing_if = "Option::is_none")]
-  pub structured: Option<Value>,
-}
-
-impl Answer {
-  fn said(text: String, structured: Value) -> Self {
-    Self {
-      content: vec![json!({ "type": "text", "text": text })],
-      is_error: false,
-      structured: Some(structured),
-    }
-  }
-
-  /// A refusal saying why in English, and the step past it.
-  pub fn refusal(why: impl Into<String>) -> Self {
-    Self {
-      content: vec![json!({ "type": "text", "text": why.into() })],
-      is_error: true,
-      structured: None,
-    }
-  }
-
-  /// The answer's text, as a person reads it.
-  pub fn text(&self) -> String {
-    self
-      .content
-      .iter()
-      .filter_map(|one| one.get("text").and_then(Value::as_str))
-      .collect::<Vec<_>>()
-      .join("\n")
-  }
-}
-
 /// What a call reaches: agency, which names the caller's account, the account service, whose relations judge it
 /// on the node, the node service, and the job service the approval is asked through. A part that could not be
 /// read is the reason a call needing it is refused, and where agency or the account service cannot be read no
@@ -186,25 +145,10 @@ impl Ground {
 
   /// As `read`, over the variables `environment` names in place of this process's own.
   pub fn read_in(data_root: &Path, environment: Vec<(String, String)>) -> Self {
-    let key = unit_key(data_root);
-    let config = Config::read(&data_root.join("env/node.toml"));
-    let owners = match &config {
-      Ok(config) => config
-        .relations()
-        .map(|relations| {
-          Owners::new(Relations {
-            key: key.clone(),
-            ..relations
-          })
-        })
-        .ok_or_else(|| {
-          "the node service's configuration names no account service to say who owns a node".to_owned()
-        }),
-      Err(why) => Err(why.clone()),
-    };
+    let (nodes, owners) = node_exec_tool::call::services(data_root, unit_key(data_root));
 
     Self {
-      nodes: config.and_then(|config| node_client(&config, key)),
+      nodes,
       agency: Agency::read_in(data_root, environment.clone()),
       owners,
       questions: Questions::read_in(data_root, environment),
@@ -225,32 +169,12 @@ impl Ground {
 
 /// The call this process was handed, answered on standard output.
 pub async fn run_call() -> ExitCode {
-  let mut raw = String::new();
+  node_exec_tool::call::run_call(async |handed: Handed, data_root| {
+    let ground = data_root.map_or_else(Ground::unrooted, Ground::read);
 
-  if let Err(why) = std::io::stdin().read_to_string(&mut raw) {
-    eprintln!("the call could not be read: {why}");
-    return ExitCode::FAILURE;
-  }
-
-  let answer = match serde_json::from_str::<Handed>(&raw) {
-    Ok(handed) => {
-      let ground = match std::env::var_os("BMO_DATA_DIR") {
-        Some(root) if !root.is_empty() => Ground::read(&PathBuf::from(root)),
-        _ => Ground::unrooted(),
-      };
-
-      answer(&handed, &ground).await
-    }
-    Err(why) => Answer::refusal(format!("the call does not read: {why}")),
-  };
-
-  match serde_json::to_string(&answer) {
-    Ok(text) if std::io::stdout().lock().write_all(text.as_bytes()).is_ok() => ExitCode::SUCCESS,
-    _ => {
-      eprintln!("the answer could not be written");
-      ExitCode::FAILURE
-    }
-  }
+    answer(&handed, &ground).await
+  })
+  .await
 }
 
 /// The question's words for a node's removal, which an approval must still read as it did.

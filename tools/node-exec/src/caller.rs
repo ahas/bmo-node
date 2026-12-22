@@ -15,7 +15,7 @@ use node_server::relations::{
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::key::unit_key;
+use crate::agency_env::{AgencyEnv, bearer};
 
 // Agency's control port where nothing names another (agency's docs/api.md, 「The control port」).
 const AGENCY_PORT: &str = "3220";
@@ -143,16 +143,8 @@ impl Agency {
 
   /// As `read`, over the variables `environment` names in place of this process's own.
   pub fn read_in(data_root: &Path, environment: Vec<(String, String)>) -> Result<Self, String> {
-    let file = data_root.join("env/agency.env");
-    let mut pairs: Vec<(String, String)> = match dotenvy::from_path_iter(&file) {
-      Ok(pairs) => pairs.filter_map(Result::ok).collect(),
-      Err(why) => return Err(format!("{} cannot be read: {why}", file.display())),
-    };
-
-    pairs.extend(environment);
-
-    let named =
-      |key: &str| pairs.iter().rev().find(|(name, _)| name == key).map(|(_, value)| value.clone());
+    let env = AgencyEnv::read(data_root, environment)?;
+    let named = |key: &str| env.named(key);
     let port = named("AGENCY_CONTROL_PORT").unwrap_or_else(|| AGENCY_PORT.to_owned());
     // The control token agency's configuration names: a variable, else the file one names. It is the bearer where
     // the data root holds no key, and the one a refusal of the key is retried under otherwise.
@@ -162,13 +154,10 @@ impl Agency {
         Some(path) => std::fs::read_to_string(&path)
           .map(|text| text.trim().to_owned())
           .map_err(|_| format!("agency's control token file {path} cannot be read")),
-        None => Err(format!("{} names no agency control token", file.display())),
+        None => Err(format!("{} names no agency control token", env.file.display())),
       },
     };
-    let (token, fallback) = match unit_key(data_root) {
-      Some(key) => (key, old.ok()),
-      None => (old?, None),
-    };
+    let (token, fallback) = bearer(data_root, old)?;
 
     Ok(Self::new(format!("http://127.0.0.1:{port}"), token).with_fallback(fallback))
   }

@@ -9,7 +9,7 @@ use std::time::Duration;
 use bmo_node_client::retry;
 use serde_json::{Value, json};
 
-use crate::key::unit_key;
+use crate::agency_env::{AgencyEnv, bearer};
 
 /// A question as the tool puts it: in the asker's name, to the person of the account named, where one is, and in
 /// these words.
@@ -64,34 +64,16 @@ impl Questions {
 
   /// As `read`, over the variables `environment` names in place of this process's own.
   pub fn read_in(data_root: &Path, environment: Vec<(String, String)>) -> Result<Self, String> {
-    let file = data_root.join("env/agency.env");
-    let mut pairs: Vec<(String, String)> = match dotenvy::from_path_iter(&file) {
-      Ok(pairs) => pairs.filter_map(Result::ok).collect(),
-      Err(why) => return Err(format!("{} cannot be read: {why}", file.display())),
-    };
+    let env = AgencyEnv::read(data_root, environment)?;
+    let base = env
+      .named("BMO_JOB_URL")
+      .ok_or_else(|| format!("{} names no job service", env.file.display()))?;
+    let old = env
+      .named("BMO_JOB_TOKEN")
+      .ok_or_else(|| format!("{} names no job service token", env.file.display()));
+    let (token, fallback) = bearer(data_root, old)?;
 
-    pairs.extend(environment);
-
-    let named =
-      |key: &str| pairs.iter().rev().find(|(name, _)| name == key).map(|(_, value)| value.clone());
-    let base = named("BMO_JOB_URL").ok_or_else(|| format!("{} names no job service", file.display()))?;
-    let old = named("BMO_JOB_TOKEN");
-    let (token, fallback) = match unit_key(data_root) {
-      Some(key) => (key, old),
-      None => (old.ok_or_else(|| format!("{} names no job service token", file.display()))?, None),
-    };
-
-    let http =
-      bmo_app_transport::apply(reqwest::Client::builder().timeout(Duration::from_secs(20)), base.as_str())
-        .build()
-        .expect("a client with no TLS always builds");
-
-    Ok(Self {
-      base: base.trim_end_matches('/').to_owned(),
-      token,
-      fallback: fallback.filter(|token| !token.is_empty()),
-      http,
-    })
+    Ok(Self::new(&base, &token).with_fallback(fallback))
   }
 
   /// The person asked the question, with the two choices given; `recommended`, one of them word for word, is the
