@@ -9,6 +9,7 @@ pub mod keys;
 mod loops;
 pub mod machines;
 pub mod relations;
+mod removal;
 pub mod reply;
 mod routes;
 pub mod settle;

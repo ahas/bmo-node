@@ -20,6 +20,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::hub_nodes::{self, HubNode};
 use crate::relations::{self, Relations, SYSTEM_ROOT, is_service_subject, node_object};
+use crate::removal::{self, RemovalError};
 use crate::views;
 
 /// The nouns `bmo` dispatches to this command, each marked `home`: both act on the node list the service
@@ -617,25 +618,35 @@ pub async fn nodes(
     }
     NodeCommand::Remove { name, leave } => {
       let node = known(store, &name)?;
-      let mut said = vec![];
+
+      if leave && node.kind == NodeKind::Ssh {
+        return Err(format!("{name} is an ssh node, which takes no leave: remove it without --leave"));
+      }
+
+      removal::remove(store, machine, relations, &node, leave)
+        .await
+        .map_err(|why| match why {
+          RemovalError::NoHub { agent, url } => format!(
+            "no hub is listed at {url}, so {agent} cannot be sent a leave: remove {name} without --leave"
+          ),
+          RemovalError::Leave(why) => {
+            format!("{why}; {name} stays listed: remove it without --leave once its agent is gone")
+          }
+          RemovalError::Relations(why) => {
+            format!(
+              "the relations written for the node {name} could not be cleared, so it stays listed: {why}"
+            )
+          }
+          RemovalError::Gone => format!("no node named {name}: node list shows the nodes there are"),
+          RemovalError::Store(why) => store_refusal(why),
+        })?;
+
+      let mut said = vec![format!("removed {name}")];
 
       match (node.kind, leave, node.agent.as_deref(), node.hub_url.as_deref()) {
         (NodeKind::Hub, true, Some(agent), Some(url)) => {
-          let hub = store
-            .hub_at(url)
-            .map_err(store_refusal)?
-            .ok_or_else(|| format!("no hub is listed at {url}, so {agent} cannot be sent a leave: remove {name} without --leave"))?;
-          let hub = node_check::rows::Hub {
-            url: hub.url,
-            token_file: hub.token_file,
-          };
-
-          node_check::hub::leave(machine, &hub, agent)
-            .await
-            .map_err(|why| format!("{why}; {name} stays listed: remove it without --leave once its agent is gone"))?;
           said.push(format!("sent {agent} a leave through {url}"));
         }
-        (NodeKind::Ssh, true, ..) => return Err(format!("{name} is an ssh node, which takes no leave: remove it without --leave")),
         (NodeKind::Hub, false, Some(agent), _) => said.push(format!(
           "{agent} was sent no leave, so it stays attached to its hub though {name} is off the list: register \
            it again with node add to bring its node back"
@@ -643,26 +654,6 @@ pub async fn nodes(
         _ => {}
       }
 
-      // The tuples this service wrote on the node's object go with it: its service users and the platform's own
-      // owner, so a name taken up again by another machine carries none of them over. The owners agency wrote
-      // for a person or a unit are agency's. Where the account service cannot be reached the removal is refused
-      // and the node stays listed with its relations whole (docs/nodes.md, 「Who reaches a node」).
-      if let Some(relations) = relations {
-        relations
-          .clear_node(&machine.http_to(&relations.check_address()), &name)
-          .await
-          .map_err(|why| {
-            format!(
-              "the relations written for the node {name} could not be cleared, so it stays listed: {why}"
-            )
-          })?;
-      }
-
-      if !store.remove_node(&name).map_err(store_refusal)? {
-        return Err(format!("no node named {name}: node list shows the nodes there are"));
-      }
-
-      said.insert(0, format!("removed {name}"));
       said
     }
     NodeCommand::SystemOwn(name) => {
