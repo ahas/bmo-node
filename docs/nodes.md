@@ -104,8 +104,7 @@ service's API (`docs/api.md`); nothing else keeps a list of its own.
 - **A hub node takes its ownership from its agent's name when it joins the list.** A person's machine is named
   by the invitation or the pairing that binds it to their account as `u<user>`, the account's id as a decimal
   number, or `u<user>-<tail>`; an agent whose name has that shape is `personal`, its account the number. Every
-  other hub node, and every ssh node, is `shared`. The stores made before ownership existed are given the same
-  reading of their hub nodes once.
+  other hub node, and every ssh node, is `shared`.
 - **The account is what a screen shows and filters by,** never who may reach the node: a run, a file
   transfer and every call of the hosted tools read the node's owners afresh each time (「Who reaches a node」,
   `docs/tools.md`, 「Who may run a command on which node」).

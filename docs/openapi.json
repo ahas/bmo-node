@@ -1866,7 +1866,7 @@
         "type": "string"
       },
       "Ownership": {
-        "description": "Whose a node is (docs/nodes.md, 「A node's ownership」): a machine of the platform, run for everyone, or one\nperson's own PC, which the hardware monitor never reads.",
+        "description": "Whose a node is (docs/nodes.md, 「A node's ownership」): a machine of the platform, run for everyone, or one\nperson's own PC, which the hardware monitor reads only where the node names whose account it is.",
         "enum": [
           "shared",
           "personal"

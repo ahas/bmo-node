@@ -60,10 +60,3 @@ together.
 - **No credential:** a row names where a key or a token is kept, never the key or the token.
 - **Nothing of another unit's:** a tunnel's state, and whatever another unit keeps of the nodes, are that
   unit's.
-
-## Moving in from the old archive
-
-The rows of the old archive's `nodes`, `node_hubs`, `hardware_samples`, `hardware_rollups` and the
-settings named above are moved into this store by the switch-over, which also stops the old service's
-recorder. This repository has no data-moving step of its own: a fresh store starts empty but for its
-seeded hub.

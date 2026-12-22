@@ -793,7 +793,7 @@ export interface components {
         NodeState: "connected" | "disconnected" | "auth" | "hostkey" | "unreachable" | "error" | "unknown";
         /**
          * @description Whose a node is (docs/nodes.md, 「A node's ownership」): a machine of the platform, run for everyone, or one
-         *     person's own PC, which the hardware monitor never reads.
+         *     person's own PC, which the hardware monitor reads only where the node names whose account it is.
          * @enum {string}
          */
         Ownership: "shared" | "personal";

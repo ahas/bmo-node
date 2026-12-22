@@ -252,7 +252,7 @@ impl Keys {
       .send(
         reqwest::Method::POST,
         "subjects",
-        Some(key),
+        key,
         &json!({ "relation": "owner", "object": object }),
       )
       .await?;
@@ -283,22 +283,17 @@ impl Keys {
     object: &str,
   ) -> Result<(), Failed> {
     self
-      .send(
-        method,
-        "",
-        Some(key),
-        &json!({ "subject": subject, "relation": "owner", "object": object }),
-      )
+      .send(method, "", key, &json!({ "subject": subject, "relation": "owner", "object": object }))
       .await
       .map(drop)
   }
 
-  // One call on the account service's relations, under the key where one is given.
+  // One call on the account service's relations, under the key.
   async fn send(
     &self,
     method: reqwest::Method,
     what: &str,
-    key: Option<&str>,
+    key: &str,
     body: &Value,
   ) -> Result<Value, Failed> {
     let token = std::fs::read_to_string(&self.relations.token_file).map_err(|_| {
@@ -316,11 +311,11 @@ impl Keys {
     let http = bmo_app_transport::apply(reqwest::Client::builder().no_proxy().timeout(WAIT), base)
       .build()
       .map_err(|why| Failed::refused(format!("no HTTP client: {why}")))?;
-    let mut ask = http.request(method, address).bearer_auth(token.trim()).json(body);
-
-    if let Some(key) = key {
-      ask = ask.header(CALLER_KEY, key);
-    }
+    let ask = http
+      .request(method, address)
+      .bearer_auth(token.trim())
+      .header(CALLER_KEY, key)
+      .json(body);
 
     let answer = ask
       .send()

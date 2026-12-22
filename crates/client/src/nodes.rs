@@ -35,7 +35,7 @@ impl NodeKind {
 }
 
 /// Whose a node is (docs/nodes.md, 「A node's ownership」): a machine of the platform, run for everyone, or one
-/// person's own PC, which the hardware monitor never reads.
+/// person's own PC, which the hardware monitor reads only where the node names whose account it is.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Ownership {

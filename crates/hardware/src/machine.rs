@@ -244,16 +244,6 @@ impl Limits {
       alert_disk_free_gb: store.machine_limit(MachineLimit::AlertDiskFreeGb)?,
     })
   }
-
-  pub fn defaults() -> Self {
-    let value = MachineLimit::default_value;
-
-    Self {
-      alert_memory_full_pct: value(MachineLimit::AlertMemoryFullPct),
-      alert_minutes: value(MachineLimit::AlertMinutes),
-      alert_disk_free_gb: value(MachineLimit::AlertDiskFreeGb),
-    }
-  }
 }
 
 /// The machine as read: what each scope and the largest processes hold, and no alert yet, which only the

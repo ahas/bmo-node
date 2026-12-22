@@ -106,12 +106,6 @@ impl Relations {
     format!("{}/relations/check", self.url.trim_end_matches('/'))
   }
 
-  /// The two relations that let an account have a run made or a file moved on a node: `member` and `admin` on a
-  /// node the platform owns, `owner` and `member` on any other.
-  pub fn serving(system: bool) -> [&'static str; 2] {
-    if system { [MEMBER, ADMIN] } else { [OWNER, MEMBER] }
-  }
-
   /// Whether `account` may have a run made or a file moved on `node`: on a node a person or a unit owns, it owns
   /// the node or stands among its service users; on a node the platform owns (`system`), it stands among its
   /// service users or is an administrator, as the account service answers it in one batched check, or why it

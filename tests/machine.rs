@@ -124,8 +124,9 @@ fn the_limits_are_the_store_s_rows_and_a_row_that_is_no_positive_number_is_the_d
   assert_eq!(
     Limits::read(&store).unwrap(),
     Limits {
+      alert_memory_full_pct: 10.0,
+      alert_minutes: 2.0,
       alert_disk_free_gb: 40.0,
-      ..Limits::defaults()
     }
   );
 }
