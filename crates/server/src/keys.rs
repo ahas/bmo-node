@@ -4,6 +4,7 @@
 //! the node's own object, `node/node:<name>`.
 
 use std::collections::BTreeSet;
+use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -116,6 +117,18 @@ impl Keys {
   /// The key this service calls the account service under, from the data root's `env/identity`.
   pub fn key(&self) -> Result<String, String> {
     bmo_chain::identity_key(&self.data_root, NAMESPACE)
+  }
+
+  /// The attachment of a service listening at `listening`, stated once the account service answers.
+  pub async fn attach(&self, listening: SocketAddr) -> Result<(), String> {
+    let token = std::fs::read_to_string(&self.relations.token_file).map_err(|_| {
+      format!(
+        "the account service's token file {} cannot be read",
+        self.relations.token_file.display()
+      )
+    })?;
+
+    crate::attach::announce(&self.relations.url, token.trim(), &self.key()?, listening, PAUSE).await
   }
 
   /// The relations of the design, read from the file compiled in.

@@ -557,6 +557,18 @@ async fn the_relations_of_the_design_stand_inside_this_service_s_namespace() {
   assert!(!lines.is_empty());
 
   for line in &lines {
+    // What it asks on another's object the account service judges (bmo-app-sdk's docs/attach.md).
+    if !line.object.starts_with("node/") {
+      assert_eq!(line.subject, "service:node", "{}", line.object);
+      continue;
+    }
+    // A line opened to a slot names the slot's facet as its subject.
+    if ["common/", "agency/", "receiver/", "approved:"]
+      .iter()
+      .any(|slot| line.subject.starts_with(slot))
+    {
+      continue;
+    }
     assert!(line.object.starts_with("node/"), "{} is outside the namespace", line.object);
     assert!(relations.contains(&line.relation.as_str()), "{} is no relation", line.relation);
     assert!(!line.why.trim().is_empty(), "{} has no why", line.object);

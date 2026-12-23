@@ -243,3 +243,91 @@ subject = "service:voice"
 relation = "viewer"
 object = "node/node:*"
 why = "The voice unit reads how the node it speaks on is reached."
+
+# What the core gives this service today, asked for by itself (bmo-app-sdk's docs/attach.md).
+
+[[relation]]
+subject = "service:node"
+relation = "member"
+object = "web/account-service:root"
+why = "node calls the account service under its own key"
+
+[[relation]]
+subject = "service:node"
+relation = "viewer"
+object = "web/account-model:root"
+why = "node reads the account model on a call that names no person"
+
+[[relation]]
+subject = "service:node"
+relation = "act_for"
+object = "web/user:*"
+why = "node acts for the people it names in Owner-Key"
+
+[[relation]]
+subject = "service:node"
+relation = "viewer"
+object = "receiver/person:*"
+why = "The unit reads the account a session holder acts for before it acts for them."
+
+[[relation]]
+subject = "service:node"
+relation = "viewer"
+object = "agency/route:nodes"
+why = "The node service asks who owns a node and who reaches it."
+
+[[relation]]
+subject = "service:node"
+relation = "viewer"
+object = "agency/route:person-nodes"
+why = "The node service reads the records of the people's nodes."
+
+[[relation]]
+subject = "service:node"
+relation = "editor"
+object = "brain/declaration:*"
+why = "The node unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
+
+[[relation]]
+subject = "service:node"
+relation = "editor"
+object = "job/item:*"
+why = "A node's hosted tool puts a question to the owner for an approval and reads its answer."
+
+[[relation]]
+subject = "service:node"
+relation = "editor"
+object = "job/service:root"
+why = "The question a node's tool asks names no item, so it and its replies are judged on the service."
+
+# What it opens to whoever asks for a slot it fills.
+
+[[relation]]
+subject = "agency/machines:list"
+relation = "viewer"
+object = "node/list:nodes"
+why = "The machines are listed and registered."
+
+[[relation]]
+subject = "agency/machines:list"
+relation = "editor"
+object = "node/list:nodes"
+why = "The machines are listed and registered."
+
+[[relation]]
+subject = "agency/machines:login"
+relation = "viewer"
+object = "node/node:*"
+why = "How to log in to a machine is read."
+
+[[relation]]
+subject = "approved:agency/machines:run"
+relation = "editor"
+object = "node/node:*"
+why = "Commands run and files move on a machine."
+
+[[relation]]
+subject = "approved:agency/machines:person"
+relation = "act_for"
+object = "node/user:*"
+why = "A run is made for the person whose machine it is."

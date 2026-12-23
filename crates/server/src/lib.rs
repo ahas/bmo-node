@@ -1,5 +1,6 @@
 //! The node service: its routes, its loops and the `bmo-node` command (docs/api.md).
 
+pub mod attach;
 pub mod cli;
 pub mod config;
 pub mod events;

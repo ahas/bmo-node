@@ -235,6 +235,14 @@ async fn serve(config: Config) -> Result<(), String> {
   let stop = told_to_stop().map_err(|why| format!("could not take the stop signals: {why}"))?;
   let _loops = start(service.clone())?;
 
+  if let (Some(keys), Ok(listening)) = (service.keys.clone(), listener.local_addr()) {
+    tokio::spawn(async move {
+      if let Err(why) = keys.attach(listening).await {
+        eprintln!("bmo-node: the attachment was not stated: {why}");
+      }
+    });
+  }
+
   let drain = config.drain();
 
   match stop::serve(listener, service, stop, drain).await.map_err(|why| why.to_string())? {

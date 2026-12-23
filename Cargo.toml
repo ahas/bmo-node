@@ -24,6 +24,8 @@ license = "MIT"
 [workspace.dependencies]
 axum = { version = "0.8.9", features = ["macros", "multipart", "ws"] }
 base64 = "0.22.1"
+# The client the service states its attachment through.
+bmo-app-attach = { path = "../../base/app-sdk/crates/attach" }
 # The base library the road between units of one machine is taken by: the socket beside a port.
 bmo-app-transport = { path = "../../base/app-sdk/crates/transport" }
 # The account service's relations and caller checks, as the base's chain client asks them.

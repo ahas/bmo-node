@@ -13,6 +13,8 @@ test = false
 
 [dependencies]
 axum.workspace = true
+# The client the service states its attachment through.
+bmo-app-attach.workspace = true
 # The road a unit of this machine is answered on and answered by: the socket beside its own port.
 bmo-app-transport = { workspace = true, features = ["serve"] }
 # What the account service says of the unit behind a key, and the relations this service declares there.
