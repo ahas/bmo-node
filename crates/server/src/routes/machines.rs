@@ -4,7 +4,7 @@
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::Path;
-use axum::http::Uri;
+use axum::http::{HeaderMap, Uri};
 use bmo_node_client::hardware::{MemorySamplePage, MemorySamplesQuery, ReadingPage, ReadingsQuery};
 use bmo_node_client::machines::{Machine, MachineChanges, MachinePage};
 use hardware::follow_tracking;
@@ -14,24 +14,44 @@ use hardware::sensors::plausible_celsius;
 use hardware::series::{Asked, DEFAULT_SPAN_MS, ReadingsError, read_readings};
 
 use super::Shared;
+use crate::console;
 use crate::machines::{Read, every, known, machine, publish_changed};
 use crate::reply::{Answer, Reply, body, query};
 
-pub async fn list(service: Shared) -> Answer<MachinePage> {
+/// A machine as a screen is answered it: without the processes its standing names.
+fn shown(machine: Machine, headers: &HeaderMap) -> Machine {
+  if console::screen_role(headers).is_none() {
+    return machine;
+  }
+
+  Machine {
+    standing: None,
+    ..machine
+  }
+}
+
+pub async fn list(service: Shared, headers: HeaderMap) -> Answer<MachinePage> {
   let mut items = Vec::new();
 
   for one in every(&service)? {
-    items.push(machine(&service, one, Read::Recorded).await?);
+    items.push(shown(machine(&service, one, Read::Recorded).await?, &headers));
   }
 
   Ok(Json(MachinePage::whole(items)))
 }
 
-pub async fn one(service: Shared, Path(name): Path<String>) -> Answer<Machine> {
-  Ok(Json(machine(&service, known(&service, &name)?, Read::Now).await?))
+pub async fn one(service: Shared, Path(name): Path<String>, headers: HeaderMap) -> Answer<Machine> {
+  let read = machine(&service, known(&service, &name)?, Read::Now).await?;
+
+  Ok(Json(shown(read, &headers)))
 }
 
-pub async fn change(service: Shared, Path(name): Path<String>, bytes: Bytes) -> Answer<Machine> {
+pub async fn change(
+  service: Shared,
+  Path(name): Path<String>,
+  headers: HeaderMap,
+  bytes: Bytes,
+) -> Answer<Machine> {
   let asked: MachineChanges = body(&bytes)?;
 
   if let Some(Some(limit)) = asked.cpu_limit
@@ -55,7 +75,9 @@ pub async fn change(service: Shared, Path(name): Path<String>, bytes: Bytes) -> 
     publish_changed(&service, &named.name).await?;
   }
 
-  Ok(Json(machine(&service, named, Read::Now).await?))
+  let changed = machine(&service, named, Read::Now).await?;
+
+  Ok(Json(shown(changed, &headers)))
 }
 
 pub async fn readings(service: Shared, Path(name): Path<String>, uri: Uri) -> Answer<ReadingPage> {

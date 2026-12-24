@@ -735,4 +735,27 @@ async fn a_screen_that_is_not_the_administrators_changes_no_node_and_removes_non
     .header("owner-role", "member");
   let page: Value = call.send().await.unwrap().json().await.unwrap();
   assert!(page["items"].as_array().unwrap().iter().all(|node| node["address"] == ""), "{page}");
+
+  let reach = stand
+    .client
+    .patch(format!("{}/nodes/lab", stand.base))
+    .bearer_auth(TOKEN)
+    .header("owner-role", "administrator");
+  let refused = reach.json(&json!({ "host": "other.invalid" })).send().await.unwrap();
+  assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+
+  let call = stand
+    .client
+    .get(format!("{}/machines", stand.base))
+    .bearer_auth(TOKEN)
+    .header("owner-role", "member");
+  let machines: Value = call.send().await.unwrap().json().await.unwrap();
+  assert!(
+    machines["items"]
+      .as_array()
+      .unwrap()
+      .iter()
+      .all(|machine| machine["standing"].is_null()),
+    "{machines}"
+  );
 }

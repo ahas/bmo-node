@@ -498,7 +498,8 @@ The install writes `env/node.toml` only where it does not stand, so an install m
 - A call carrying `Owner-Role` is a screen's: it reaches `GET /viewer`, `/nodes`, `/machines` and a machine's
   readings, and `PATCH` of a machine; `PATCH` and `DELETE` of a node for `administrator` alone. Any other is `403`
   `forbidden`. A node is answered it without how it is reached, its role, callers or check detail, and a screen
-  changes its `label`, `ownership` and `account` alone.
+  changes its `label`, `ownership` and `account` alone. A
+  machine is answered it without its `standing`.
 - `GET /viewer` answers `{"administrator": bool}`, whether the screen asking is the administrator's.
 - The panels read the accounts' names from the console's `GET /api/users`.
 - Its attachment states the console section `monitor`, whose write a machine's change asks.
