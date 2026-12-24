@@ -489,6 +489,20 @@ The install writes `env/node.toml` only where it does not stand, so an install m
   folder 700. Each name copied is printed, never a value; a machine with no `env/testbed.env` copies nothing.
   `--dry-run` prints the names it would copy and changes nothing.
 
+## The console face
+
+- The service serves a console bundle (bmo-ui's `docs/console-bundles.md`) with three panels: the machines and, for
+  the administrator, the node list on the console's `monitor-tab`, and one machine on `monitor-item`.
+  `GET /console-manifest` and the files under `/console/`, built from `client/` into `client/dist` of its release,
+  are answered to the service's token or the key of a unit holding `editor` on `node/console:root`.
+- A call carrying `Owner-Role` is a screen's: it reaches `GET /viewer`, `/nodes`, `/machines` and a machine's
+  readings, and `PATCH` of a machine; `PATCH` and `DELETE` of a node for `administrator` alone. Any other is `403`
+  `forbidden`. A node is answered it without how it is reached, its role, callers or check detail, and a screen
+  changes its `label`, `ownership` and `account` alone.
+- `GET /viewer` answers `{"administrator": bool}`, whether the screen asking is the administrator's.
+- The panels read the accounts' names from the console's `GET /api/users`.
+- Its attachment states the console section `monitor`, whose write a machine's change asks.
+
 ## Who may call
 
 - **The service's design is `relations.toml`,** at the repository's root and compiled into the binary: each

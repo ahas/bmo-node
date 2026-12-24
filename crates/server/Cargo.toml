@@ -12,6 +12,7 @@ path = "src/main.rs"
 test = false
 
 [dependencies]
+async-trait.workspace = true
 axum.workspace = true
 # The client the service states its attachment through.
 bmo-app-attach.workspace = true
@@ -19,6 +20,7 @@ bmo-app-attach.workspace = true
 bmo-app-transport = { workspace = true, features = ["serve"] }
 # What the account service says of the unit behind a key, and the relations this service declares there.
 bmo-chain.workspace = true
+bmo-console-face.workspace = true
 bmo-node-client = { path = "../client" }
 bmo-node-plugin = { path = "../plugin" }
 chrono.workspace = true

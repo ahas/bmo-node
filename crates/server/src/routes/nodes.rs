@@ -4,7 +4,7 @@
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::Path;
-use axum::http::{StatusCode, Uri};
+use axum::http::{HeaderMap, StatusCode, Uri};
 use bmo_node_client::nodes::{
   NewNode, Node, NodeChanges, NodeCheck, NodeCheckAsk, NodePage, NodeRemoveQuery, NodesQuery, RunningWork,
   Target,
@@ -14,6 +14,7 @@ use store::nodes::{DEFAULT_LOGIN_SHELL, DEFAULT_SSH_PORT, NodeChanges as StoreCh
 
 use super::{Shared, node, settle};
 use crate::Service;
+use crate::console;
 use crate::hub_nodes::{self, HubNode};
 use crate::removal::{self, RemovalError};
 use crate::reply::{Answer, Done, Made, Reply, body, query};
@@ -53,10 +54,34 @@ fn page(nodes: Vec<Node>, asked: NodesQuery) -> Result<NodePage, Reply> {
   })
 }
 
-pub async fn list(service: Shared, uri: Uri) -> Answer<NodePage> {
-  let asked: NodesQuery = query(&uri)?;
+/// A node as a screen is answered it: what the panels draw, without how it is reached, who may run on it or what
+/// its checks said.
+fn for_screen(node: Node) -> Node {
+  Node {
+    hub_id: None,
+    agent_name: None,
+    machine: None,
+    address: String::new(),
+    credential: None,
+    role: None,
+    callers: Vec::new(),
+    detail: None,
+    checked_at: None,
+    connected_at: None,
+    up: false,
+    ..node
+  }
+}
 
-  Ok(Json(page(all(&service)?, asked)?))
+pub async fn list(service: Shared, headers: HeaderMap, uri: Uri) -> Answer<NodePage> {
+  let asked: NodesQuery = query(&uri)?;
+  let mut answered = page(all(&service)?, asked)?;
+
+  if console::screen_role(&headers).is_some() {
+    answered.items = answered.items.into_iter().map(for_screen).collect();
+  }
+
+  Ok(Json(answered))
 }
 
 pub async fn one(service: Shared, Path(name): Path<String>) -> Answer<Node> {
@@ -130,8 +155,27 @@ pub async fn create(service: Shared, bytes: Bytes) -> Made<Node> {
   Ok((StatusCode::CREATED, Json(service.node_view(&node, store::now_seconds()))))
 }
 
-pub async fn change(service: Shared, Path(name): Path<String>, bytes: Bytes) -> Answer<Node> {
+pub async fn change(
+  service: Shared,
+  Path(name): Path<String>,
+  headers: HeaderMap,
+  bytes: Bytes,
+) -> Answer<Node> {
   let asked: NodeChanges = body(&bytes)?;
+  let screen = console::screen_role(&headers).is_some();
+  let reach = asked.role.is_some()
+    || asked.host.is_some()
+    || asked.user.is_some()
+    || asked.port.is_some()
+    || asked.key_path.is_some()
+    || asked.shell.is_some();
+
+  if screen && reach {
+    return Err(Reply::new(
+      ErrorCode::Forbidden,
+      "a screen changes a node's label, ownership and account alone",
+    ));
+  }
   let changes = StoreChanges {
     label: asked.label,
     role: asked.role,
@@ -149,10 +193,12 @@ pub async fn change(service: Shared, Path(name): Path<String>, bytes: Bytes) -> 
 
   // A run already on the node goes on on the login it went out on; this service keeps no run past its answer,
   // so every change says the branch any such run takes (docs/api.md, 「Nodes」).
-  Ok(Json(Node {
+  let changed = Node {
     running_work: Some(RunningWork::RunToEnd),
     ..service.node_view(&node, store::now_seconds())
-  }))
+  };
+
+  Ok(Json(if screen { for_screen(changed) } else { changed }))
 }
 
 pub async fn remove(service: Shared, Path(name): Path<String>, uri: Uri) -> Done {

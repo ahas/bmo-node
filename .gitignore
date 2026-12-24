@@ -1,4 +1,8 @@
 /target
+/client/node_modules
+/client/dist/
+/client/.nuxt/
+/client/.output/
 /packages/node-client/node_modules
 .placed/
 .graph/

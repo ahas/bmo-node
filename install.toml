@@ -14,7 +14,7 @@ what = "Builds the service, the tunnel door and the hosted tool; the Rust toolch
 [[needs]]
 build = true
 program = "bun"
-what = "Runs the TypeScript client's check; the Bun runtime from https://bun.sh."
+what = "Builds the console bundle at every release and runs the TypeScript client's check; the Bun runtime from https://bun.sh."
 
 [[needs]]
 program = "ssh"
@@ -50,16 +50,6 @@ scope_variable = "BMO_RUN_AGENT"
 url = "{{value.web.address}}"
 token_file = "{{data_root}}/env/web.token"
 """
-
-[[line]]
-file = "env/web-console.env"
-key = "NODE_ADDRESS"
-value = "http://127.0.0.1:{{port.node.server}}"
-
-[[line]]
-file = "env/web-console.env"
-key = "NODE_TOKEN"
-value = "{{token.node.service}}"
 
 # The jake hub this machine runs is listed, so every agent attached to it joins the node list. The hub's file is
 # its own, ~/.local/share/jake/hub.env, whose JAKE_CONTROL_PORT and JAKE_CONTROL_TOKEN lines name its control API;

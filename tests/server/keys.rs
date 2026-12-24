@@ -710,3 +710,29 @@ async fn a_node_whose_owner_is_refused_keeps_no_other_node_from_its_own() {
   assert!(failed.why.contains(&refused), "{}", failed.why);
   assert_eq!(stage.account.lock().unwrap().owners[&other].len(), 1);
 }
+
+#[tokio::test]
+async fn a_screen_that_is_not_the_administrators_changes_no_node_and_removes_none() {
+  let stand = Stand::default().up().await;
+  let status = async |role: &str, method: Method, path: &str| {
+    let call = stand.client.request(method, format!("{}{path}", stand.base));
+    let call = call.bearer_auth(TOKEN).header("owner-role", role).json(&json!({ "label": "renamed" }));
+    call.send().await.unwrap().status()
+  };
+
+  for method in [Method::PATCH, Method::DELETE] {
+    assert_eq!(status("member", method.clone(), "/nodes/pc-four").await, StatusCode::FORBIDDEN);
+    assert_ne!(status("administrator", method, "/nodes/pc-four").await, StatusCode::FORBIDDEN);
+  }
+  assert_eq!(status("administrator", Method::POST, "/node-checks").await, StatusCode::FORBIDDEN);
+
+  let ssh = json!({ "name": "lab", "host": "lab.invalid", "user": "tester" });
+  stand.create("/nodes", ssh).await;
+  let call = stand
+    .client
+    .get(format!("{}/nodes", stand.base))
+    .bearer_auth(TOKEN)
+    .header("owner-role", "member");
+  let page: Value = call.send().await.unwrap().json().await.unwrap();
+  assert!(page["items"].as_array().unwrap().iter().all(|node| node["address"] == ""), "{page}");
+}

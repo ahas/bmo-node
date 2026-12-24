@@ -22,6 +22,10 @@ edition = "2024"
 license = "MIT"
 
 [workspace.dependencies]
+# The console face's question of whether a key is the console's is an async trait.
+async-trait = "0.1.92"
+# The console face: the manifest, the bundle's files and their guard, by bmo-ui's console plugin contract.
+bmo-console-face = { path = "../../base/chat/console-face" }
 axum = { version = "0.8.9", features = ["macros", "multipart", "ws"] }
 base64 = "0.22.1"
 # The client the service states its attachment through.

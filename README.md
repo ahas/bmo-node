@@ -22,6 +22,7 @@ The version is the set's, read off the git tags when a build is made (`docs/api.
 
 | Folder | Holds |
 |---|---|
+| `client/` | The console bundle the service serves: the machines' panels |
 | `crates/` | The Rust crates: the client, the harness plugin, the policy files, the store, the node check, the hardware monitor, the tunnel door and the server binary |
 | `deploy/` | The service units, `bmo-node.service` and `bmo-llm-bridge.service` |
 | `docs/` | The canonical documents, and `openapi.json`, the contract the clients are generated from |

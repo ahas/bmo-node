@@ -1,0 +1,15 @@
+{
+  "name": "node",
+  "title": "node.screen",
+  "icon": "i-material-symbols-monitor-heart-outline",
+  "screenPath": "/node",
+  "serviceName": "node",
+  "apiPrefix": "/",
+  "role": "member",
+  "entry": false,
+  "panels": [
+    { "place": "monitor-tab", "name": "devices", "title": "node.label.tab_devices", "icon": "i-material-symbols-computer-outline" },
+    { "place": "monitor-tab", "name": "nodes", "title": "node.label.tab_nodes", "icon": "i-material-symbols-dns-outline", "role": "administrator" },
+    { "place": "monitor-item", "name": "machine", "title": "node.screen", "icon": "i-material-symbols-computer-outline" }
+  ]
+}

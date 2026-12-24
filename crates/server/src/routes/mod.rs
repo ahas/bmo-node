@@ -11,18 +11,20 @@ mod stream;
 
 use std::sync::Arc;
 
-use axum::Router;
 use axum::extract::{MatchedPath, Request, State};
-use axum::http::header;
+use axum::http::{HeaderMap, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
+use axum::{Json, Router};
 use bmo_node_client::ErrorCode;
+use serde_json::{Value, json};
 use store::nodes::Node;
 use subtle::ConstantTimeEq;
 
 use self::admission::{Caller, judged, known};
 use crate::Service;
+use crate::console;
 use crate::keys;
 use crate::reply::Reply;
 
@@ -48,6 +50,7 @@ enum Bearer {
 pub fn router(service: Arc<Service>) -> Router {
   Router::new()
     .route("/health", get(stream::health))
+    .route("/viewer", get(viewer))
     .route("/events", get(stream::events))
     .route("/nodes", get(nodes::list).post(nodes::create))
     .route("/nodes/{nodeName}", get(nodes::one).patch(nodes::change).delete(nodes::remove))
@@ -65,6 +68,11 @@ pub fn router(service: Arc<Service>) -> Router {
     .method_not_allowed_fallback(no_route)
     .layer(middleware::from_fn_with_state(service.clone(), bearer))
     .with_state(service)
+}
+
+/// Whether the screen asking is the administrator's, which its panels draw the node's changes for.
+async fn viewer(headers: HeaderMap) -> Json<Value> {
+  Json(json!({ "administrator": console::screen_role(&headers) == Some(true) }))
 }
 
 async fn no_route() -> Reply {
@@ -96,6 +104,13 @@ async fn bearer(State(service): Shared, mut request: Request, next: Next) -> Res
     return Reply::new(ErrorCode::Unauthorized, "the token is missing or wrong").into_response();
   };
   let route = request.extensions().get::<MatchedPath>().map(|path| path.as_str().to_owned());
+
+  if let Some(administrator) = console::screen_role(request.headers())
+    && !console::screen_route(request.method(), route.as_deref().unwrap_or_default(), administrator)
+  {
+    return Reply::new(ErrorCode::Forbidden, "no screen of this role makes this call").into_response();
+  }
+
   let as_caller = route.as_deref().is_some_and(|route| AS_CALLER.contains(&route));
 
   match (as_caller, bearer) {

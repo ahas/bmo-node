@@ -21,6 +21,7 @@ bmo 的节点服务:管理从这里可以到达的机器,以及关于这些机�
 
 | 文件夹 | 内容 |
 |---|---|
+| `client/` | 服务提供的控制台包：机器面板 |
 | `crates/` | Rust crate:客户端、harness 插件、策略文件、存储、节点检查、硬件监控、隧道入口和服务器二进制 |
 | `deploy/` | 服务单元 `bmo-node.service` 和 `bmo-llm-bridge.service` |
 | `docs/` | 权威文档,以及生成客户端所依据的契约 `openapi.json` |

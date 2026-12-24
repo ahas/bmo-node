@@ -14,7 +14,7 @@ dir = "tools"
 
 [check]
 quick = ["layout", "dependencies", "cargo-profile", "shared-versions", "personal-data"]
-base_libraries = ["bmo-app-attach", "bmo-app-transport", "bmo-chain", "bmo-chat", "bmo-chat-client", "bmo-ui"]
+base_libraries = ["bmo-app-attach", "bmo-app-transport", "bmo-chain", "bmo-chat", "bmo-chat-client", "bmo-console-face", "bmo-ui"]
 
 # The repository whose root holds the shared versions the manifests and the lock hold to.
 [check.shared_versions]
@@ -48,6 +48,16 @@ health = "~/.local/share/bmo-node/deploy/bin/bmo-node --config ~/.local/share/bm
 
 # The key this service calls the account service under and is judged by, made once in the data root's env/identity/ and
 # left as it stands where it exists.
+[[deploy.step]]
+id = "console-bundle"
+phase = "before-flip"
+command = '''
+set -eu
+cd client
+bun install --frozen-lockfile
+bun run bundle
+'''
+
 [[deploy.step]]
 id = "identity"
 phase = "before-flip"
@@ -128,4 +138,5 @@ brain="$HOME/.local/share/bmo-brain/deploy/bin/bmo-brain"
 # units and the brain holder, and the hosted tools' manifests, schemas and manuals without their crates' sources. The
 # probes, the policy files and the store's baseline are compiled into the binaries, so nothing else is read.
 [artifact]
+keep = ["client/dist"]
 drop = ["tools/node-exec/src", "tools/node-exec/Cargo.toml", "tools/nodes/src", "tools/nodes/Cargo.toml"]

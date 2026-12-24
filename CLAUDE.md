@@ -11,7 +11,7 @@ which job a process serves, whether a launch goes ahead and what the chat agent 
 - **A document is optional.** Where one is written, it states concise structural facts and goals only, as
   "feature A works through B"; an existing one that says far more may be cut down to that.
 - **No other service's code.** Among other repositories only the base libraries `bmo-app-attach`, `bmo-app-transport`,
-  `bmo-chain`, `bmo-chat`, `bmo-chat-client` and `bmo-ui` may be depended on or imported; the testbed's `dependencies` check
+  `bmo-chain`, `bmo-chat`, `bmo-chat-client`, `bmo-console-face` and `bmo-ui` may be depended on or imported; the testbed's `dependencies` check
   fails on any other. Another unit reaches the service through its API, on the road the transport gives it,
   and the service tells a consumer something by publishing an event, never by calling it.
 - **A variation belongs to its member.** A value that differs per connection type, road or machine is
@@ -54,6 +54,8 @@ which job a process serves, whether a launch goes ahead and what the chat agent 
   - `llm-bridge`: the tunnel door (`docs/llm-bridge.md`).
   - `server`: the `bmo-node` binary: the routes, the loops and the command (`docs/api.md`).
 - `packages/node-client`: the TypeScript client, generated from `docs/openapi.json`.
+- `client/`: the console bundle the service serves: the machines' panels. Its word packs under `client/i18n` are the
+  one place words in another language stand.
 - `docs/`: the documents, and `openapi.json`, the contract the clients are generated from.
 - `deploy/`: the service units, `bmo-node.service` and `bmo-llm-bridge.service`.
 - `tools/node-exec`: the hosted tool that runs a command on a node, its manifest, schemas and manual beside

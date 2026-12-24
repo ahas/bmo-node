@@ -221,6 +221,8 @@ async fn serve(config: Config) -> Result<(), String> {
   let service = Arc::new(
     Service::new(store, config.token.clone(), data_root, config.machine_label.clone())?
       .with_scope_variable(config.scope_variable.clone())
+      // The bundle stands in the release the binary's `bin/` is part of.
+      .with_console(std::env::current_exe().ok().and_then(|exe| Some(exe.canonicalize().ok()?.parent()?.parent()?.join("client/dist"))))
       .with_callers(callers, config.relations()),
   );
   let listener = tokio::net::TcpListener::bind(&config.listen)

@@ -22,6 +22,12 @@ why = "The console reads every machine's hardware and changes a machine."
 
 [[relation]]
 subject = "service:web"
+relation = "editor"
+object = "node/console:root"
+why = "The console is the unit whose screens the console face guards; no other unit holds this."
+
+[[relation]]
+subject = "service:web"
 relation = "viewer"
 object = "node/stream:events"
 why = "The console reads the node events for its screens."

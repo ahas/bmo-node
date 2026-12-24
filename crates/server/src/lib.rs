@@ -3,6 +3,7 @@
 pub mod attach;
 pub mod cli;
 pub mod config;
+pub mod console;
 pub mod events;
 pub mod here;
 pub mod hub_nodes;
@@ -68,6 +69,8 @@ pub struct Service {
   /// The account service as it judges the units that call under a key and keeps each node's owner, where the
   /// configuration names it.
   pub keys: Option<Keys>,
+  /// The folder of the built console bundle; none where the service serves no console face.
+  pub console: Option<PathBuf>,
   /// The OpenSSH, the home and the HTTP client a check runs with.
   pub machine: node_check::Machine,
   /// The road a machine is read over.
@@ -108,6 +111,7 @@ impl Service {
       callers: Vec::new(),
       relations: None,
       keys: None,
+      console: None,
       machine: node_check::Machine::local(),
       road: Hands::default().stream,
       store,
@@ -120,6 +124,12 @@ impl Service {
       once: Mutex::new(HashMap::new()),
       seen: Mutex::new(seen),
     })
+  }
+
+  /// The service serving a console the bundle built in `folder`.
+  pub fn with_console(mut self, folder: Option<PathBuf>) -> Self {
+    self.console = folder;
+    self
   }
 
   /// The service reading each process's scope from the variable named.
@@ -221,5 +231,16 @@ fn node_views(store: &Store, here: &ThisMachine) -> store::Result<BTreeMap<Strin
 
 /// The service's routes over its parts.
 pub fn app(service: Arc<Service>) -> Router {
-  routes::router(service)
+  // The face guards itself, so it stands outside the routes' bearer.
+  let face = service.console.as_deref().and_then(|folder| {
+    console::face(folder, &service.token, service.keys.as_ref())
+      .inspect_err(|why| eprintln!("bmo-node: the console face is not served: {why}"))
+      .ok()
+  });
+  let routes = routes::router(service);
+
+  match face {
+    Some(face) => routes.merge(face.router()),
+    None => routes,
+  }
 }
