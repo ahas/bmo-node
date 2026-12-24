@@ -24,3 +24,9 @@ capabilities = ["room.tools"]
 [entry.bundle."node.exec"]
 shown = ["node", "account", "command", "shell", "cwd", "env", "distro", "secrets"]
 required = ["command"]
+
+# What the run lines take of this tool (bmo-pocket's `docs/api.md`, 「`[[line]]`」): a run of the worker line holds
+# the capability that opens the node command on the nodes its account owns.
+[[line]]
+name = "worker"
+capabilities = ["node.exec"]
