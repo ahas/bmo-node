@@ -12,12 +12,12 @@ use store::Store;
 // As a node's run prints it: the first process a unit's, the third with none and a name holding a space.
 const LOOK: &str = "@@procmem
 43314068 223448 2226456 798408 engine.service engine-host
-85508 12 1877444 2308187 bmo-voice-server.service python
+85508 12 1877444 2308187 tester-server.service python
 2048 0 0 42 - tmux: server
 not a process
 @@unitmem
 53688296 40548688 4661536 9173252 3630972 engine.service
-15536076 15252 13148328 13168248 2255772 bmo-voice-server.service
+15536076 15252 13148328 13168248 2255772 tester-server.service
 not a unit
 ";
 
@@ -64,7 +64,7 @@ fn a_look_names_each_process_and_each_unit_with_what_the_unit_is_charged_and_no_
       .collect::<Vec<_>>(),
     [
       (798408, "engine-host", Some("engine.service")),
-      (2308187, "python", Some("bmo-voice-server.service")),
+      (2308187, "python", Some("tester-server.service")),
       (42, "tmux: server", None),
     ]
   );
@@ -76,7 +76,7 @@ fn a_look_names_each_process_and_each_unit_with_what_the_unit_is_charged_and_no_
   let unit = &units[1];
 
   assert_eq!(units.len(), 2);
-  assert_eq!(unit.unit, "bmo-voice-server.service");
+  assert_eq!(unit.unit, "tester-server.service");
   assert_eq!((unit.anon_mb, unit.shmem_mb, unit.file_mb, unit.swap_mb), (15, 12840, 12860, 2203));
   assert_eq!(unit.current_mb, 15172 - 2203);
 }

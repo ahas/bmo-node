@@ -417,62 +417,6 @@ async fn an_owner_the_agency_records_passes_where_the_unit_holds_the_node_and_ac
   assert_eq!(stage.account.lock().unwrap().execs, 1);
 }
 
-// The key standing for `unit` with what the declaration gives it, on the node `AGENT` and the person 4.
-fn declared_for(stage: &Stage, unit: &str) {
-  let held: Vec<Held> = Keys::designed()
-    .unwrap()
-    .into_iter()
-    .filter(|line| line.subject == format!("service:{unit}"))
-    .map(|line| {
-      let object = match line.object.as_str() {
-        "node/node:*" => format!("node/node:{AGENT}"),
-        "node/user:*" => "node/user:4".to_owned(),
-        _ => line.object,
-      };
-
-      (line.relation, object, None)
-    })
-    .collect();
-
-  stage.account.lock().unwrap().keys.insert(KEY.to_owned(), (unit.to_owned(), held));
-}
-
-#[tokio::test]
-async fn the_channel_providers_run_on_their_declared_lines_and_the_song_service_only_reads() {
-  let stage = stage().await;
-
-  stage
-    .account
-    .lock()
-    .unwrap()
-    .owners
-    .insert(format!("agency/node:{AGENT}"), vec!["user:4".into()]);
-
-  for unit in ["telegram", "kakaotalk", "ms-teams"] {
-    declared_for(&stage, unit);
-
-    let (status, body) = run(&stage, KEY, AGENT, "4").await;
-
-    assert_eq!(status, StatusCode::OK, "{unit}: {body}");
-  }
-
-  declared_for(&stage, "song");
-
-  let (status, body) = stage.stood.ask_with(Some(KEY), Method::GET, "/nodes", None).await;
-
-  assert_eq!(status, StatusCode::OK, "{body}");
-
-  let target = format!("/nodes/{AGENT}/target");
-  let (status, body) = stage.stood.ask_with(Some(KEY), Method::GET, &target, None).await;
-
-  assert_ne!(status, StatusCode::FORBIDDEN, "{body}");
-
-  let (status, body) = run(&stage, KEY, AGENT, "4").await;
-
-  assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
-  assert_eq!(stage.account.lock().unwrap().execs, 3);
-}
-
 #[tokio::test]
 async fn the_service_token_and_a_caller_s_token_still_stand() {
   let stage = stage().await;
@@ -485,24 +429,26 @@ async fn the_service_token_and_a_caller_s_token_still_stand() {
   );
 }
 
-/// The unit's key holding what its declared lines give, as the account service answers it on the stand's hub node: a
-/// kind covers its objects, an editor views, and a unit acting for people edits the node its owner, account 4, does.
-fn knows_declared(stage: &Stage, unit: &str) {
+/// A unit's key holding what the lines opened to the slot facets it asked for give, as the account service answers it
+/// on the stand's hub node: a kind covers its objects, an editor views, and a unit acting for people edits the node
+/// its owner, account 4, does.
+fn asked_for(stage: &Stage, asked: &[(&str, &str)]) {
   let node = format!("node/node:{AGENT}");
   let mut held: Vec<(&str, String, Option<&str>)> = Vec::new();
 
-  for line in Keys::designed()
-    .unwrap()
-    .iter()
-    .filter(|line| line.subject == format!("service:{unit}"))
-  {
+  for (facet, relation) in asked {
+    let line = Keys::designed()
+      .unwrap()
+      .into_iter()
+      .find(|line| line.subject.trim_start_matches("approved:") == *facet && line.relation == *relation)
+      .unwrap_or_else(|| panic!("no line opens {relation} to {facet}"));
     let object = line.object.replace("node:*", &format!("node:{AGENT}")).replace("user:*", "user:4");
 
-    if line.relation == "act_for" {
+    if *relation == "act_for" {
       held.push(("act_for", object, None));
       held.push(("editor", node.clone(), Some("user:4")));
     } else {
-      if line.relation == "editor" {
+      if *relation == "editor" {
         held.push(("editor", object.clone(), None));
       }
       held.push(("viewer", object, None));
@@ -518,7 +464,7 @@ fn knows_declared(stage: &Stage, unit: &str) {
 }
 
 #[tokio::test]
-async fn the_drive_the_mail_and_the_voice_reach_what_their_declared_lines_cover() {
+async fn a_key_holding_the_list_and_the_login_reads_and_runs_nothing() {
   let stage = stage().await;
   let status = async |method: Method, path: &str, body: Option<Value>| {
     stage.stood.ask_with(Some(KEY), method, path, body).await.0
@@ -532,21 +478,35 @@ async fn the_drive_the_mail_and_the_voice_reach_what_their_declared_lines_cover(
     .unwrap()
     .owners
     .insert(format!("agency/node:{AGENT}"), vec!["user:4".into()]);
-  knows_declared(&stage, "drive");
+  asked_for(&stage, &[("agency/machines:list", "viewer"), ("agency/machines:login", "viewer")]);
+
   assert_eq!(status(Method::GET, "/nodes", None).await, StatusCode::OK);
   assert_eq!(status(Method::GET, &target, None).await, StatusCode::OK);
-  assert_eq!(status(Method::POST, "/nodes", Some(named.clone())).await, StatusCode::FORBIDDEN);
+  assert_eq!(status(Method::POST, "/nodes", Some(named)).await, StatusCode::FORBIDDEN);
   assert_eq!(run(&stage, KEY, AGENT, "4").await.0, StatusCode::FORBIDDEN);
+  assert_eq!(stage.account.lock().unwrap().execs, 0);
+}
 
-  knows_declared(&stage, "mail");
-  assert_eq!(run(&stage, KEY, AGENT, "4").await.0, StatusCode::OK);
-  assert_eq!(status(Method::GET, "/nodes", None).await, StatusCode::FORBIDDEN);
+#[tokio::test]
+async fn a_key_allowed_to_run_runs_on_that_person_s_node_alone() {
+  let stage = stage().await;
 
-  knows_declared(&stage, "voice");
-  assert_eq!(status(Method::GET, "/nodes", None).await, StatusCode::OK);
-  assert_eq!(status(Method::GET, &target, None).await, StatusCode::OK);
-  assert!(status(Method::POST, "/nodes", Some(named)).await.is_success());
-  assert_eq!(run(&stage, KEY, AGENT, "4").await.0, StatusCode::FORBIDDEN);
+  stage
+    .account
+    .lock()
+    .unwrap()
+    .owners
+    .insert(format!("agency/node:{AGENT}"), vec!["user:4".into()]);
+  asked_for(&stage, &[("agency/machines:run", "editor"), ("agency/machines:person", "act_for")]);
+
+  let (status, body) = run(&stage, KEY, AGENT, "4").await;
+
+  assert_eq!(status, StatusCode::OK, "{body}");
+
+  let (status, body) = run(&stage, KEY, AGENT, "5").await;
+
+  assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+  assert_eq!(stage.account.lock().unwrap().execs, 1);
 }
 
 #[tokio::test]

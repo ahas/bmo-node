@@ -40,6 +40,11 @@ enum Step {
   Serve,
   /// Asks the service the configuration names whether it is ready; ends 0 where it is.
   Health,
+  /// Takes the named callers with a token of their own out of the configuration and the callers' folder.
+  DropCallers {
+    #[arg(required = true)]
+    names: Vec<String>,
+  },
   /// Brings the configuration an earlier install wrote to what this release reads, and copies the secrets
   /// saved under env/ for account 1 into its own folder once (docs/api.md, 「Settings an earlier install wrote」).
   SettleSettings {
@@ -99,6 +104,12 @@ async fn main() -> ExitCode {
         unreachable!("the configuration is read above");
       };
       return settled(path, &config, dry_run).await;
+    }
+    Step::DropCallers { names } => {
+      let Some(path) = cli.config.as_deref() else {
+        unreachable!("the configuration is read above");
+      };
+      node_server::settle::drop_callers(path, &names).map(|lines| lines.iter().for_each(|line| println!("{line}")))
     }
     Step::Node(args) => {
       let relations = config.relations();

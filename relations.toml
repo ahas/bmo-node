@@ -51,36 +51,6 @@ object = "node/user:*"
 why = "The supervisors' host makes a run or a file transfer for the person whose node it is."
 
 [[relation]]
-subject = "service:arbiter"
-relation = "editor"
-object = "node/list:nodes"
-why = "The card arbiter's master lists the nodes and writes a node's role."
-
-[[relation]]
-subject = "service:arbiter"
-relation = "editor"
-object = "node/node:*"
-why = "The card arbiter's master runs commands on hub nodes and reads a node's login."
-
-[[relation]]
-subject = "service:arbiter"
-relation = "act_for"
-object = "node/user:*"
-why = "The card arbiter's master makes a run for the person whose node it is."
-
-[[relation]]
-subject = "service:discord"
-relation = "editor"
-object = "node/node:*"
-why = "The discord provider runs a person's calls on their node."
-
-[[relation]]
-subject = "service:discord"
-relation = "act_for"
-object = "node/user:*"
-why = "The discord provider makes a run for the person whose node it is."
-
-[[relation]]
 subject = "service:gate"
 relation = "editor"
 object = "node/door:tunnel"
@@ -105,18 +75,6 @@ object = "node/user:*"
 why = "The console's server makes that run for the person whose node it is."
 
 [[relation]]
-subject = "service:calendar"
-relation = "editor"
-object = "node/node:*"
-why = "The calendar reads a person's day on their node."
-
-[[relation]]
-subject = "service:calendar"
-relation = "act_for"
-object = "node/user:*"
-why = "The calendar makes that run for the person whose node it is."
-
-[[relation]]
 subject = "service:agency"
 relation = "viewer"
 object = "node/machine:*"
@@ -127,66 +85,6 @@ subject = "service:agency"
 relation = "viewer"
 object = "node/stream:events"
 why = "Agency watches the machines' changes."
-
-[[relation]]
-subject = "service:artifact"
-relation = "editor"
-object = "node/node:*"
-why = "The archive reads a node's host and keeps a document's files in the folder of its owner's node."
-
-[[relation]]
-subject = "service:artifact"
-relation = "act_for"
-object = "node/user:*"
-why = "The archive makes a run or a file transfer for the document's owner."
-
-[[relation]]
-subject = "service:telegram"
-relation = "editor"
-object = "node/node:*"
-why = "The telegram provider runs a person's account on their node."
-
-[[relation]]
-subject = "service:telegram"
-relation = "act_for"
-object = "node/user:*"
-why = "The telegram provider makes a run or a file transfer for the person whose node it is."
-
-[[relation]]
-subject = "service:kakaotalk"
-relation = "editor"
-object = "node/node:*"
-why = "The kakaotalk provider runs a person's account on their node."
-
-[[relation]]
-subject = "service:kakaotalk"
-relation = "act_for"
-object = "node/user:*"
-why = "The kakaotalk provider makes a run or a file transfer for the person whose node it is."
-
-[[relation]]
-subject = "service:ms-teams"
-relation = "editor"
-object = "node/node:*"
-why = "The Teams provider runs a person's account on their node."
-
-[[relation]]
-subject = "service:ms-teams"
-relation = "act_for"
-object = "node/user:*"
-why = "The Teams provider makes a run or a file transfer for the person whose node it is."
-
-[[relation]]
-subject = "service:song"
-relation = "viewer"
-object = "node/list:nodes"
-why = "The song service reads the node list."
-
-[[relation]]
-subject = "service:song"
-relation = "viewer"
-object = "node/node:*"
-why = "The song service reads a node's login."
 
 # no relation: the owner of each node is written by the service at run time on `node/node:<name>`, not declared here:
 # a person for their own PC, `system:root` for a machine of the platform.
@@ -211,44 +109,6 @@ why = "The song service reads a node's login."
 # token alone, since the account service lets a key write objects of its own namespace and no other.
 # no relation: no call asks as `system:root` for `node/stream:events`: the console and the agency read the stream under
 #   their keys, on their `service:` lines, or under the old tokens until the item that removes them.
-
-# --- #4922
-
-[[relation]]
-subject = "service:drive"
-relation = "viewer"
-object = "node/list:nodes"
-why = "The drive lists the nodes a person's files stand on."
-
-[[relation]]
-subject = "service:drive"
-relation = "viewer"
-object = "node/node:*"
-why = "The drive reads how a node is reached to read and write the files on it."
-
-[[relation]]
-subject = "service:mail"
-relation = "editor"
-object = "node/node:*"
-why = "The mail unit reads a person's sent mail from Outlook on their node."
-
-[[relation]]
-subject = "service:mail"
-relation = "act_for"
-object = "node/user:*"
-why = "The mail unit makes that run for the person whose node it is."
-
-[[relation]]
-subject = "service:voice"
-relation = "editor"
-object = "node/list:nodes"
-why = "The voice unit reads the node list and its installation registers the machine it runs on."
-
-[[relation]]
-subject = "service:voice"
-relation = "viewer"
-object = "node/node:*"
-why = "The voice unit reads how the node it speaks on is reached."
 
 # What the core gives this service today, asked for by itself (bmo-app-sdk's docs/attach.md).
 

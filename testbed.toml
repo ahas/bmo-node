@@ -79,6 +79,13 @@ id = "settle-settings"
 phase = "before-flip"
 command = "bin/bmo-node --config node.toml settle-settings"
 
+# The callers an earlier release named, which call under their own keys now, taken out before this one reads the
+# configuration. Their token files are the callers' own and stay.
+[[deploy.step]]
+id = "retired-callers"
+phase = "before-flip"
+command = "bin/bmo-node --config node.toml drop-callers bmo-calendar bmo-mail kakaotalk ms-teams telegram discord"
+
 # Each hosted tool is placed in its folder's .placed/: the executable the release's bin/ holds, its manifest, the
 # schemas and the manual beside it (docs/tools.md).
 [[deploy.step]]

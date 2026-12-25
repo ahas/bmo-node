@@ -451,8 +451,8 @@ each release links to it as `node.toml`; the unit does not start where the data 
   never rewrites a token file that stands and the service compares the whole value, so a token made before in
   another shape keeps working. `bmo install --rotate node.service` makes it anew: it writes the file, carries the
   value into every install-declared settings and line file holding the old one (`env/node.toml`, the web console's
-  `NODE_TOKEN`, and each caller's own declared settings, the card master's among them), and restarts each live
-  repository reading it, the voice among them, whose settings name the file. A copy a person put anywhere else
+  `NODE_TOKEN`, and each caller's own declared settings), and restarts each live
+  repository reading it. A copy a person put anywhere else
   is not reached.
 - **A caller's own token is its own install's,** declared and rotated by the caller's repository under the
   caller's token name; the service reads it at start, so a rotated one is taken up by the service's restart.
@@ -471,6 +471,10 @@ The install writes `env/node.toml` only where it does not stand, so an install m
   `[owners]` table among them, which is read and never used. The changed file is written beside the old one with
   its mode, read back as this release's configuration, and replaces it only once the account service answers a
   relation question with that token. A file that names `[relations]` already is left as it is.
+- **Callers that are gone:** `bmo-node --config node.toml drop-callers <name>…` takes each named caller's
+  `[callers.<name>]` table and its declaration in the callers' folder away, every other line standing and its
+  token file left, which is the caller's own. The deployment runs it before the flip (`testbed.toml`, step
+  `retired-callers`).
 - **The saved secrets, moved once:** before each account kept its own secrets under `env/users/<account>/`, the
   console saved the platform administrator's into `env/` itself, for account 1. The step copies them once into
   `env/users/1/` and records that it ran in `node/secrets-migration.toml` under the data root: the account, the
@@ -584,6 +588,8 @@ token each callee is configured with (`docs/tools.md`, 「Who may run a command 
   `node target <name>` prints the node's target as `GET /nodes/{nodeName}/target` answers it;
 - `settle-settings [--dry-run]`: the configuration an earlier install wrote settled, and the administrators'
   saved secrets copied, before a deployment's flip (「Settings an earlier install wrote」);
+- `drop-callers <name>…`: callers with a token of their own taken out of the configuration and the callers'
+  folder (「Settings an earlier install wrote」);
 - `hardware-setup [<node>…]`: the Windows sensor setup (`docs/hardware.md`, 「The Windows side」);
 - `mcp`: the harness plugin's MCP server on standard input and output, calling the service at `--url`
   with the token `--token` or the `BMO_NODE_TOKEN` environment variable gives; with `--config <file>` and

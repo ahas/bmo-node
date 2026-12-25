@@ -29,7 +29,7 @@ number = 13107
 name = "node.bridge"
 number = 18022
 
-# The service's bearer, taken beside the console's and each unit's own key; kept where the voice's settings name it.
+# The service's bearer, taken beside the console's and each unit's own key.
 [[token]]
 name = "node.service"
 file = "env/node.token"

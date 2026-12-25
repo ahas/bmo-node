@@ -14,7 +14,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use node_server::config::Config;
-use node_server::settle::{MIGRATION_RECORD, copy_secrets, saved_names, settle_relations};
+use node_server::settle::{MIGRATION_RECORD, copy_secrets, drop_callers, saved_names, settle_relations};
 use serde_json::{Value, json};
 
 const WEB_TOKEN: &str = "web-server-token";
@@ -351,4 +351,26 @@ async fn a_machine_with_no_testbed_environment_copies_nothing() {
 
   assert_eq!(saved_names(&config).unwrap(), None);
   assert!(copy_secrets(&config, &reqwest::Client::new()).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_caller_that_is_gone_leaves_the_configuration_and_the_folder_and_keeps_its_token() {
+  let (root, path, text) = stood("http://127.0.0.1:9");
+  let env = root.path().join("env");
+  let folder = env.join("node-callers");
+
+  std::fs::create_dir_all(&folder).unwrap();
+  std::fs::write(folder.join("tester-folded.toml"), "token_file = \"/dev/null\"\n").unwrap();
+
+  let names = ["tester-caller".to_owned(), "tester-folded".to_owned()];
+  let lines = drop_callers(&path, &names).unwrap();
+  let settled = std::fs::read_to_string(&path).unwrap();
+  let kept = text.split("[callers.tester-caller]").next().unwrap();
+
+  assert_eq!(lines.len(), 2, "{lines:?}");
+  assert_eq!(settled.trim_end(), kept.trim_end());
+  assert_eq!(mode(&path), 0o640);
+  assert!(!folder.join("tester-folded.toml").exists());
+  assert!(env.join("tester-caller.token").exists());
+  assert!(drop_callers(&path, &names).unwrap().is_empty());
 }

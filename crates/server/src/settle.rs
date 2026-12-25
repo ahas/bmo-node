@@ -8,6 +8,7 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
+use toml_edit::DocumentMut;
 
 use crate::config::{Config, home_path};
 use crate::keys;
@@ -118,6 +119,57 @@ pub async fn settle_relations(config_path: &Path, http: &reqwest::Client) -> Res
     "bmo-node: the configuration {} names the account service's relations now",
     path.display()
   )])
+}
+
+/// The named callers taken out, each its `[callers.<name>]` table in the configuration and its declaration in the
+/// callers' folder; every other line stands, and so does each token file, which is the caller's own.
+pub fn drop_callers(config_path: &Path, names: &[String]) -> Result<Vec<String>, String> {
+  let path = std::fs::canonicalize(config_path)
+    .map_err(|why| format!("the configuration {} could not be found: {why}", config_path.display()))?;
+  let text = std::fs::read_to_string(&path)
+    .map_err(|why| format!("the configuration {} could not be read: {why}", path.display()))?;
+  let mut held: DocumentMut = text
+    .parse()
+    .map_err(|why| format!("the configuration {} does not read: {why}", path.display()))?;
+  let folder = Config::read(&path)?.callers_folder();
+  let mut lines = Vec::new();
+
+  if let Some(callers) = held.get_mut("callers").and_then(|item| item.as_table_like_mut()) {
+    for name in names {
+      if callers.remove(name).is_some() {
+        lines.push(format!("bmo-node: the caller {name} is no longer in the configuration"));
+      }
+    }
+  }
+
+  if !lines.is_empty() {
+    let beside = path.with_extension("toml.settling");
+    let mode = std::fs::metadata(&path)
+      .map_err(|why| format!("the configuration {} could not be read: {why}", path.display()))?
+      .permissions()
+      .mode();
+    written(&beside, &held.to_string(), mode)?;
+
+    if let Err(why) = Config::read(&beside) {
+      let _ = std::fs::remove_file(&beside);
+      return Err(format!("the configuration {} is left as it was: {why}", path.display()));
+    }
+
+    std::fs::rename(&beside, &path)
+      .map_err(|why| format!("the settled configuration could not replace {}: {why}", path.display()))?;
+  }
+
+  for name in names {
+    let declared = folder.join(format!("{name}.toml"));
+
+    match std::fs::remove_file(&declared) {
+      Ok(()) => lines.push(format!("bmo-node: the caller {name}'s declaration is removed")),
+      Err(why) if why.kind() == std::io::ErrorKind::NotFound => {}
+      Err(why) => return Err(format!("{} could not be removed: {why}", declared.display())),
+    }
+  }
+
+  Ok(lines)
 }
 
 // The account service's relations as a deployment's step asks them: under the token, and under this service's key
