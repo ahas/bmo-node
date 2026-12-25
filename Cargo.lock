@@ -262,6 +262,17 @@ dependencies = [
  "reqwest",
  "serde",
  "tokio",
+ "toml 0.9.12+spec-1.1.0",
+]
+
+[[package]]
+name = "bmo-app-client"
+version = "0.0.0"
+dependencies = [
+ "reqwest",
+ "schemars",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -271,6 +282,36 @@ dependencies = [
  "serde",
  "serde_json",
  "toml 0.9.12+spec-1.1.0",
+]
+
+[[package]]
+name = "bmo-app-mcp"
+version = "0.0.0"
+dependencies = [
+ "bmo-app-client",
+ "bmo-app-openapi",
+ "rmcp",
+ "schemars",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "bmo-app-openapi"
+version = "0.0.0"
+dependencies = [
+ "schemars",
+ "serde_json",
+]
+
+[[package]]
+name = "bmo-app-testing"
+version = "0.0.0"
+dependencies = [
+ "axum",
+ "bmo-app-transport",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -312,6 +353,7 @@ dependencies = [
 name = "bmo-node-client"
 version = "0.0.0"
 dependencies = [
+ "bmo-app-client",
  "bmo-app-transport",
  "futures-util",
  "reqwest",
@@ -325,6 +367,8 @@ dependencies = [
 name = "bmo-node-plugin"
 version = "0.0.0"
 dependencies = [
+ "bmo-app-mcp",
+ "bmo-app-openapi",
  "bmo-node-client",
  "rmcp",
  "schemars",
@@ -1508,6 +1552,8 @@ version = "0.0.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
+ "bmo-app-mcp",
+ "bmo-app-testing",
  "bmo-app-transport",
  "bmo-chain",
  "bmo-node-client",
@@ -1530,7 +1576,6 @@ dependencies = [
  "policy",
  "regex",
  "reqwest",
- "rmcp",
  "rusqlite",
  "serde_json",
  "shlex",
@@ -1567,6 +1612,7 @@ dependencies = [
  "async-trait",
  "axum",
  "bmo-app-attach",
+ "bmo-app-mcp",
  "bmo-app-transport",
  "bmo-chain",
  "bmo-console-face",
@@ -1582,7 +1628,6 @@ dependencies = [
  "percent-encoding",
  "policy",
  "reqwest",
- "rmcp",
  "serde",
  "serde_json",
  "sha2",

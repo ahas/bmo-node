@@ -10,8 +10,8 @@ which job a process serves, whether a launch goes ahead and what the chat agent 
 
 - **A document is optional.** Where one is written, it states concise structural facts and goals only, as
   "feature A works through B"; an existing one that says far more may be cut down to that.
-- **No other service's code.** Among other repositories only the base libraries `bmo-app-attach`, `bmo-app-transport`,
-  `bmo-chain`, `bmo-chat`, `bmo-chat-client`, `bmo-console-face` and `bmo-ui` may be depended on or imported; the testbed's `dependencies` check
+- **No other service's code.** Among other repositories only the base libraries `bmo-app-attach`, `bmo-app-transport`, `bmo-app-client`,
+  `bmo-app-mcp`, `bmo-app-openapi`, `bmo-app-testing`, `bmo-chain`, `bmo-chat`, `bmo-chat-client`, `bmo-console-face` and `bmo-ui` may be depended on or imported; the testbed's `dependencies` check
   fails on any other. Another unit reaches the service through its API, on the road the transport gives it,
   and the service tells a consumer something by publishing an event, never by calling it.
 - **A variation belongs to its member.** A value that differs per connection type, road or machine is

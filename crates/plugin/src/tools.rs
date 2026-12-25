@@ -5,6 +5,7 @@
 use std::future::Future;
 use std::pin::Pin;
 
+use bmo_app_mcp::McpTool;
 use bmo_node_client::hardware::{MemorySamplesQuery, ReadingsQuery};
 use bmo_node_client::nodes::{NodeCheckAsk, NodesQuery};
 use bmo_node_client::{CallError, NodeClient};
@@ -12,33 +13,10 @@ use schemars::generate::SchemaGenerator;
 use schemars::{JsonSchema, Schema};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 /// What a tool's call came to short of the route's answer.
-#[derive(Debug)]
-pub enum ToolFailure {
-  /// The arguments are not the shape the tool takes.
-  Arguments(String),
-  /// The call reached no answer of the route's shape.
-  Call(CallError),
-}
-
-impl ToolFailure {
-  /// The failure as the tool error's content: the error the service answered with and its status, or the
-  /// sentence saying why nothing answered.
-  pub fn content(&self) -> Value {
-    match self {
-      Self::Arguments(why) => json!({ "code": "bad-request", "error": why }),
-      Self::Call(CallError::Answered { status, error }) => {
-        json!({ "status": status, "code": error.code, "error": error.error })
-      }
-      Self::Call(failure @ CallError::Unreadable { status, .. }) => {
-        json!({ "status": status, "error": failure.to_string() })
-      }
-      Self::Call(failure) => json!({ "error": failure.to_string() }),
-    }
-  }
-}
+pub type ToolFailure = bmo_app_mcp::ToolFailure<CallError>;
 
 /// A tool's answer: the route's answer as JSON, or why there is none.
 pub type Answered = Pin<Box<dyn Future<Output = Result<Value, ToolFailure>> + Send>>;
@@ -73,6 +51,32 @@ impl NodeTool {
   }
 }
 
+impl McpTool for NodeTool {
+  type Client = NodeClient;
+
+  fn name(&self) -> &'static str {
+    self.name
+  }
+
+  fn description(&self) -> &'static str {
+    self.description
+  }
+
+  fn input(&self, generator: &mut SchemaGenerator) -> Schema {
+    NodeTool::input(self, generator)
+  }
+
+  fn output(&self, generator: &mut SchemaGenerator) -> Schema {
+    NodeTool::output(self, generator)
+  }
+
+  async fn call(&self, client: &NodeClient, arguments: Value) -> Result<Value, Value> {
+    NodeTool::call(self, client.clone(), arguments)
+      .await
+      .map_err(|failure| failure.content())
+  }
+}
+
 /// A tool whose input is `I` and whose answer is `O`, calling `call` with the arguments read as `I`.
 fn tool<I, O, F, Fut>(
   name: &'static str,
@@ -104,7 +108,7 @@ where
       let answer = call(client, input);
 
       Box::pin(async move {
-        let answer = answer.await.map_err(ToolFailure::Call)?;
+        let answer = answer.await.map_err(ToolFailure::Client)?;
 
         Ok(serde_json::to_value(answer).expect("a route's answer always renders as JSON"))
       })

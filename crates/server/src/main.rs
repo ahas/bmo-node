@@ -5,7 +5,6 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use bmo_node_client::NodeClient;
-use bmo_node_plugin::NodeServer;
 use clap::{Parser, Subcommand};
 use node_check::Machine;
 use node_server::cli::{NodesArgs, nodes};
@@ -13,8 +12,6 @@ use node_server::config::Config;
 use node_server::stop::{self, Drained, told_to_stop};
 use node_server::windows_setup::hardware_setup;
 use node_server::{Service, start};
-use rmcp::ServiceExt;
-use rmcp::transport::stdio;
 use store::Store;
 
 #[derive(Parser)]
@@ -296,18 +293,10 @@ async fn mcp(config: Option<&Config>, url: Option<String>, token: Option<String>
       return ExitCode::from(2);
     }
   };
-  let served = match NodeServer::new(client).serve(stdio()).await {
-    Ok(served) => served,
+  match bmo_app_mcp::serve(bmo_node_plugin::server(client)).await {
+    Ok(()) => ExitCode::SUCCESS,
     Err(why) => {
-      eprintln!("bmo-node: the MCP session did not start: {why}");
-      return ExitCode::FAILURE;
-    }
-  };
-
-  match served.waiting().await {
-    Ok(_) => ExitCode::SUCCESS,
-    Err(why) => {
-      eprintln!("bmo-node: the MCP session ended in a failure: {why}");
+      eprintln!("bmo-node: {why}");
       ExitCode::FAILURE
     }
   }

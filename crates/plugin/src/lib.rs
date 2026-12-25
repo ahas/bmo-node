@@ -10,7 +10,7 @@ mod server;
 mod tools;
 
 pub use openapi::{openapi, openapi_json};
-pub use server::NodeServer;
+pub use server::server;
 pub use tools::{Answered, NodeTool, ToolFailure, tools};
 
 /// The version this build answers with: the set's, which the testbed hands the build as `BMO_VERSION`, else

@@ -16,6 +16,8 @@ async-trait.workspace = true
 axum.workspace = true
 # The client the service states its attachment through.
 bmo-app-attach.workspace = true
+# The harness plugin's server, run by the command.
+bmo-app-mcp.workspace = true
 # The road a unit of this machine is answered on and answered by: the socket beside its own port.
 bmo-app-transport = { workspace = true, features = ["serve"] }
 # What the account service says of the unit behind a key, and the relations this service declares there.
@@ -34,7 +36,6 @@ node-check = { path = "../node-check" }
 percent-encoding.workspace = true
 policy = { path = "../policy" }
 reqwest.workspace = true
-rmcp.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
