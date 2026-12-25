@@ -24,7 +24,7 @@ which job a process serves, whether a launch goes ahead and what the chat agent 
   that span the repository are files at the top of `tests/`, and what groups share is `tests/support`. No test
   module sits in a source file.
 - **English only** in code, comments, strings, tests and documents, and in commit messages; `tests/literals.rs`
-  fails on Hangul. Messages the service shows are English sentences; what a machine reads is a status code
+  fails on Hangul outside the attachment's language packs (`crates/server/lang/attached/`). Messages the service shows are English sentences; what a machine reads is a status code
   or a kebab-case code, and the web console words them.
 - **No names of agents, owners or hosts, and no personal paths** in code, documents or commits. Write the
   role instead: the owner, a node, this machine. A path is written from `$HOME` or from a setting.

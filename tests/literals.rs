@@ -1,7 +1,7 @@
-//! The text of the repository holds no Hangul and no personal literal anywhere: the web console words
-//! what a person reads, and this repository hands it English sentences and codes. The README and its
-//! translations at the root are the one exemption from Hangul: the Korean one is Korean, and each names it
-//! in its language line.
+//! The text of the repository holds no personal literal anywhere and no Hangul outside the words a person
+//! reads: the language packs under `crates/server/lang/attached/`, whose sentences the service states in its
+//! attachment, and the README and its translations at the root, the Korean one Korean and each naming it in
+//! its language line.
 //!
 //! A personal literal is read off the machine the test runs on rather than written here, since a list of
 //! them would itself be one: the account's name where its home is a person's, the machine's host name and
@@ -73,6 +73,11 @@ fn files(folders: &[&str]) -> Vec<(PathBuf, String)> {
 fn is_readme(path: &Path) -> bool {
   let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
   path.parent() == Some(root().as_path()) && name.starts_with("README") && name.ends_with(".md")
+}
+
+/// The language packs of the sentences the attachment states.
+fn is_language_pack(path: &Path) -> bool {
+  path.starts_with(root().join("crates/server/lang/attached"))
 }
 
 fn hangul(one: char) -> bool {
@@ -155,7 +160,10 @@ fn holds(line: &str, literal: &str) -> bool {
 fn no_code_test_or_document_but_the_readmes_holds_hangul() {
   let mut found = Vec::new();
 
-  for (path, text) in files(ENGLISH).into_iter().filter(|(path, _)| !is_readme(path)) {
+  for (path, text) in files(ENGLISH)
+    .into_iter()
+    .filter(|(path, _)| !is_readme(path) && !is_language_pack(path))
+  {
     for (index, line) in text.lines().enumerate() {
       if line.chars().any(hangul) {
         found.push(shown(&path, index + 1));

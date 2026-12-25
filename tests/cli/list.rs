@@ -200,6 +200,10 @@ async fn says_each_node_s_address_where_its_credential_is_kept_its_state_and_whe
       "sshArgs": [],
       "hubId": 1, "hubAddress": "http://127.0.0.1:8791", "hubTokenFile": "~/.local/share/jake/hub.env",
       "agentName": "agent_a",
+      "hubVariables": {
+        "key": "JAKE_CONTROL_KEY", "credential": "JAKE_CONTROL_CREDENTIAL",
+        "port": "JAKE_CONTROL_PORT", "streamPorts": "JAKE_STREAM_PORTS",
+      },
     })
   );
 }
