@@ -109,7 +109,8 @@ async fn main() -> ExitCode {
       let Some(path) = cli.config.as_deref() else {
         unreachable!("the configuration is read above");
       };
-      node_server::settle::drop_callers(path, &names).map(|lines| lines.iter().for_each(|line| println!("{line}")))
+      node_server::settle::drop_callers(path, &names)
+        .map(|lines| lines.iter().for_each(|line| println!("{line}")))
     }
     Step::Node(args) => {
       let relations = config.relations();
