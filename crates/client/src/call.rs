@@ -3,8 +3,8 @@
 
 use bmo_app_client::{Calls, Retried};
 use futures_util::{Stream, StreamExt};
-use reqwest::header::ACCEPT;
 use reqwest::Method;
+use reqwest::header::ACCEPT;
 use serde::Serialize;
 use sse_stream::SseStream;
 
