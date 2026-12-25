@@ -1,4 +1,4 @@
-# This service's standing line in every agent's brain: when to reach for it. How its tools are called is
+# This service's standing lines in every agent's brain: when to reach for it. How its tools are called is
 # their manuals', handed with a tool's first call in a session.
 held_by = "node"
 
@@ -8,3 +8,21 @@ type = "tip"
 text = "Run it only with bmo/node_exec, secrets by their name. A refusal on another person's node is final; on the owner's own (for the administrator, the platform's too), read why, mend it with the system's own commands and run it again."
 situations = ["a command on a person's PC or a hub node"]
 always = true
+
+[[memory]]
+key = "node.job"
+type = "tip"
+text = "In a job, a command on another machine runs only with `bmo use bmo/node_exec`; a saved secret is handed to it by name in its `secrets` argument; a command it refuses is taken to your supervisor with `bmo job ask`."
+situations = ["a job needs a command run on another machine", "a step or a check of an item on a hub node", "running something over ssh for a job"]
+
+[[memory]]
+key = "node.own-pc"
+type = "tip"
+text = "Asked about a file on a person's PC or their OneDrive, look before you answer: `bmo use bmo/node_exec --json '{\"account\": <owner's account id>, \"command\": \"hostname\"}'`, and go by what it says (its manual, 「A person's own PC」). Never ask them to upload a file you can reach this way."
+situations = ["a file on a person's own PC", "something kept in their OneDrive", "reading a document on someone's computer"]
+
+[[memory]]
+key = "node.install-line"
+type = "tip"
+text = "Asked to connect a person's PC, or for the command that installs Jake on it, call `bmo use bmo/node_install_command` and hand them its two lines exactly as it answers them, only to the person whose account it acts for; where it refuses, say why in their language."
+situations = ["connecting a person's PC to the platform", "the command that installs Jake on a computer", "adding their computer as a node"]
