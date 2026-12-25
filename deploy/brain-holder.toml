@@ -5,5 +5,6 @@ held_by = "node"
 [[memory]]
 key = "node.when"
 type = "tip"
-recall_condition = "a command on a person's PC or a hub node"
 text = "Run it only with bmo/node_exec, secrets by their name. A refusal on another person's node is final; on the owner's own (for the administrator, the platform's too), read why, mend it with the system's own commands and run it again."
+situations = ["a command on a person's PC or a hub node"]
+always = true
