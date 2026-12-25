@@ -6,6 +6,14 @@ use std::time::Duration;
 
 use bmo_app_attach::{Account, Fill, Offer, Section, SectionDefault};
 
+/// The sentences the console shows of the machines, from the packs under `lang/attached/`.
+const WORDS: [(&str, &str); 4] = [
+  ("en", include_str!("../lang/attached/en.toml")),
+  ("ja", include_str!("../lang/attached/ja.toml")),
+  ("ko", include_str!("../lang/attached/ko.toml")),
+  ("zh-CN", include_str!("../lang/attached/zh-CN.toml")),
+];
+
 /// The attachment, whole.
 pub fn offer() -> Offer {
   Offer {
@@ -24,8 +32,24 @@ pub fn offer() -> Offer {
       open: Vec::new(),
     }),
     removal: None,
-    words: BTreeMap::new(),
+    words: words(),
   }
+}
+
+// The sentences the console shows of this service, by key and then language.
+fn words() -> BTreeMap<String, BTreeMap<String, String>> {
+  let mut words = BTreeMap::<String, BTreeMap<String, String>>::new();
+
+  for (language, text) in WORDS {
+    let mut pack: BTreeMap<String, BTreeMap<String, String>> =
+      toml::from_str(text).expect("the words compiled in read");
+
+    for (key, sentence) in pack.remove("words").unwrap_or_default() {
+      words.entry(key).or_default().insert(language.to_owned(), sentence);
+    }
+  }
+
+  words
 }
 
 /// States the attachment of a service listening at `listening`, asking again after `pause` while the account

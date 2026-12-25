@@ -1,0 +1,15 @@
+# What the console shows of this service, stated in its attachment (bmo-app-sdk's `docs/attach.md`).
+[words]
+"machines.app.error.machine_gone" = "This account's machine (jake) isn't connected. Reconnect the machine to sign in."
+"machines.hardware.label.kind_hub" = "Jake"
+"machines.organization.message.install" = "Run one of the commands below on the PC to connect to install jake.\nOnce it connects, this person's supervisor and agents run on that machine."
+"machines.organization.error.no_hub" = "No jake hub is set up, so machines can't be connected."
+"machines.join.label.tab_command" = "Start with the jake command"
+"machines.join.message.install" = "Run one of the commands below on the PC you'll use with this account to install jake."
+"machines.join.message.one_agent" = "If you open the desktop app on a PC where jake is installed, the app keeps using the installed jake, and the two never run together."
+"machines.join.message.one_machine" = "A PC connects only one jake. On a PC that already has one, the install changes nothing and stops, naming the jake that holds the PC. Then enter that name under “Co-own this PC with another account” below."
+"machines.join.message.share_line" = "If this PC already has another account's jake or desktop app connected, this account can co-own that PC."
+"machines.join.message.share_help" = "Enter the jake name the install gave as it stopped.\nIf this browser is signed in to that PC's account, it connects at once; otherwise it connects once the account on that PC approves."
+"machines.machines.error.install_no_hub" = "No Jake hub is set, so no node can be added."
+"machines.desktop.label.use_installed_agent" = "Use the installed Jake"
+"machines.desktop.message.use_installed_agent" = "Where Jake is installed on this PC on its own, that Jake serves it and the built-in agent stays off. Turned off, the built-in agent runs beside the installed Jake."

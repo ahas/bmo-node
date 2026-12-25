@@ -1,0 +1,15 @@
+# What the console shows of this service, stated in its attachment (bmo-app-sdk's `docs/attach.md`).
+[words]
+"machines.app.error.machine_gone" = "このアカウントのマシン（jake）が接続されていません。マシンを再接続するとログインできます。"
+"machines.hardware.label.kind_hub" = "Jake"
+"machines.organization.message.install" = "接続するPCで以下のコマンドのいずれかを実行して、jakeをインストールしてください。\n接続されると、この人のBMOとエージェントがこのデバイスで実行されます。"
+"machines.organization.error.no_hub" = "jakeハブが設定されていないため、デバイスを接続できません。"
+"machines.join.label.tab_command" = "jake コマンドで始める"
+"machines.join.message.install" = "このアカウントを使うPCで以下のコマンドのいずれかを実行して、jakeをインストールします。"
+"machines.join.message.one_agent" = "jake をインストールしたPCでデスクトップアプリを開くと、アプリはインストール済みの jake をそのまま使い、両方が同時に動くことはありません。"
+"machines.join.message.one_machine" = "1台のPCに接続できる jake は1つだけです。このPCにすでに jake がある場合、インストールは何も変更せずに止まり、そのPCを使っている jake の名前を表示します。その場合は下の「このPCを他のアカウントと共同所有する」にその名前を入力します。"
+"machines.join.message.share_line" = "このPCにすでに別のアカウントの jake やデスクトップアプリが接続されている場合、このアカウントもそのPCを共同所有できます。"
+"machines.join.message.share_help" = "インストールが止まったときに表示された jake の名前を入力します。\nこのブラウザがそのPCのアカウントでログインしていればすぐに接続され、そうでなければそのPCに接続しているアカウントが承認したあとに接続されます。"
+"machines.machines.error.install_no_hub" = "Jake ハブが設定されていないため、ノードを追加できません。"
+"machines.desktop.label.use_installed_agent" = "インストール済みの Jake を使う"
+"machines.desktop.message.use_installed_agent" = "この PC に Jake が別途インストールされていれば、その Jake を使い内蔵エージェントは起動しません。オフにすると内蔵エージェントがインストール済みの Jake と一緒に動きます。"

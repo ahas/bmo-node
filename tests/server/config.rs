@@ -86,3 +86,13 @@ fn a_path_under_the_home_with_no_home_set_stops_the_read_naming_home() {
   assert_eq!(done.status.code(), Some(2), "{said}");
   assert!(said.contains("~/data") && said.contains("HOME"), "{said}");
 }
+
+#[test]
+fn the_offer_words_the_machine_screens_in_every_language() {
+  let words = node_server::attach::offer().words;
+  assert!(words.contains_key("machines.machines.error.install_no_hub"), "the reader strips one `machines.`");
+  for (key, said) in &words {
+    assert!(key.starts_with("machines."), "{key}");
+    assert_eq!(said.keys().map(String::as_str).collect::<Vec<_>>(), ["en", "ja", "ko", "zh-CN"], "{key}");
+  }
+}

@@ -442,6 +442,7 @@ pub fn hub_target(node: &str, url: &str, agent: &str, shell: LoginShell) -> Targ
     hub_address: Some(url.into()),
     hub_token_file: Some("~/hub.env".into()),
     agent_name: Some(agent.into()),
+    hub_variables: None,
   }
 }
 

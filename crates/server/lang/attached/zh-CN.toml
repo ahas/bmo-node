@@ -1,0 +1,15 @@
+# What the console shows of this service, stated in its attachment (bmo-app-sdk's `docs/attach.md`).
+[words]
+"machines.app.error.machine_gone" = "此账号的设备（jake）未连接。重新连接设备后即可登录。"
+"machines.hardware.label.kind_hub" = "Jake"
+"machines.organization.message.install" = "请在要连接的电脑上运行以下任一命令来安装 jake。\n连接后，此人的 BMO 和智能体将在这台设备上运行。"
+"machines.organization.error.no_hub" = "未设置 jake 中枢，无法连接设备。"
+"machines.join.label.tab_command" = "使用 jake 命令开始"
+"machines.join.message.install" = "请在将使用此账号的电脑上运行以下任一命令来安装 jake。"
+"machines.join.message.one_agent" = "在已安装 jake 的电脑上打开桌面应用时，应用会继续使用已安装的 jake，两者不会同时运行。"
+"machines.join.message.one_machine" = "一台 PC 只能连接一个 jake。如果此 PC 上已有 jake，安装不会做任何更改并会停止，同时显示占用此 PC 的 jake 名称。此时请在下方「与其他账户共同拥有此 PC」中输入该名称。"
+"machines.join.message.share_line" = "如果此 PC 已连接其他账号的 jake 或桌面应用，此账号也可以共同拥有这台 PC。"
+"machines.join.message.share_help" = "输入安装停止时显示的 jake 名称。\n如果此浏览器已登录该 PC 的账号，会立即连接；否则需连接该 PC 的账号批准后连接。"
+"machines.machines.error.install_no_hub" = "未设置 Jake 中心，无法添加节点。"
+"machines.desktop.label.use_installed_agent" = "使用已安装的 Jake"
+"machines.desktop.message.use_installed_agent" = "此电脑另外安装了 Jake 时使用该 Jake，不启动内置代理。关闭后内置代理与已安装的 Jake 一起运行。"

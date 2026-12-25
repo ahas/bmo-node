@@ -1014,6 +1014,34 @@
         ],
         "type": "object"
       },
+      "HubVariables": {
+        "description": "The names of the variables a hub's settings file keeps what reaches the hub under, never their values.",
+        "properties": {
+          "credential": {
+            "description": "Where the hub's connect program reads such a credential from.",
+            "type": "string"
+          },
+          "key": {
+            "description": "The control key a credential scoped to named agents is made with.",
+            "type": "string"
+          },
+          "port": {
+            "description": "The control port.",
+            "type": "string"
+          },
+          "streamPorts": {
+            "description": "The ports an agent offers to stream to.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "credential",
+          "port",
+          "streamPorts"
+        ],
+        "type": "object"
+      },
       "Item": {
         "description": "A group of cores around their shared cache, or a part of a die that is not a core.",
         "oneOf": [
@@ -2439,6 +2467,17 @@
               "string",
               "null"
             ]
+          },
+          "hubVariables": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HubVariables"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The variables of the hub's settings file a hub node is reached under; absent for an ssh node."
           },
           "keyPath": {
             "description": "The private key the login offers, as the row holds it; a leading `~/` is the home of the account that\nreads it.",

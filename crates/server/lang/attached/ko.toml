@@ -1,0 +1,15 @@
+# What the console shows of this service, stated in its attachment (bmo-app-sdk's `docs/attach.md`).
+[words]
+"machines.app.error.machine_gone" = "이 계정의 기기(jake)가 연결되어 있지 않습니다. 기기를 다시 연결하면 로그인할 수 있습니다."
+"machines.hardware.label.kind_hub" = "Jake"
+"machines.organization.message.install" = "연결할 PC에서 아래 명령 중 하나를 실행해 jake를 설치하세요.\n연결되면 이 사람의 감독관과 에이전트가 이 기기에서 실행됩니다."
+"machines.organization.error.no_hub" = "jake 허브가 설정되지 않아 기기를 연결할 수 없습니다."
+"machines.join.label.tab_command" = "jake 명령으로 시작"
+"machines.join.message.install" = "이 계정을 쓸 PC에서 아래 명령 중 하나를 실행해 jake를 설치합니다."
+"machines.join.message.one_agent" = "jake가 설치된 PC에서 데스크탑 앱을 열면 앱은 설치된 jake를 그대로 사용합니다. 둘이 동시에 실행되지는 않습니다."
+"machines.join.message.one_machine" = "한 PC에는 jake를 하나만 연결할 수 있습니다. 이 PC에 이미 jake가 있으면 설치가 변경 없이 중단되고 그 jake의 이름이 표시됩니다. 이 경우 아래 「이 PC를 다른 계정과 공동 소유하기」에 그 이름을 입력하세요."
+"machines.join.message.share_line" = "이 PC에 이미 다른 계정의 jake나 데스크탑 앱이 연결되어 있으면, 이 계정도 그 PC를 공동 소유할 수 있습니다."
+"machines.join.message.share_help" = "설치가 중단될 때 표시된 jake 이름을 입력하세요.\n이 브라우저가 그 PC의 계정으로 로그인되어 있으면 바로 연결되고, 아니면 그 PC에 연결된 계정이 승인한 뒤 연결됩니다."
+"machines.machines.error.install_no_hub" = "Jake 허브가 설정되지 않아 노드를 추가할 수 없습니다."
+"machines.desktop.label.use_installed_agent" = "설치된 Jake 사용"
+"machines.desktop.message.use_installed_agent" = "이 PC에 Jake가 따로 설치되어 있으면 그 Jake를 사용하고 내장 에이전트는 켜지 않습니다. 끄면 내장 에이전트가 설치된 Jake와 함께 실행됩니다."

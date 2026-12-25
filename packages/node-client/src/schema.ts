@@ -502,6 +502,17 @@ export interface components {
             /** @description Whether anything stands past the last item. */
             more: boolean;
         };
+        /** @description The names of the variables a hub's settings file keeps what reaches the hub under, never their values. */
+        HubVariables: {
+            /** @description Where the hub's connect program reads such a credential from. */
+            credential: string;
+            /** @description The control key a credential scoped to named agents is made with. */
+            key: string;
+            /** @description The control port. */
+            port: string;
+            /** @description The ports an agent offers to stream to. */
+            streamPorts: string;
+        };
         /** @description A group of cores around their shared cache, or a part of a die that is not a core. */
         Item: {
             cache: string;
@@ -991,6 +1002,8 @@ export interface components {
             hubId: number | null;
             /** @description The file the hub's control token is kept in. */
             hubTokenFile: string | null;
+            /** @description The variables of the hub's settings file a hub node is reached under; absent for an ssh node. */
+            hubVariables?: components["schemas"]["HubVariables"] | null;
             /**
              * @description The private key the login offers, as the row holds it; a leading `~/` is the home of the account that
              *     reads it.

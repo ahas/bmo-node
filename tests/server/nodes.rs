@@ -286,12 +286,17 @@ async fn a_node_s_target_is_how_it_is_reached_without_a_credential_and_a_row_mis
   assert!(line.starts_with("-o BatchMode=yes"));
   assert!(line.contains(&format!("-o IdentitiesOnly=yes -i {}/.ssh/lab", stood.home().display())));
   assert!(line.ends_with("-p 2222 someone@192.0.2.4"));
+  assert_eq!(lab.get("hubVariables"), None);
   assert_eq!(
     stood.get("/nodes/box/target").await,
     json!({
       "nodeName": "box", "kind": "hub", "role": null, "host": null, "port": null, "user": null, "keyPath": null,
       "shell": "posix", "sshOptions": [], "sshArgs": [], "hubId": hub["id"], "hubAddress": "http://hub.example",
       "hubTokenFile": "~/hub.env", "agentName": "box",
+      "hubVariables": {
+        "key": "JAKE_CONTROL_KEY", "credential": "JAKE_CONTROL_CREDENTIAL", "port": "JAKE_CONTROL_PORT",
+        "streamPorts": "JAKE_STREAM_PORTS",
+      },
     })
   );
 

@@ -273,6 +273,23 @@ pub struct Target {
   pub hub_token_file: Option<String>,
   /// The name the hub knows the node's agent by.
   pub agent_name: Option<String>,
+  /// The variables of the hub's settings file a hub node is reached under; absent for an ssh node.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub hub_variables: Option<HubVariables>,
+}
+
+/// The names of the variables a hub's settings file keeps what reaches the hub under, never their values.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct HubVariables {
+  /// The control key a credential scoped to named agents is made with.
+  pub key: String,
+  /// Where the hub's connect program reads such a credential from.
+  pub credential: String,
+  /// The control port.
+  pub port: String,
+  /// The ports an agent offers to stream to.
+  pub stream_ports: String,
 }
 
 /// A new node: an ssh node by its `host` and `user`, or an agent attached to a listed hub registered as a hub

@@ -1,7 +1,7 @@
 //! A node as every route answers it (docs/api.md, 「Nodes」): the node and its target. Neither holds a
 //! credential, only where one is kept.
 
-use bmo_node_client::nodes::{LoginShell, Node as NodeView, Target};
+use bmo_node_client::nodes::{HubVariables, LoginShell, Node as NodeView, Target};
 use hardware::series::MS_PER_SECOND;
 use node_check::Machine;
 use node_check::rows::SshTarget;
@@ -13,6 +13,16 @@ use store::nodes::Node;
 
 use crate::reply::Reply;
 use crate::this_machine::ThisMachine;
+
+// The names jake's hub reads its settings under.
+fn hub_variables() -> HubVariables {
+  HubVariables {
+    key: "JAKE_CONTROL_KEY".to_owned(),
+    credential: "JAKE_CONTROL_CREDENTIAL".to_owned(),
+    port: "JAKE_CONTROL_PORT".to_owned(),
+    stream_ports: "JAKE_STREAM_PORTS".to_owned(),
+  }
+}
 
 /// How long after its last check a connected node's link still stands: two passes and the check's own
 /// wait (docs/nodes.md, 「A node's link」).
@@ -100,6 +110,7 @@ pub fn target(node: &Node, machine: &Machine) -> Result<Target, Reply> {
     hub_address: None,
     hub_token_file: None,
     agent_name: None,
+    hub_variables: None,
   };
 
   match node.kind {
@@ -115,6 +126,7 @@ pub fn target(node: &Node, machine: &Machine) -> Result<Target, Reply> {
       target.hub_token_file = Some(token_file.clone());
       target.agent_name = Some(agent.clone());
       target.shell = LoginShell::of_code(&node.shell);
+      target.hub_variables = Some(hub_variables());
     }
     NodeKind::Ssh => {
       let login = ssh_target(node)?;

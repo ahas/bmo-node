@@ -154,7 +154,9 @@ then
 - for a hub node: `hubId`, `hubAddress`, `hubTokenFile`, the file the hub's control token is kept in,
   `agentName`, and `shell`, the language its agent's host takes a command in as the row holds it, read off the
   shells its hub says the agent offers (`docs/nodes.md`, 「What a row holds」), `posix` until a pass has read
-  it; `sshOptions` and `sshArgs` are empty.
+  it; `hubVariables`, the names of the variables the hub's settings file keeps what reaches it under (`key`,
+  `credential`, `port`, `streamPorts`), never their values, absent for an ssh node; `sshOptions` and `sshArgs`
+  are empty.
 
 The target names where the credential is kept and never the credential. A node whose row lacks a field its
 connection type needs is refused `incomplete`.
@@ -506,7 +508,9 @@ The install writes `env/node.toml` only where it does not stand, so an install m
   machine is answered it without its `standing`.
 - `GET /viewer` answers `{"administrator": bool}`, whether the screen asking is the administrator's.
 - The panels read the accounts' names from the console's `GET /api/users`.
-- Its attachment states the console section `monitor`, whose write a machine's change asks.
+- Its attachment states the console section `monitor`, whose write a machine's change asks, and the sentences
+  the console shows of the machines, each keyed `machines.` and the console's own key, from the packs under
+  `crates/server/lang/attached/`.
 
 ## Who may call
 
