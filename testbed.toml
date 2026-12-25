@@ -34,6 +34,13 @@ command = "bun run --cwd packages/node-client check"
 # The service and its command, the tunnel door, and the hosted tools' executables.
 binaries = ["bmo-node", "llm-bridge", "node-exec-tool", "nodes-tool"]
 
+# The console bundle: its locked packages laid and its folder built on the building machine, then copied into
+# the release the service serves it from.
+[[build.step]]
+id = "console-bundle"
+dir = "client"
+command = "bun install --frozen-lockfile && bun run bundle && release=\"$(git rev-parse --show-toplevel)/../deploy-releases/$(git rev-parse HEAD | cut -c1-12)/client\" && mkdir -p \"$release\" && rm -rf \"$release/dist\" && cp -r dist \"$release/\""
+
 # The node service's own deploy tree, and the shared data root its configuration and its own folder stand
 # under (docs/api.md, 「Configuration」; docs/store.md).
 [deploy]
@@ -48,16 +55,6 @@ health = "~/.local/share/bmo-node/deploy/bin/bmo-node --config ~/.local/share/bm
 
 # The key this service calls the account service under and is judged by, made once in the data root's env/identity/ and
 # left as it stands where it exists.
-[[deploy.step]]
-id = "console-bundle"
-phase = "before-flip"
-command = '''
-set -eu
-cd client
-bun install --frozen-lockfile
-bun run bundle
-'''
-
 [[deploy.step]]
 id = "identity"
 phase = "before-flip"
