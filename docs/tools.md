@@ -293,23 +293,7 @@
 - **The engine is laid by the tool** (「Laying the engine」), and a request whose action may have run is never sent
   again.
 - **It is placed and registered as `node-exec` is,** its own `.placed/` folder and its own `bmo pocket put …
-  --placed --service bmo-node --allow nodes.manage --allow room.tools`, both in `testbed.toml`.
-
-## The PC tool
-
-- **`tools/pc`** declares `bmo/pc` to a session holding `room.tools` or `node.exec`, shown by name on the chat
-  and worker lines. `tools/pc/manual.md` says how a caller uses it.
-- **The caller is judged by node ownership,** as for a command (「Who may run a command on which node」), before
-  the node or its hub is asked anything. A co-owner reaches the whole desktop: no workplace root narrows a
-  screen.
-- **The tool names the controller itself,** never from an argument. A supervisor is keyed by its own name and
-  labelled as agency labels it. A job is keyed `item:<number>`, found as the one running job of the session's
-  checkout, and labelled with the supervisor that ordered it and `Job#<number>`.
-- **The road is the hub's byte stream,** `GET /connect?agent=&port=7575`, to a port the desktop app serves inside
-  its own process. An agent that offers no such port, one not attached and a stream that ended after the request
-  was sent are each answered apart.
-- **It is placed and registered as `node-exec` is,** with `--allow room.tools --allow node.exec`, in
-  `testbed.toml`.
+  --placed --service bmo-node --allow room.tools --allow node.exec`, both in `testbed.toml`.
 
 ### The wire
 
