@@ -21,3 +21,5 @@ serde_json.workspace = true
 sse-stream.workspace = true
 store = { path = "../store" }
 tokio.workspace = true
+tokio-tungstenite.workspace = true
+url.workspace = true

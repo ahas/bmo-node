@@ -1,0 +1,123 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["actions"],
+  "properties": {
+    "node": {
+      "type": "string",
+      "description": "The node's name, as the node service lists it. Name the node by this or by account, one of the two."
+    },
+    "account": {
+      "type": ["string", "integer"],
+      "description": "The account whose PC it is, by its id, in place of node."
+    },
+    "actions": {
+      "type": "array",
+      "minItems": 1,
+      "description": "What to do, in order. A place is a control's id from an earlier answer (control), or x and y in the window picture's pixels. Kinds: windows lists the windows; view looks at the chosen window; wait waits for the screen to change and settle; window chooses a window by id; open reuses an open window or tab of a program or address, opening one only where none is open; move, click, wheel and drag are the mouse; type enters text, keys presses a shortcut; done gives the window up.",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind"],
+            "properties": { "kind": { "enum": ["windows", "view", "wait", "done"] } }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "id"],
+            "properties": { "kind": { "const": "window" }, "id": { "type": "string" } }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind"],
+            "oneOf": [{ "required": ["program"] }, { "required": ["address"] }],
+            "properties": {
+              "kind": { "const": "open" },
+              "program": { "type": "string" },
+              "address": { "type": "string" }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind"],
+            "oneOf": [{ "required": ["control"] }, { "required": ["x", "y"] }],
+            "properties": {
+              "kind": { "enum": ["move", "click"] },
+              "control": { "type": "string" },
+              "x": { "type": "integer" },
+              "y": { "type": "integer" },
+              "button": { "enum": ["left", "right", "middle"], "description": "click's button; left where none is named." },
+              "count": { "type": "integer", "minimum": 1, "maximum": 3, "description": "click's clicks in a row." }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind"],
+            "oneOf": [{ "required": ["control"] }, { "required": ["x", "y"] }],
+            "properties": {
+              "kind": { "const": "wheel" },
+              "control": { "type": "string" },
+              "x": { "type": "integer" },
+              "y": { "type": "integer" },
+              "dx": { "type": "integer", "description": "Notches to the right; negative to the left." },
+              "dy": { "type": "integer", "description": "Notches down; negative up." }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "from", "to"],
+            "properties": {
+              "kind": { "const": "drag" },
+              "from": { "$ref": "#/$defs/place" },
+              "to": { "$ref": "#/$defs/place" }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "text"],
+            "properties": { "kind": { "const": "type" }, "text": { "type": "string" } }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "keys"],
+            "properties": {
+              "kind": { "const": "keys" },
+              "keys": {
+                "type": "array",
+                "minItems": 1,
+                "items": { "type": "string" },
+                "description": "Keys held together, such as ctrl and l."
+              }
+            }
+          }
+        ]
+      }
+    },
+    "waitMs": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 600000,
+      "description": "How long to wait for a window another controller holds, and for a wait action; 30000 where none is named."
+    },
+    "question": {
+      "type": "string",
+      "description": "What to find on a screen whose buttons and text Windows does not report. Not read yet: it changes nothing."
+    }
+  },
+  "$defs": {
+    "place": {
+      "type": "object",
+      "additionalProperties": false,
+      "oneOf": [{ "required": ["control"] }, { "required": ["x", "y"] }],
+      "properties": { "control": { "type": "string" }, "x": { "type": "integer" }, "y": { "type": "integer" } }
+    }
+  }
+}

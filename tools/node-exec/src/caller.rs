@@ -173,7 +173,8 @@ impl Agency {
     Ok((status, text))
   }
 
-  async fn read_ok(&self, path: &str, query: &[(&str, &str)]) -> Result<Value, String> {
+  /// What agency answers to a read it answers 200, or why it did not.
+  pub async fn read_ok(&self, path: &str, query: &[(&str, &str)]) -> Result<Value, String> {
     match self.get(path, query).await? {
       (200, text) => Ok(serde_json::from_str(&text).unwrap_or(Value::Null)),
       (status, text) => Err(format!("agency answered {status} to {path}: {}", said(&text))),
@@ -228,6 +229,24 @@ pub async fn node_of(account_id: &str, agency: Result<&Agency, &String>) -> Resu
   agency.node_of(account_id).await.map_err(|why| unread(&why))?.ok_or_else(|| {
     format!("Account {account_id} has no node: no record of agency's names a person's node for it.")
   })
+}
+
+/// The node a call is aimed at: the one it names, or the one agency's records name for the account it names;
+/// the reason where it names both or neither, or its account has no node.
+pub async fn named_node(
+  node: Option<&str>,
+  named: Option<&Value>,
+  agency: Result<&Agency, &String>,
+) -> Result<String, String> {
+  match (node, named) {
+    (Some(node), None) => Ok(node.to_owned()),
+    (None, Some(named)) => {
+      let id = account(Some(named)).ok_or_else(|| format!("the account {named} is no account's id"))?;
+
+      node_of(&id, agency).await
+    }
+    _ => Err("Name the node by node or by account, one of the two.".to_owned()),
+  }
 }
 
 /// Whose secrets a caller reads: a folder under the data root's `env/`, and how a reason names it.

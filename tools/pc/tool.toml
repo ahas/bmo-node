@@ -1,0 +1,36 @@
+# The node service's PC tool (docs/tools.md): one entry, `bmo/pc`, which hands actions to the BMO desktop app on a
+# person's PC through the node's hub, for a caller whose account owns the node. The hub's control token is read by
+# the executable alone.
+
+[tool]
+name = "pc"
+protocol = 1
+language = "rust"
+build = 'cargo build --release -p pc-tool && cp "$BMO_CARGO_TARGET/release/pc-tool" "$BMO_TOOL_OUT/"'
+check = 'cargo test -p node-checks --test main pc::'
+run = ["pc-tool"]
+
+[[entry]]
+namespace = "bmo"
+name = "pc"
+title = "See and work a person's PC"
+description = "See the screen of a person's Windows PC and work it with a virtual mouse and keyboard: list and pick windows, click, type and wait, several actions in one call."
+input = "input.json"
+output = "output.json"
+hints = { read_only = false, destructive = true, open_world = true }
+capabilities = ["room.tools"]
+
+[entry.bundle."node.exec"]
+shown = ["node", "account", "actions", "waitMs", "question"]
+required = ["actions"]
+
+# A chat line shows the entry by name, and a run of the worker line holds the capability that opens a command on the
+# nodes its account owns, under which the entry is shown to it too.
+[[line]]
+name = "chat"
+shown = ["bmo/pc"]
+
+[[line]]
+name = "worker"
+shown = ["bmo/pc"]
+capabilities = ["node.exec"]

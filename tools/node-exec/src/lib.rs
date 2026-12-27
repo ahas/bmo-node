@@ -26,7 +26,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::call::services;
-use crate::caller::{Agency, Owners, Reached, Session, account, judge, node_of};
+use crate::caller::{Agency, Owners, Reached, Session, judge, named_node};
 use crate::key::unit_key;
 use crate::script::{Script, folder_id};
 use crate::secrets::{Handing, Named, read};
@@ -64,22 +64,6 @@ pub struct Ask {
   pub distro: Option<String>,
   #[serde(default)]
   pub secrets: Vec<Named>,
-}
-
-impl Ask {
-  /// The node the call is aimed at: the one it names, or the one agency's records name for the account it
-  /// names; the reason where it names both or neither, or its account has no node.
-  async fn node(&self, agency: Result<&Agency, &String>) -> Result<String, String> {
-    match (&self.node, &self.account) {
-      (Some(node), None) => Ok(node.clone()),
-      (None, Some(named)) => {
-        let id = account(Some(named)).ok_or_else(|| format!("the account {named} is no account's id"))?;
-
-        node_of(&id, agency).await
-      }
-      _ => Err("Name the node by node or by account, one of the two.".to_owned()),
-    }
-  }
 }
 
 pub use crate::call::Answer;
@@ -210,7 +194,8 @@ pub async fn answer(handed: &Handed, ground: &Ground) -> Answer {
     Err(why) => return Answer::refusal(format!("the arguments are not the shape this tool takes: {why}")),
   };
 
-  let node = match ask.node(ground.agency.as_ref()).await {
+  let named = named_node(ask.node.as_deref(), ask.account.as_ref(), ground.agency.as_ref()).await;
+  let node = match named {
     Ok(node) => node,
     Err(why) => return Answer::refusal(why),
   };

@@ -1,0 +1,24 @@
+[package]
+name = "pc-tool"
+description = "The hosted tool that sees and works a person's PC through its desktop app, for a caller whose account owns it (docs/tools.md)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "pc-tool"
+path = "src/main.rs"
+test = false
+
+[dependencies]
+bmo-node-client = { path = "../../crates/client" }
+node-check = { path = "../../crates/node-check" }
+node-exec-tool = { path = "../node-exec" }
+node-server = { path = "../../crates/server" }
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true

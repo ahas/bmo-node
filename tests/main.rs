@@ -13,6 +13,7 @@ mod node_check;
 mod node_exec;
 mod nodes_tool;
 mod openapi;
+mod pc;
 mod policy;
 mod road;
 mod server;

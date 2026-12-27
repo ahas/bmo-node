@@ -13,6 +13,7 @@ members = [
   "crates/server",
   "tools/node-exec",
   "tools/nodes",
+  "tools/pc",
 ]
 resolver = "3"
 
@@ -170,6 +171,7 @@ llm-bridge = { path = "crates/llm-bridge" }
 node-check = { path = "crates/node-check" }
 node-exec-tool = { path = "tools/node-exec" }
 nodes-tool = { path = "tools/nodes" }
+pc-tool = { path = "tools/pc" }
 node-server = { path = "crates/server" }
 node-checks = { path = ".", features = ["test-binaries"] }
 policy = { path = "crates/policy" }

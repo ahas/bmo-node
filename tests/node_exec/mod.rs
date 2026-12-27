@@ -5,7 +5,7 @@
 mod approval;
 mod call;
 mod caller;
-mod registration;
+pub mod registration;
 mod restart;
 mod script;
 mod secrets;
@@ -82,6 +82,8 @@ pub struct World {
   pub frames: Arc<Mutex<Vec<String>>>,
   /// Every exec the hub was asked.
   pub execs: Arc<Mutex<Vec<Exec>>>,
+  /// Agency's jobs, each as its list answers one.
+  pub jobs: Arc<Mutex<Vec<Value>>>,
   /// The job service's questions as asked, by number from 1, and the replies each holds.
   pub questions: Arc<Mutex<Vec<Asked>>>,
 }
@@ -118,6 +120,31 @@ pub fn out(stream: &str, bytes: &[u8], seq: i64) -> String {
 
 async fn person_nodes(State(world): State<World>) -> Response {
   axum::Json(json!({ "items": world.person_nodes.lock().unwrap().clone(), "more": false })).into_response()
+}
+
+/// Agency's read of a supervisor, whose label is its name said at length.
+async fn supervisor(State(world): State<World>, Path(name): Path<String>) -> Response {
+  match world.supervisors.lock().unwrap().get(&name) {
+    Some(account) => {
+      axum::Json(json!({ "name": name, "label": format!("The {name}"), "ownerAccount": account }))
+        .into_response()
+    }
+    None => StatusCode::NOT_FOUND.into_response(),
+  }
+}
+
+/// Agency's job list, narrowed by the checkout and the state.
+async fn jobs(State(world): State<World>, Query(query): Query<HashMap<String, String>>) -> Response {
+  let items: Vec<Value> = world
+    .jobs
+    .lock()
+    .unwrap()
+    .iter()
+    .filter(|job| query.iter().all(|(key, value)| job[key] == json!(value)))
+    .cloned()
+    .collect();
+
+  axum::Json(json!({ "items": items, "more": false })).into_response()
 }
 
 /// Agency's access read (agency's docs/api.md, 「person-nodes」), as far as the tool reads it: the account the
@@ -477,6 +504,8 @@ async fn bind(addr: SocketAddr) -> tokio::net::TcpListener {
 pub async fn serve_at(world: &World, addr: SocketAddr) -> (SocketAddr, JoinHandle<()>) {
   let app = Router::new()
     .route("/person-nodes", get(person_nodes))
+    .route("/supervisors/{name}", get(supervisor))
+    .route("/jobs", get(jobs))
     .route("/nodes/{name}/access", get(access))
     .route("/relations/check", post(check))
     .route("/relations/checks", post(checks))

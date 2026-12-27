@@ -6,6 +6,7 @@
 pub mod hub;
 pub mod hub_exec;
 pub mod hub_files;
+pub mod hub_stream;
 pub mod pass;
 pub mod rows;
 pub mod ssh;

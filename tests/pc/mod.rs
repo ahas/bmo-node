@@ -1,0 +1,319 @@
+//! The hosted tool `pc` (docs/tools.md): who reaches a PC, who the PC is told is calling, and the one request
+//! carried over the hub's byte stream, against the stand-ins `node_exec` uses and a hub's `GET /connect`.
+
+use std::net::{Ipv4Addr, SocketAddr};
+use std::sync::{Arc, Mutex};
+
+use axum::Router;
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::{Query, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use bmo_node_client::nodes::LoginShell;
+use futures_util::{SinkExt, StreamExt};
+use pc_tool::{Answer, ENTRY, Ground, Handed, PORT, answer};
+use serde_json::{Value, json};
+
+use crate::node_exec::{HUB_TOKEN, World, hub_target, registration, stood};
+
+/// How the stand-in hub takes a stream.
+#[derive(Clone)]
+enum Stream {
+  /// Refused before it opens, with this status and code.
+  Refused(u16, &'static str),
+  /// Opened; the request's line read, then these pieces sent, the stream closed after the last.
+  Answering(Vec<String>),
+}
+
+#[derive(Clone)]
+struct Hub {
+  stream: Arc<Mutex<Stream>>,
+  /// The agent, port and bearer of every stream asked for, and the request each carried.
+  asked: Arc<Mutex<Vec<(String, String, String)>>>,
+  requests: Arc<Mutex<Vec<Value>>>,
+}
+
+async fn connect(
+  State(hub): State<Hub>,
+  Query(query): Query<std::collections::HashMap<String, String>>,
+  headers: HeaderMap,
+  upgrade: WebSocketUpgrade,
+) -> Response {
+  let bearer = headers.get("authorization").and_then(|value| value.to_str().ok()).unwrap_or_default();
+
+  hub
+    .asked
+    .lock()
+    .unwrap()
+    .push((query["agent"].clone(), query["port"].clone(), bearer.to_owned()));
+
+  let stream = hub.stream.lock().unwrap().clone();
+
+  match stream {
+    Stream::Refused(status, code) => (
+      StatusCode::from_u16(status).unwrap(),
+      axum::Json(json!({ "code": code, "error": "refused" })),
+    )
+      .into_response(),
+    Stream::Answering(pieces) => upgrade.on_upgrade(move |socket| carry(hub, socket, pieces)),
+  }
+}
+
+/// Carries the stream as the hub does: it is over once either side ends, the caller's closing among them.
+async fn carry(hub: Hub, socket: WebSocket, pieces: Vec<String>) {
+  let (mut sink, mut source) = socket.split();
+  let (line, heard) = tokio::sync::oneshot::channel();
+  let upstream = async move {
+    let mut request = Vec::new();
+    let mut line = Some(line);
+
+    while let Some(Ok(message)) = source.next().await {
+      match message {
+        Message::Binary(bytes) => request.extend_from_slice(&bytes),
+        Message::Close(_) => break,
+        _ => continue,
+      }
+
+      if request.ends_with(b"\n")
+        && let Some(line) = line.take()
+      {
+        let _ = line.send(request.clone());
+      }
+    }
+  };
+  let downstream = async {
+    let Ok(request) = heard.await else {
+      return;
+    };
+
+    hub.requests.lock().unwrap().push(serde_json::from_slice(&request).unwrap());
+
+    for piece in pieces {
+      tokio::task::yield_now().await;
+
+      if sink.send(Message::Binary(piece.into_bytes().into())).await.is_err() {
+        return;
+      }
+    }
+
+    let _ = sink.close().await;
+  };
+
+  tokio::select! {
+    () = upstream => (),
+    () = downstream => (),
+  }
+}
+
+/// The node `pc-four` of account 4 behind the stand-in hub, the supervisor `pc-agent` of that account and the
+/// supervisor `other` of account 9.
+struct Stage {
+  world: World,
+  hub: Hub,
+  ground: Ground,
+  served: tokio::task::JoinHandle<()>,
+  _stood: crate::node_exec::Stood,
+}
+
+impl Drop for Stage {
+  fn drop(&mut self) {
+    self.served.abort();
+  }
+}
+
+impl Stage {
+  async fn new(stream: Stream) -> Self {
+    let hub = Hub {
+      stream: Arc::new(Mutex::new(stream)),
+      asked: Arc::default(),
+      requests: Arc::default(),
+    };
+    let listener = tokio::net::TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))).await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let app = Router::new().route("/connect", get(connect)).with_state(hub.clone());
+    let served = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let mut stood = stood().await;
+    let world = stood.world.clone();
+    let target = hub_target("pc-four", &url, "agent_w", LoginShell::Powershell);
+
+    world.targets.lock().unwrap().insert("pc-four".into(), target);
+    world
+      .supervisors
+      .lock()
+      .unwrap()
+      .extend([("pc-agent".into(), json!(4)), ("other".into(), json!(9))]);
+    world
+      .person_nodes
+      .lock()
+      .unwrap()
+      .push(json!({ "ownerAccount": "4", "node": "pc-four", "setAt": 1 }));
+
+    let ground = Ground {
+      nodes: std::mem::replace(&mut stood.ground.nodes, Err(String::new())),
+      agency: std::mem::replace(&mut stood.ground.agency, Err(String::new())),
+      owners: std::mem::replace(&mut stood.ground.owners, Err(String::new())),
+      machine: stood.ground.machine.clone(),
+    };
+
+    Self {
+      world,
+      hub,
+      ground,
+      served,
+      _stood: stood,
+    }
+  }
+
+  async fn call(&self, holder: &str, line: &str, arguments: Value) -> Answer {
+    let session =
+      serde_json::from_value(json!({ "holderName": holder, "labels": { "line": line } })).unwrap();
+
+    answer(
+      &Handed {
+        entry: ENTRY.into(),
+        arguments,
+        session,
+      },
+      &self.ground,
+    )
+    .await
+  }
+
+  /// A look at the PC by the supervisor who owns it.
+  async fn look(&self) -> Answer {
+    self
+      .call("pc-agent", "chat", json!({ "node": "pc-four", "actions": [{ "kind": "view" }] }))
+      .await
+  }
+}
+
+fn answering(answer: Value) -> Stream {
+  Stream::Answering(vec![format!("{answer}\n")])
+}
+
+#[test]
+fn the_put_allows_every_capability_the_manifest_asks_for() {
+  registration::every_capability_is_allowed("pc");
+}
+
+#[test]
+fn the_bundle_form_shows_every_argument_of_the_entry() {
+  registration::the_form_shows_every_argument("pc");
+}
+
+#[tokio::test]
+async fn an_account_that_does_not_own_the_pc_is_refused_before_the_hub_is_asked() {
+  let stage = Stage::new(answering(json!({ "ok": true }))).await;
+  let refused = stage
+    .call("other", "chat", json!({ "node": "pc-four", "actions": [{ "kind": "view" }] }))
+    .await;
+
+  assert!(refused.is_error);
+  assert!(refused.text().starts_with("The node pc-four is not account 9's:"), "{}", refused.text());
+  assert!(stage.hub.asked.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn an_answer_in_many_pieces_is_read_whole_and_carries_no_picture() {
+  let answer = json!({
+    "ok": true,
+    "did": 1,
+    "whole": "cGljdHVyZQ==",
+    "changes": [{ "rect": [0, 0, 4, 4], "before": "YQ==", "after": "Yg==" }],
+  });
+  let line = format!("{answer}\n");
+  let (head, tail) = line.split_at(10);
+  let stage = Stage::new(Stream::Answering(vec![head.to_owned(), tail.to_owned()])).await;
+  let answered = stage.look().await;
+
+  assert!(!answered.is_error, "{}", answered.text());
+  assert_eq!(
+    answered.structured,
+    Some(json!({ "ok": true, "did": 1, "changes": [{ "rect": [0, 0, 4, 4] }] }))
+  );
+  assert_eq!(
+    *stage.hub.asked.lock().unwrap(),
+    [("agent_w".to_owned(), PORT.to_string(), format!("Bearer {HUB_TOKEN}"))]
+  );
+  assert_eq!(
+    *stage.hub.requests.lock().unwrap(),
+    [json!({
+      "version": 1,
+      "controller": { "key": "pc-agent", "label": "The pc-agent", "role": "supervisor" },
+      "actions": [{ "kind": "view" }],
+      "waitMs": 30000,
+    })]
+  );
+}
+
+#[tokio::test]
+async fn an_app_that_is_old_a_pc_that_is_off_and_a_stream_with_no_answer_are_told_apart() {
+  let stage = Stage::new(Stream::Refused(403, "port-not-offered")).await;
+  let old = stage.look().await.text();
+
+  *stage.hub.stream.lock().unwrap() = Stream::Refused(404, "unknown-agent");
+
+  let off = stage.look().await.text();
+
+  *stage.hub.stream.lock().unwrap() = Stream::Answering(Vec::new());
+
+  let cut = stage.look().await.text();
+
+  assert!(old.contains("older version"), "{old}");
+  assert!(off.contains("is off or its desktop app is closed"), "{off}");
+  assert!(cut.contains("Whether any action ran is not known"), "{cut}");
+  assert!([old, off, cut].iter().all(|said| !said.contains(HUB_TOKEN)));
+}
+
+#[tokio::test]
+async fn a_job_is_one_controller_across_its_checkouts_named_by_its_orderer_and_item() {
+  let stage = Stage::new(answering(json!({ "ok": true }))).await;
+
+  for checkout in ["pc-w1", "pc-w2"] {
+    stage.world.supervisors.lock().unwrap().insert(checkout.into(), json!(4));
+    stage.world.jobs.lock().unwrap().push(json!({
+      "workerName": checkout, "state": "running", "itemId": 12, "holderName": "pc-agent",
+    }));
+
+    let answered = stage
+      .call(checkout, "worker", json!({ "node": "pc-four", "actions": [{ "kind": "view" }] }))
+      .await;
+
+    assert!(!answered.is_error, "{}", answered.text());
+  }
+
+  let controller = json!({ "key": "item:12", "label": "The pc-agent · Job#12", "role": "worker" });
+
+  assert!(
+    stage
+      .hub
+      .requests
+      .lock()
+      .unwrap()
+      .iter()
+      .all(|request| request["controller"] == controller)
+  );
+}
+
+#[tokio::test]
+async fn a_caller_that_cannot_be_named_and_a_name_the_call_gives_itself_are_refused() {
+  let stage = Stage::new(answering(json!({ "ok": true }))).await;
+
+  stage.world.supervisors.lock().unwrap().insert("idle-w1".into(), json!(4));
+
+  let jobless = stage
+    .call("idle-w1", "worker", json!({ "node": "pc-four", "actions": [{ "kind": "view" }] }))
+    .await;
+  let claimed = stage
+    .call(
+      "pc-agent",
+      "chat",
+      json!({ "node": "pc-four", "actions": [{ "kind": "view" }], "controller": { "key": "other" } }),
+    )
+    .await;
+
+  assert!(jobless.is_error && jobless.text().starts_with("Who is calling could not be read"));
+  assert!(claimed.is_error && claimed.text().starts_with("the arguments are not the shape"));
+  assert!(stage.hub.asked.lock().unwrap().is_empty());
+}

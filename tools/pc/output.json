@@ -1,0 +1,15 @@
+{
+  "type": "object",
+  "required": ["ok"],
+  "properties": {
+    "ok": { "type": "boolean" },
+    "code": { "type": "string", "description": "Why the PC refused, where it did." },
+    "message": { "type": "string" },
+    "did": { "type": "integer", "description": "How many actions were carried out." },
+    "windows": { "type": "array" },
+    "window": {},
+    "controls": { "type": "array" },
+    "changes": { "type": "array", "description": "Where the screen changed, each with its rect." },
+    "holders": {}
+  }
+}
