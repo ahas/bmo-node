@@ -6,6 +6,7 @@
 //! and fails as one that ended there; one that falls quiet after it is left running, and the machine's
 //! latest says so.
 
+use node_check::powershell::{encoded_command, packed_script};
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::pin::Pin;
@@ -22,7 +23,6 @@ use super::memory::{MemorySample, holders, sample_of};
 use super::probe::{LiveProbe, read_sections};
 use super::roads::{BEAT, Source, StreamEnd, stream};
 use super::view::{HardwareView, hardware_view};
-use super::windows::{encoded_command, packed_script};
 
 /// How far ahead of the end a road gives a run the next is started: past the slowest start of a run, a
 /// WSL machine's counters and sensor library included.

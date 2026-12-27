@@ -3,17 +3,16 @@
 //! Windows node's run is sent them over the channel its ssh login forwards, and a failed one says why in
 //! words that can be read.
 
-use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use hardware::roads::{Source, StreamEnd, stream, stream_ssh};
-use node_check::Machine;
-use node_check::rows::SshTarget;
 use tokio::io::AsyncReadExt;
 use tokio::net::UnixListener;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
+
+use crate::support::ssh::{PATIENCE, ssh_doing, windows_node};
 
 #[tokio::test]
 async fn a_local_run_hands_on_each_line_and_says_how_it_ended() {
@@ -78,28 +77,6 @@ async fn a_script_reads_the_beats_and_its_run_ends_with_it_while_they_go_on() {
 
   assert!(end.ok, "{end:?}");
   assert_eq!(got, ["", "after"]);
-}
-
-/// How long a stand-in is waited for.
-const PATIENCE: Duration = Duration::from_secs(30);
-
-/// A machine whose ssh is a shell script doing `body`.
-fn ssh_doing(dir: &Path, body: &str) -> Machine {
-  let ssh = dir.join("ssh");
-
-  std::fs::write(&ssh, format!("#!/bin/sh\n{body}\n")).unwrap();
-  std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755)).unwrap();
-
-  Machine::new(ssh, dir)
-}
-
-fn windows_node() -> SshTarget {
-  SshTarget {
-    host: "h".into(),
-    port: 22,
-    user: "u".into(),
-    key_path: None,
-  }
 }
 
 #[tokio::test]

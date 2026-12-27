@@ -3,13 +3,16 @@
 //! command call it as a library, and a pass writes what it answers to the node's store. A credential is
 //! read for the one request that needs it and is never part of what a check answers.
 
+pub mod forward;
 pub mod hub;
 pub mod hub_exec;
 pub mod hub_files;
 pub mod hub_stream;
 pub mod pass;
+pub mod powershell;
 pub mod rows;
 pub mod ssh;
+pub mod ssh_stream;
 
 use std::collections::HashSet;
 use std::path::PathBuf;

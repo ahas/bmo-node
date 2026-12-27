@@ -3,7 +3,7 @@
 
 use hardware::roads::{Source, stream};
 use hardware::source_of;
-use hardware::windows::encoded_command;
+use node_check::powershell::encoded_command;
 use policy::windows_sensors::WINDOWS_SENSORS;
 use store::Store;
 use store::nodes::Node;

@@ -7,7 +7,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use hardware::windows::lean_script;
+use node_check::powershell::lean_script;
 use node_server::windows_setup::{WindowsSetup, read_setup, windows_setup_script, windows_shell_line};
 use policy::windows_sensors::WINDOWS_SENSORS;
 use store::Store;

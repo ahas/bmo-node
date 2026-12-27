@@ -17,7 +17,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use hardware::live::live_script;
 use hardware::roads::Source;
-use hardware::windows::{encoded_command, packed_script, powershell_command};
+use node_check::powershell::{encoded_command, packed_script, powershell_command};
 use regex::Regex;
 
 use crate::hardware::over_ssh;

@@ -11,6 +11,8 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
+use node_check::forward::Forward;
+use node_check::powershell::{powershell_command, readable};
 use node_check::rows::{Hub, SshTarget};
 use node_check::ssh::{SshRun, login_args, read_run};
 use node_check::{DETAIL_MOST, Machine, last_line};
@@ -22,14 +24,9 @@ use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
 use crate::hub_exec::{Ended, HubExec};
-use crate::windows::powershell_command;
 
 /// How often a run held open is sent its beat.
 pub const BEAT: Duration = Duration::from_secs(2);
-
-/// The ports a Windows run may be told to take its beats on, drawn at random so one run seldom meets the port
-/// of another.
-const BEAT_PORTS: std::ops::Range<u32> = 20_000..45_000;
 
 /// What a machine is read by.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -266,20 +263,6 @@ async fn stream_process(
   Ok((code, said))
 }
 
-/// The lines of a standard error a person can read: without the XML Windows PowerShell writes its records as,
-/// and without lines in another character set than UTF-8.
-pub(crate) fn readable(said: &str) -> String {
-  said
-    .lines()
-    .filter(|line| {
-      let line = line.trim_start();
-
-      !line.starts_with("#< CLIXML") && !line.starts_with("<Objs") && !line.contains('\u{fffd}')
-    })
-    .collect::<Vec<_>>()
-    .join("\n")
-}
-
 /// The script as a POSIX shell takes it on its standard input. Where beats follow it, it stands in one group
 /// ending in `exit`: the shell has read it whole before anything in it reads the input, and ends with it
 /// though the input stays open.
@@ -337,34 +320,6 @@ pub async fn stream(
   }
 }
 
-/// The forward that carries a Windows run's beats: a socket here, in a folder of the run's own, to a port
-/// there.
-struct Forward {
-  folder: tempfile::TempDir,
-  port: u16,
-}
-
-impl Forward {
-  fn new() -> Result<Self, String> {
-    let why = |why: &dyn std::fmt::Display| format!("the channel for the run's beats was not made: {why}");
-    let drawn = getrandom::u32().map_err(|error| why(&error))?;
-    let port = BEAT_PORTS.start + drawn % (BEAT_PORTS.end - BEAT_PORTS.start);
-
-    Ok(Self {
-      folder: tempfile::tempdir().map_err(|error| why(&error))?,
-      port: port as u16,
-    })
-  }
-
-  fn door(&self) -> PathBuf {
-    self.folder.path().join("beats")
-  }
-
-  fn args(&self) -> [String; 2] {
-    ["-L".into(), format!("{}:127.0.0.1:{}", self.door().display(), self.port)]
-  }
-}
-
 /// A script held open over an ssh login `machine` makes to `target`, as [`stream`] holds one.
 pub async fn stream_ssh(
   machine: &Machine,
@@ -378,11 +333,11 @@ pub async fn stream_ssh(
   let forward = match beat.filter(|_| powershell).map(|beat| Forward::new().map(|forward| (forward, beat)))
   {
     Some(Ok(forward)) => Some(forward),
-    Some(Err(why)) => return not_run(why),
+    Some(Err(why)) => return not_run(format!("the channel for the run's beats was not made: {why}")),
     None => None,
   };
   let (command, stdin, beats) = if powershell {
-    let port = forward.as_ref().map(|(forward, _)| forward.port);
+    let port = forward.as_ref().map(|(forward, _)| forward.port());
     let beats = forward.as_ref().map(|(forward, beat)| Beats::Channel(forward.door(), *beat));
 
     (powershell_command(script, port), None, beats)

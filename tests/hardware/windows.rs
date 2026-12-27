@@ -5,7 +5,8 @@ use crate::support::powershell::carried;
 
 use hardware::live::live_script;
 use hardware::probe::{Fan, Sensor};
-use hardware::windows::{WindowsThread, powershell_command, read_windows};
+use hardware::windows::{WindowsThread, read_windows};
+use node_check::powershell::powershell_command;
 
 use crate::hardware::over_ssh;
 

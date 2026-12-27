@@ -3,12 +3,11 @@
 //! is read out of the hub's token file for the one request that needs it and is part of no answer.
 
 use node_check::hub_exec::{ExecBody, Said, start};
+use node_check::powershell::{packed_script, readable};
 use node_check::rows::Hub;
 use node_check::{Machine, last_line};
 use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
-
-use crate::roads::readable;
 
 /// How a script run through the hub ended.
 #[derive(Debug, PartialEq, Eq)]
@@ -69,7 +68,7 @@ impl HubExec {
   /// Windows refuses a command line past its limit.
   pub fn body(&self, script: &str) -> ExecBody {
     if self.powershell {
-      ExecBody::plain("powershell", crate::windows::packed_script(script))
+      ExecBody::plain("powershell", packed_script(script))
     } else {
       ExecBody::plain("linux", script)
     }

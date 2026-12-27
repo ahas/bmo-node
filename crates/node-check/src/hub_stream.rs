@@ -37,6 +37,30 @@ pub enum Unanswered {
   Ended(String),
 }
 
+/// The one line an answer is, put together from the pieces a stream brings.
+#[derive(Default)]
+pub(crate) struct AnswerLine(Vec<u8>);
+
+impl AnswerLine {
+  /// The whole line, once `bytes` ends it.
+  pub(crate) fn feed(&mut self, bytes: &[u8]) -> Result<Option<String>, Unanswered> {
+    let end = bytes.iter().position(|byte| *byte == b'\n');
+
+    self.0.extend_from_slice(&bytes[..end.unwrap_or(bytes.len())]);
+
+    if self.0.len() > ANSWER_MOST {
+      return Err(Unanswered::Ended("the answer is longer than one may be".into()));
+    }
+
+    match end {
+      Some(_) => String::from_utf8(std::mem::take(&mut self.0))
+        .map(Some)
+        .map_err(|_| Unanswered::Ended("the answer is not text".into())),
+      None => Ok(None),
+    }
+  }
+}
+
 /// Sends `request`, one line with no line end of its own, to `port` on the machine of `agent`, and answers the
 /// line that comes back within `wait`.
 pub async fn ask(
@@ -76,7 +100,7 @@ pub async fn ask(
     }
 
     // The sending half stays open until the answer is read: the hub ends the stream once it closes.
-    let mut answer = Vec::new();
+    let mut answer = AnswerLine::default();
 
     while let Some(message) = source.next().await {
       let bytes = match message {
@@ -88,16 +112,8 @@ pub async fn ask(
         Ok(_) => continue,
         Err(why) => return Err(Unanswered::Ended(format!("the hub's connection failed: {why}"))),
       };
-      let end = bytes.iter().position(|byte| *byte == b'\n');
-
-      answer.extend_from_slice(&bytes[..end.unwrap_or(bytes.len())]);
-
-      if answer.len() > ANSWER_MOST {
-        return Err(Unanswered::Ended("the answer is longer than one may be".into()));
-      }
-
-      if end.is_some() {
-        return String::from_utf8(answer).map_err(|_| Unanswered::Ended("the answer is not text".into()));
+      if let Some(line) = answer.feed(&bytes)? {
+        return Ok(line);
       }
     }
 
