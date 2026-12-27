@@ -39,11 +39,35 @@ if (-not $lock) {
 # The parts that hardly change are asked in the background, the system's and the storage's each on a
 # runspace of a pool of their own, so a query that hangs costs only its own figures: each reading carries the
 # last answers, and an asking still out is not asked again.
-$pool = [RunspaceFactory]::CreateRunspacePool(1, 5)
+$pool = [RunspaceFactory]::CreateRunspacePool(1, 6)
 $pool.Open()
-function NewAsking($script) { @{ script = $script; ps = $null; done = $null; answer = @() } }
+function NewAsking($script, $name) { @{ script = $script; ps = $null; done = $null; answer = @(); name = $name; began = $null; letters = $null; rest = $null; due = $false } }
+# What reads the drives is left alone for six hours once it has not answered for twenty seconds, or until the
+# drive letters change. A note in the temporary folder carries that to the next run.
+function Note($asking) { Join-Path ([IO.Path]::GetTempPath()) "bmo-hardware-probe-$($asking.name).txt" }
+function Keep($asking) { try { [IO.File]::WriteAllLines((Note $asking), [string[]](@("$($asking.rest.Ticks)", $asking.letters) + @($asking.answer))) } catch {} }
+function Recall($asking) {
+  try {
+    $kept = [IO.File]::ReadAllLines((Note $asking))
+    $until = [DateTime]::new([long]$kept[0])
+    if ($until -gt [DateTime]::UtcNow -and $kept[1] -eq $seen) { $asking.rest = $until; $asking.letters = $kept[1]; $asking.answer = @($kept | Select-Object -Skip 2) }
+  } catch {}
+}
+# An asking still out keeps resting whatever changes, and is judged by the letters it was asked under once it ends.
+function Spare($asking) {
+  if ($asking.ps -and -not $asking.rest -and $asking.began.Elapsed.TotalSeconds -gt 20) { $asking.rest = [DateTime]::UtcNow.AddHours(6); Keep $asking }
+  if ($asking.rest -and -not $asking.ps -and ([DateTime]::UtcNow -gt $asking.rest -or $asking.letters -ne $seen)) {
+    $asking.rest = $null
+    $asking.due = $true
+    # Temperatures from before the rest are not said again.
+    if ($asking.name -eq 'sensors') { $asking.answer = @() }
+  }
+}
 function Ask($asking, $with) {
-  if ($asking.ps) { return }
+  if ($asking.ps -or $asking.rest) { return }
+  $asking.began = [Diagnostics.Stopwatch]::StartNew()
+  $asking.letters = $seen
+  $asking.due = $false
   $asking.ps = [PowerShell]::Create()
   $asking.ps.RunspacePool = $pool
   [void]$asking.ps.AddScript($asking.script)
@@ -55,6 +79,7 @@ function Take($asking) {
   try { $asking.answer = @($asking.ps.EndInvoke($asking.done)) } catch {}
   $asking.ps.Dispose()
   $asking.ps = $null
+  if ($asking.rest) { Keep $asking }
 }
 # The edition, the boot time and the memory's size, and the page file as the swap.
 $system = NewAsking @'
@@ -84,7 +109,7 @@ foreach ($p in Get-Partition) {
   $v = Get-Volume -DriveLetter $p.DriveLetter
   if ($v -and $v.Size -gt 0) { "vol$t$($p.DiskNumber)$t$($p.DriveLetter):$t$($v.FileSystem)$t$($v.Size)$t$($v.SizeRemaining)" }
 }
-'@
+'@ 'storage'
 # Those volumes' size and free space alone, without the storage's WMI.
 $volumes = NewAsking @'
 param($vols)
@@ -96,7 +121,7 @@ foreach ($line in $vols) {
     if ($d.IsReady -and $d.TotalSize -gt 0) { "vol$t$($c[1])$t$($c[2])$t$($c[3])$t$($d.TotalSize)$t$($d.TotalFreeSpace)" }
   } catch {}
 }
-'@
+'@ 'volumes'
 # Once a run: the probes earlier readers left, told by the script their command carries.
 $leftovers = NewAsking @'
 $ErrorActionPreference = 'SilentlyContinue'
@@ -117,7 +142,20 @@ foreach ($one in $found) {
   } catch {}
 }
 '@
+# Each drive's temperatures. Turning a computer's storage on opens every drive, so it is done here, on a
+# computer nothing else reads, where a drive that does not answer holds only this.
+$sensors = NewAsking @'
+param($disks)
+$ErrorActionPreference = 'SilentlyContinue'
+$t = [char]9
+if (-not $disks.IsStorageEnabled) { $disks.IsStorageEnabled = $true }
+foreach ($h in $disks.Hardware) {
+  $h.Update()
+  foreach ($s in $h.Sensors) { if ($null -ne $s.Value -and [string]$s.SensorType -eq 'Temperature') { "temp${t}disk$($h.Identifier.ToString().Split('/')[-1])$t$($s.Name)$t$($s.Value)" } }
+}
+'@ 'sensors'
 $seen = [string][Environment]::GetLogicalDrives()
+foreach ($one in $storage, $volumes, $sensors) { Recall $one }
 Ask $system
 Ask $storage
 Ask $model
@@ -145,20 +183,23 @@ foreach ($n in $lastProc['% processor utility'].Keys) {
 $threads = @($threads | Sort-Object order | ForEach-Object { $_.name })
 $lib = Join-Path $env:ProgramData 'bmo\lhm\LibreHardwareMonitorLib.dll'
 $pc = $null
+$disks = $null
 $library = 'missing'
 if (Test-Path $lib) {
   try {
     Add-Type -Path $lib
     $pc = New-Object LibreHardwareMonitor.Hardware.Computer
-    $pc.IsCpuEnabled = $true; $pc.IsMotherboardEnabled = $true; $pc.IsStorageEnabled = $true
+    $pc.IsCpuEnabled = $true; $pc.IsMotherboardEnabled = $true
+    $disks = New-Object LibreHardwareMonitor.Hardware.Computer
+    $disks.Open()
     $pc.Open()
     $library = 'ok'
-  } catch { $library = "failed$t$($_.Exception.Message)"; $pc = $null }
+  } catch { $library = "failed$t$($_.Exception.Message)"; $pc = $null; $disks = $null }
 }
 function Walk($h, $lines) {
   $h.Update()
   $type = [string]$h.HardwareType
-  $name = if ($type -eq 'Storage') { 'disk' + $h.Identifier.ToString().Split('/')[-1] } else { $type + ':' + $h.Name }
+  $name = $type + ':' + $h.Name
   foreach ($s in $h.Sensors) {
     if ($null -eq $s.Value) { continue }
     $kind = [string]$s.SensorType
@@ -168,7 +209,6 @@ function Walk($h, $lines) {
   }
   foreach ($sub in $h.SubHardware) { Walk $sub $lines }
 }
-$drives = @()
 $boot = $null
 $totalKb = $null
 $k = 0
@@ -179,8 +219,9 @@ while ($true) {
     if (-not $model.answer) { Ask $model }
     # The disks are asked again on a change of drive letters, every half hour, and until they answer.
     $letters = [string][Environment]::GetLogicalDrives()
+    if ($letters -ne $seen) { $seen = $letters; $storage.due = $true }
     if ($k -gt 0 -and -not $storage.ps) {
-      if ($k % 1800 -eq 0 -or $letters -ne $seen -or -not $storage.answer) { $seen = $letters; Ask $storage }
+      if ($k % 1800 -eq 0 -or $storage.due -or -not $storage.answer) { Ask $storage }
       else { Ask $volumes @($storage.answer -like "vol$t*") }
     }
     # The run's first reading waits up to ten seconds for the answers, so a run starts with them where they come.
@@ -198,11 +239,13 @@ while ($true) {
   if ($wait -gt 0) { Start-Sleep -Milliseconds $wait } else { $next = [DateTime]::UtcNow }
   $nowProc = Sample $proc
   $nowMeter = Sample $meter
+  foreach ($one in $storage, $volumes, $sensors) { Spare $one }
   Take $system
   Take $storage
   Take $model
   Take $volumes
   Take $leftovers
+  Take $sensors
   $known = $system.answer | Select-Object -Last 1
   if ($known) { $boot = $known.boot; $totalKb = $known.totalKb }
   $lines = New-Object Collections.Generic.List[string]
@@ -233,13 +276,13 @@ while ($true) {
   $lastProc = $nowProc
   $lastMeter = $nowMeter
   $lines.Add("lhm$t$library")
-  # Reading a drive's sensors opens the drive, so the disks' are read every 300 readings and carried between.
   if ($pc) {
-    if ($k % 300 -eq 1) { $drives = New-Object Collections.Generic.List[string] }
-    foreach ($h in $pc.Hardware) {
-      if ([string]$h.HardwareType -ne 'Storage') { Walk $h $lines } elseif ($k % 300 -eq 1) { Walk $h $drives }
-    }
-    foreach ($one in $drives) { $lines.Add($one) }
+    foreach ($h in $pc.Hardware) { Walk $h $lines }
+  }
+  # Reading a drive's sensors opens the drive, so they are asked every 300 readings and carried between.
+  if ($disks) {
+    if ($k % 300 -eq 1 -or $sensors.due) { Ask $sensors $disks }
+    if (-not $sensors.rest) { foreach ($one in $sensors.answer) { $lines.Add($one) } }
   }
   $lines.Add('@@winend')
   try { $out.Write(($lines -join $nl) + $nl); $out.Flush() } catch { break }

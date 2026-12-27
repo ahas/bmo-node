@@ -41,8 +41,7 @@ what this service answers (`docs/api.md`, 「Machines」).
 - **One POSIX shell script, the same on every machine and every road that takes a POSIX shell.** It prints
   sections, each headed by a line `@@<name>`, and every figure is taken out of its output by one parser. A
   section the machine does not have is empty or missing, and the parser reads that as not readable.
-- A node whose login answers in Windows PowerShell is read by the Windows probe, which prints sections
-  the same parser reads (「A Windows machine」).
+- A node set as `powershell` is read by the Windows probe, which prints sections the same parser reads (「A Windows machine」).
 - **It runs in two forms, made of the same sections:** once, one reading and done, which is how a machine
   is read where the recorder has nothing fresh of it (「How often」); and live, one run that stays open
   over the machine's road and prints a reading every second (「Live」).
@@ -88,7 +87,7 @@ what this service answers (`docs/api.md`, 「Machines」).
 
 - **On WSL the machine's own figures are read from the Windows it runs on,** since WSL sees a virtual
   machine with the VM's own load, its share of memory, fixed clocks and no sensors. The probe hands a
-  PowerShell script, as one encoded command, to the Windows PowerShell under `/mnt/c`, and what it answers
+  PowerShell script, compressed inside one encoded command, to the Windows PowerShell under `/mnt/c`, and what it answers
   stands in place of the virtual machine's figures:
   - every logical processor's use and effective clock from the performance counters, in Windows' own order;
   - package power from the Energy Meter counter, or the sensor library's own package power where there is
@@ -123,9 +122,16 @@ what this service answers (`docs/api.md`, 「Machines」).
     - The disks and volumes, through the storage's WMI, at the start, every 1,800 readings, on a change of
       drive letters seen every thirty readings, and every thirty while unanswered.
     - In between, every thirty readings, the size and free space of the lettered volumes already known.
-  - **Each disk's temperature is read from the library every 300 readings,** and the readings in between
-    carry the last, since reading a drive's sensors opens the drive. The CPU's and the board's sensors are
-    read every second.
+  - **The disks' temperatures are asked in the background like those parts,** of a sensor library computer of
+    their own that no reading touches, since turning its storage on and reading a drive's sensors open the
+    drive. They are asked at the run's first reading and every 300 readings, and the readings in between carry
+    the last answer. No reading waits for it, so the temperatures are missing just after a start and in a
+    one-off read of a machine. The CPU's and the board's sensors are read every second.
+  - **What reads the drives rests once it has not answered for twenty seconds:** the disks and volumes, the
+    volumes' free space and the disks' temperatures, each on its own, are not asked again for six hours or
+    until the drive letters change. Meanwhile the disks and their sizes are the last answer's and their
+    temperatures are left out. A note in the Windows temporary folder, `bmo-hardware-probe-<name>.txt`,
+    holds the rest's end, the drive letters and the last answer, so the next run rests too.
   - The process runs below normal priority.
 - **LibreHardwareMonitor and its driver are the monitor's own setup on each Windows machine.** The
   library's release is unpacked under `%ProgramData%` and reads the CPU and the board through the PawnIO
@@ -142,10 +148,10 @@ what this service answers (`docs/api.md`, 「Machines」).
 
 - **A node set as `powershell` is read by the Windows probe,** with no WSL in between, whether its login shell
   is Windows PowerShell or cmd.
-- **The road hands the probe to Windows PowerShell as one short command** over the node's own login:
-  nothing is written on the machine. The script travels without its comments and indentation, compressed, and
-  the command holds nothing a PowerShell or a cmd login shell would expand, inside the 8,191 characters cmd
-  takes.
+- **The road hands the probe to Windows PowerShell as one short command** over the node's own login: the probe
+  writes nothing on the machine but its notes of drives that do not answer (「The Windows side」). The script
+  travels without its comments and indentation, compressed, and the command holds nothing a PowerShell or a cmd
+  login shell would expand, inside the 8,191 characters cmd takes.
 - **The live run's beats come over a channel the same login forwards,** since what a login shell does with
   its standard input differs from shell to shell. The road draws a port at random and forwards a socket of
   this machine to it, the run's standard input closed. The script listens on that port of its own loopback
@@ -158,8 +164,8 @@ what this service answers (`docs/api.md`, 「Machines」).
   and the page file's size and use as the swap; each NVIDIA GPU in the columns the POSIX probe takes from
   `nvidia-smi`, and the temperature it slows down at.
 - **Its live form starts and paces itself as the Windows side's does:** a first block of the host and the
-  run's own clock as soon as it starts, the parts that hardly change asked in the background, and each
-  disk's temperature read every 300 readings (「The Windows side」).
+  run's own clock as soon as it starts, the parts that hardly change and the disks' temperatures asked in
+  the background, and a drive that does not answer left to rest (「The Windows side」).
 - **Every GPU figure comes from NVML called inside the probe's own PowerShell,** opened once per run and
   asked each reading, never from a process started per reading. Where the driver's library is missing the
   GPUs are unreadable.

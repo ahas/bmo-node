@@ -325,8 +325,8 @@ pub fn encoded_command(script: &str) -> String {
 
 /// The command a Windows login is handed to run a script, `port` handed to it where it takes
 /// its beats on one. The script travels lean and compressed, and the command holds nothing a PowerShell or a cmd
-/// login shell would expand, so it stays inside the 8,191 characters cmd takes; nothing is written on the
-/// machine.
+/// login shell would expand, so it stays inside the 8,191 characters cmd takes; the script is not written to
+/// the machine.
 pub fn powershell_command(script: &str, port: Option<u16>) -> String {
   let port = port.map(|port| format!(" {port}")).unwrap_or_default();
   let unpacked = unpacked(&packed(&lean_script(script), flate2::Compression::best()));

@@ -30,18 +30,21 @@ const PATIENCE: Duration = Duration::from_secs(60);
 
 /// The script with the one query of `name` swapped for `query`.
 fn asking(script: &str, name: &str, query: &str) -> String {
-  let found = Regex::new(&format!(r"(?s)\${name} = NewAsking @'\n.*?\n'@\n")).unwrap();
+  let found = Regex::new(&format!(r"(?s)\${name} = NewAsking @'\n.*?\n'@([^\n]*)\n")).unwrap();
 
   assert!(found.is_match(script), "no asking of {name}");
   found
-    .replace(script, regex::NoExpand(&format!("${name} = NewAsking @'\n{query}\n'@\n")))
+    .replace(script, |was: &regex::Captures| {
+      format!("${name} = NewAsking @'\n{query}\n'@{}\n", &was[1])
+    })
     .into_owned()
 }
 
 /// The script with its queries stood in for, asked every three readings, paced at a tenth of a second: the
 /// system query answers once and hangs when asked again, leaving a file behind that says it was, the CPU's
 /// answers only when asked again, and the sweep of leftovers only says it ran. The drive letters are those
-/// of a file, and the lock is the test's own, so runs of other tests never hold it.
+/// of a file, and the lock and the notes are the test's own, so runs of other tests never hold or read them.
+/// The sensor library stands in too: the drives' temperatures are asked every three readings.
 fn stood(script: &str, dir: &Path, lock: &Path) -> String {
   let swept = dir.join("swept").to_string_lossy().into_owned();
   let lock = format!("bmo-test-{}", lock.file_name().unwrap().to_string_lossy());
@@ -63,6 +66,15 @@ fn stood(script: &str, dir: &Path, lock: &Path) -> String {
   let script = asking(&script, "model", &processor);
   let script = asking(&script, "storage", storage);
   let script = asking(&script, "leftovers", &format!("Add-Content '{swept}' 'swept'"));
+  let script = asking(&script, "sensors", "\"temp$([char]9)disk0$([char]9)Temperature$([char]9)40\"");
+  let [library, temporary] = ["\n$disks = $null\n", "[IO.Path]::GetTempPath()"];
+
+  assert!(script.matches(library).count() == 1 && script.contains(temporary));
+
+  let script = script
+    .replace(library, "\n$disks = 'stood'\n")
+    .replace(temporary, &format!("'{}'", dir.display()))
+    .replace("$k % 300 -eq 1", "$k % 3 -eq 1");
   let drives = "[string][Environment]::GetLogicalDrives()";
 
   assert!(script.contains(drives));
@@ -85,7 +97,14 @@ fn wsl_side() -> String {
     .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
     .collect();
 
-  String::from_utf16(&units).unwrap()
+  let unpack = String::from_utf16(&units).unwrap();
+  let mut script = String::new();
+
+  flate2::read::GzDecoder::new(STANDARD.decode(unpack.split('\'').nth(1).unwrap()).unwrap().as_slice())
+    .read_to_string(&mut script)
+    .unwrap();
+
+  script
 }
 
 /// The two Windows scripts and the line each ends a block with.
@@ -121,7 +140,12 @@ fn started(name: &str, script: &str) -> (Command, Option<u16>) {
   } else {
     let mut run = Command::new("pwsh");
 
-    run.args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded_command(script)]);
+    run.args([
+      "-NoProfile",
+      "-NonInteractive",
+      "-EncodedCommand",
+      &encoded_command(&packed_script(script)),
+    ]);
     (run, None)
   }
 }
@@ -398,6 +422,100 @@ fn a_windows_run_reads_its_volumes_free_space_without_asking_for_its_disks_again
   });
 }
 
+/// The script resting what has not answered for two seconds.
+fn resting_soon(script: String) -> String {
+  let threshold = "TotalSeconds -gt 20)";
+
+  assert!(script.contains(threshold));
+  script.replace(threshold, "TotalSeconds -gt 2)")
+}
+
+/// A query that says it was asked, in `asked`, and never answers.
+fn hanging(asked: &Path) -> String {
+  format!("Add-Content '{}' 'asked'\nStart-Sleep -Seconds 600", asked.display())
+}
+
+fn times(asked: &Path) -> usize {
+  std::fs::read_to_string(asked).map_or(0, |said| said.lines().count())
+}
+
+#[test]
+fn a_windows_run_reads_every_time_though_the_drives_never_answer_and_ends_with_its_beats() {
+  let roads = roads();
+
+  std::thread::scope(|scope| {
+    for (name, script, end) in &roads {
+      scope.spawn(move || {
+        let dir = tempfile::tempdir().unwrap();
+        let asked = dir.path().join("sensors");
+        let script = asking(&stood(script, dir.path(), dir.path()), "sensors", &hanging(&asked));
+        let mut run = Run::start(name, &script);
+
+        for _ in 0..20 {
+          let reading = run.block(end).unwrap_or_else(|| panic!("{name}: the readings stopped"));
+
+          assert!(!reading.contains("temp\tdisk"), "{name}: {reading}");
+        }
+
+        assert_eq!(times(&asked), 1, "{name}");
+        run.beating.store(false, Ordering::Relaxed);
+        run.door.lock().unwrap().take();
+        assert!(run.ends(), "{name}");
+      });
+    }
+  });
+}
+
+#[test]
+fn a_drive_that_does_not_answer_is_left_alone_by_later_runs_until_the_drive_letters_change() {
+  let roads = roads();
+
+  std::thread::scope(|scope| {
+    for (name, script, end) in &roads {
+      scope.spawn(move || {
+        let dir = tempfile::tempdir().unwrap();
+        let [sensors, storage, letters] =
+          ["sensors", "storage", "letters"].map(|file| dir.path().join(file));
+        // The note's name follows the lock's, so runs that share a lock share their notes.
+        let note = dir
+          .path()
+          .join(format!("bmo-test-{}-sensors.txt", dir.path().file_name().unwrap().to_string_lossy()));
+
+        std::fs::write(&letters, "C:\n").unwrap();
+
+        let stood = resting_soon(stood(script, dir.path(), dir.path()));
+        let first = Run::start(name, &asking(&stood, "sensors", &hanging(&sensors)));
+
+        assert!(
+          std::iter::from_fn(|| first.block(end)).take(200).any(|_| note.exists()),
+          "{name}: no note"
+        );
+        drop(first);
+
+        // The next run's disks hang too, so the letters change while a query is out.
+        let waits = "10000 - $waited";
+        let next = asking(&stood, "sensors", &hanging(&sensors));
+
+        assert!(next.contains(waits));
+
+        let next = asking(&next, "storage", &hanging(&storage)).replace(waits, "100 - $waited");
+        let next = Run::start(name, &next);
+
+        for _ in 0..10 {
+          assert!(next.block(end).is_some(), "{name}");
+        }
+
+        assert_eq!(times(&sensors), 1, "{name}: the drives were asked again");
+        std::fs::write(&letters, "C:\nD:\n").unwrap();
+        assert!(
+          std::iter::from_fn(|| next.block(end)).take(200).any(|_| times(&sensors) == 2),
+          "{name}: the drives were not asked after the letters changed"
+        );
+      });
+    }
+  });
+}
+
 // The first run is a WSL one and those after it a Windows node's, since the two share one lock.
 #[test]
 fn only_one_run_reads_a_computer_and_the_next_takes_over_once_it_is_gone() {
@@ -441,7 +559,7 @@ fn a_run_stops_the_probes_earlier_readers_left_and_nothing_else() {
   );
   let plain = format!(
     "powershell.exe -NoProfile -NonInteractive -EncodedCommand {}",
-    encoded_command(&wsl_side())
+    encoded_command(&packed_script(&wsl_side()))
   );
   let other = |script: &str| format!("powershell.exe -EncodedCommand {}", encoded_command(script));
   let listed = serde_json::json!([

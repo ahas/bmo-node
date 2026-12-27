@@ -22,7 +22,7 @@ use super::memory::{MemorySample, holders, sample_of};
 use super::probe::{LiveProbe, read_sections};
 use super::roads::{BEAT, Source, StreamEnd, stream};
 use super::view::{HardwareView, hardware_view};
-use super::windows::encoded_command;
+use super::windows::{encoded_command, packed_script};
 
 /// How far ahead of the end a road gives a run the next is started: past the slowest start of a run, a
 /// WSL machine's counters and sensor library included.
@@ -86,8 +86,14 @@ const WINDOWS_START: &str = "  /mnt/c/Windows/System32/WindowsPowerShell/v1.0/po
 const HUB_BEATS: &str =
   "  live_beats() { while kill -0 $$ 2>/dev/null && echo 2>/dev/null; do sleep 2; done; }\n";
 
+/// The Windows side as the command line of a WSL run carries it: packed, since the script as it stands is past
+/// what Windows takes there.
+fn windows_side(script: &str) -> String {
+  encoded_command(&packed_script(script))
+}
+
 static LIVE_POSIX: LazyLock<String> =
-  LazyLock::new(|| replaced(POSIX_SOURCE, WINDOWS_SIDE, &encoded_command(WSL_SOURCE)));
+  LazyLock::new(|| replaced(POSIX_SOURCE, WINDOWS_SIDE, &windows_side(WSL_SOURCE)));
 
 static LIVE_POSIX_HUB: LazyLock<String> = LazyLock::new(|| {
   let windows = ending_itself(WSL_SOURCE);
@@ -103,7 +109,7 @@ static LIVE_POSIX_HUB: LazyLock<String> = LazyLock::new(|| {
     &format!("{HUB_BEATS}  live_beats | {}", WINDOWS_START.trim_start()),
   );
 
-  replaced(&shell, WINDOWS_SIDE, &encoded_command(&windows))
+  replaced(&shell, WINDOWS_SIDE, &windows_side(&windows))
 });
 
 static LIVE_POWERSHELL_HUB: LazyLock<String> =
