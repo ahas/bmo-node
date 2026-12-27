@@ -59,7 +59,11 @@ pub async fn made(
     }
   }
 
-  let mut notes = Vec::new();
+  // What the app noted stands before what the reading notes.
+  let mut notes: Vec<String> = answered
+    .remove("notes")
+    .and_then(|notes| serde_json::from_value(notes).ok())
+    .unwrap_or_default();
   let bare = answered.get("controls").and_then(Value::as_array).is_none_or(Vec::is_empty);
   let mut searched = false;
 

@@ -296,7 +296,7 @@ One stream carries one request and one answer, each a line of JSON.
   something: the app then sends `whole` for a window that reports no controls.
 - **The answer:** `ok`, `code`, `message`, `did`, `opened` (`new` or `reused`, where the request opened
   something), `windows`, `window`, `controls`, `whole`, `changes`, each `rect` (`[x, y, width, height]` in the
-  window picture's pixels), `before` and `after`, and `holders`.
+  window picture's pixels), `before` and `after`, `notes` (what did not go as asked though nothing was refused), and `holders`.
   Pictures are base64 JPEG. `whole` is the window's picture, sent on a first look, on a full change and where
   `wholeIfNoControls` asks for it.
 - **Refusal codes:** `window-busy`, `cut`, `person-active`, `borrow-busy`, `covered`, `minimized`,
