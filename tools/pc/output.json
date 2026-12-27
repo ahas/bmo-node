@@ -10,6 +10,13 @@
     "window": {},
     "controls": { "type": "array" },
     "changes": { "type": "array", "description": "Where the screen changed, each with its rect." },
-    "holders": {}
+    "holders": {},
+    "seen": { "type": "string", "description": "What changed, or what the window shows, for a caller that reads no picture." },
+    "found": {
+      "type": "object",
+      "description": "Where what question asked for stands, in the window picture's pixels.",
+      "properties": { "x": { "type": "integer" }, "y": { "type": "integer" } }
+    },
+    "notes": { "type": "array", "items": { "type": "string" }, "description": "What of the screen's reading did not go as asked." }
   }
 }

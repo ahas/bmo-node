@@ -2,7 +2,9 @@
 //! on a person's PC, for a caller whose account owns the node, and answers what the app answers. The road is
 //! the hub's byte stream to a port the app serves inside its own process.
 
+mod answer;
 pub mod controller;
+pub mod look;
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -20,7 +22,9 @@ use node_exec_tool::key::unit_key;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::answer::{Wanted, made};
 use crate::controller::{Controller, named};
+use crate::look::Eye;
 
 /// The entry this executable answers, as its manifest declares it.
 pub const ENTRY: &str = "bmo/pc";
@@ -61,7 +65,6 @@ struct Ask {
   wait_ms: Option<u64>,
   /// What to find on a screen whose controls the PC does not report.
   #[serde(default)]
-  #[expect(dead_code, reason = "nothing reads the screen's picture yet")]
   question: Option<String>,
 }
 
@@ -80,12 +83,13 @@ impl Ask {
   }
 }
 
-/// What a call reaches: the node service, agency, the account service's relations and this machine's hub
-/// requests and home. A part that could not be read is the reason a call needing it is refused.
+/// What a call reaches: the node service, agency, the account service's relations, the vision unit and this
+/// machine's hub requests and home. A part that could not be read is the reason a call needing it is refused.
 pub struct Ground {
   pub nodes: Result<NodeClient, String>,
   pub agency: Result<Agency, String>,
   pub owners: Result<Owners, String>,
+  pub eye: Result<Eye, String>,
   pub machine: Machine,
 }
 
@@ -99,6 +103,7 @@ impl Ground {
       nodes,
       agency: Agency::read(data_root),
       owners,
+      eye: Eye::of_machine(data_root),
       machine: Machine::local(),
     }
   }
@@ -109,7 +114,8 @@ impl Ground {
     Self {
       nodes: Err(why.clone()),
       agency: Err(why.clone()),
-      owners: Err(why),
+      owners: Err(why.clone()),
+      eye: Err(why),
       machine: Machine::local(),
     }
   }
@@ -154,11 +160,22 @@ pub async fn answer(handed: &Handed, ground: &Ground) -> Answer {
     Err(why) => return Answer::refusal(why),
   };
 
-  sent(&node, &asked, &controller, ground).await
+  let wanted = Wanted {
+    reads_pictures: handed.session.labels.reads.iter().any(|one| one == "image"),
+    question: asked.question.as_deref(),
+  };
+
+  sent(&node, &asked, &controller, &wanted, ground).await
 }
 
 /// The request sent to the app on `node`, and its answer.
-async fn sent(node: &str, asked: &Ask, controller: &Controller, ground: &Ground) -> Answer {
+async fn sent(
+  node: &str,
+  asked: &Ask,
+  controller: &Controller,
+  wanted: &Wanted<'_>,
+  ground: &Ground,
+) -> Answer {
   let nodes = match &ground.nodes {
     Ok(nodes) => nodes,
     Err(why) => return Answer::refusal(format!("the node service cannot be reached: {why}")),
@@ -180,17 +197,26 @@ async fn sent(node: &str, asked: &Ask, controller: &Controller, ground: &Ground)
   else {
     return Answer::refusal(format!("the node {node} names no hub and agent to reach it by"));
   };
-  let request = json!({
+  let mut request = json!({
     "version": VERSION,
     "controller": controller,
     "actions": asked.actions,
     "waitMs": asked.wait_ms(),
-  })
-  .to_string();
+  });
+
+  // A window that reports no controls is searched in its picture, which the app sends on this word.
+  if asked.question.is_some() {
+    request["wholeIfNoControls"] = json!(true);
+  }
+
+  let request = request.to_string();
   let hub = Hub { url, token_file };
 
   match ask(&ground.machine, &hub, &agent, PORT, &request, asked.deadline()).await {
-    Ok(line) => said(node, &line),
+    Ok(line) => match serde_json::from_str::<Value>(&line) {
+      Ok(Value::Object(answered)) => made(answered, wanted, ground.eye.as_ref()).await,
+      _ => Answer::refusal(unanswered(node, Unanswered::Ended("the answer does not read".into()))),
+    },
     Err(why) => Answer::refusal(unanswered(node, why)),
   }
 }
@@ -211,29 +237,5 @@ fn unanswered(node: &str, why: Unanswered) -> String {
       "The call to {node} ended without an answer: {why}. Whether any action ran is not known: look at the \
        screen before doing any of them again."
     ),
-  }
-}
-
-/// The app's answer as the call's: its pictures left out, and marked an error where the app refused.
-fn said(node: &str, line: &str) -> Answer {
-  let Ok(Value::Object(mut answered)) = serde_json::from_str::<Value>(line) else {
-    return Answer::refusal(unanswered(node, Unanswered::Ended("the answer does not read".into())));
-  };
-
-  answered.remove("whole");
-
-  if let Some(changes) = answered.get_mut("changes").and_then(Value::as_array_mut) {
-    for change in changes.iter_mut().filter_map(Value::as_object_mut) {
-      change.remove("before");
-      change.remove("after");
-    }
-  }
-
-  let refused = answered.get("ok") != Some(&Value::Bool(true));
-  let structured = Value::Object(answered);
-
-  Answer {
-    is_error: refused,
-    ..Answer::said(structured.to_string(), structured)
   }
 }

@@ -15,6 +15,7 @@ namespace = "bmo"
 name = "pc"
 title = "See and work a person's PC"
 description = "See the screen of a person's Windows PC and work it with a virtual mouse and keyboard: list and pick windows, click, type and wait, several actions in one call."
+manual = "manual.md"
 input = "input.json"
 output = "output.json"
 hints = { read_only = false, destructive = true, open_world = true }

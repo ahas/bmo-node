@@ -90,11 +90,12 @@ why = "Agency watches the machines' changes."
 # a person for their own PC, `system:root` for a machine of the platform.
 # no relation: a jake hub is an outside program an agent attaches to; the service reads the hub's control token from
 # its token file for each request, and the hub checks no owner (docs/nodes.md, 「Runs」).
-# no relation: the hosted tools `node_exec` and the node list tool run inside a session of the tool host, a process of
-# the agency unit, and call this service under the agency key (`env/identity/agency.token`), which the `service:agency`
+# no relation: the hosted tools `node_exec`, `pc` and the node list tool run inside a session of the tool host, a process
+# of the agency unit, and call this service under the agency key (`env/identity/agency.token`), which the `service:agency`
 # lines above on `node/list:nodes` and `node/node:*` admit; a node service that refuses the key with 401 or 403 is
 # called once more under the service token read from `env/node.toml`, which is also what they present where the data
-# root holds no key. The account they act for is judged by the account service's relations.
+# root holds no key. The account they act for is judged by the account service's relations. `pc` alone also calls the
+# vision unit, under this service's own key.
 # no relation: a caller with a token of its own, declared in `env/node-callers`, and a unit that has no key yet hold
 # the service token or its own caller token, which this service still takes until the tokens are removed.
 # no relation: the personal screens read the node list under the service token until they call under a key.
@@ -165,6 +166,18 @@ subject = "service:node"
 relation = "editor"
 object = "job/service:root"
 why = "The question a node's tool asks names no item, so it and its replies are judged on the service."
+
+[[relation]]
+subject = "service:node"
+relation = "editor"
+object = "common/looks:look"
+why = "The node's PC tool has the changes of a screen read for a caller that reads no picture."
+
+[[relation]]
+subject = "service:node"
+relation = "editor"
+object = "common/looks:upload"
+why = "The node's PC tool puts up the pictures to be read, and deletes them after."
 
 # What it opens to whoever asks for a slot it fills.
 

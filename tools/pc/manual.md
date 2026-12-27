@@ -1,0 +1,58 @@
+# bmo/pc
+
+See the screen of a person's Windows PC and work it with a virtual mouse and keyboard, through the BMO desktop
+app running in that person's session. The person keeps their own mouse and keyboard.
+
+## Calling it
+
+Name the PC by `node` or by `account`, and give `actions`, done in order in one call. A place is a control's id
+from an earlier answer (`control`), or `x` and `y` in the pixels of the window's picture.
+
+| Kind | Takes | Does |
+|---|---|---|
+| `windows` | | lists the windows |
+| `view` | | looks at the chosen window |
+| `wait` | | waits for the screen to change and settle |
+| `window` | `id` | chooses a window |
+| `open` | `program` or `address` | reuses an open window or tab, opening one only where none is open |
+| `move`, `click` | a place; `button`, `count` | the mouse |
+| `wheel` | a place; `dx`, `dy` | scrolls |
+| `drag` | `from`, `to` | drags |
+| `type` | `text` | enters text, Korean among it |
+| `keys` | `keys` | presses a shortcut |
+| `done` | | gives the window up |
+
+```
+bmo use bmo/pc --arg account=4 --json '{"actions":[{"kind":"open","address":"example.com"},{"kind":"wait"}]}'
+```
+
+`waitMs` is how long a window another controller holds, and a `wait`, are waited for.
+
+`question` names something to find in a window whose controls Windows does not report: the answer's `found`
+is its middle, as `x` and `y` to click. A window that reports controls is not searched: pick from `controls`.
+
+## The answer
+
+- `ok`, `code` and `message`: whether it was done, and why it was refused. `did` counts the actions carried out.
+- `windows`, `window`, `controls`, `holders`: the screen's state after the actions.
+- `changes`: the places that changed, each `rect` as `[x, y, width, height]`.
+- A caller whose model reads pictures is handed the cuts before and after each change, and the whole window on
+  a first look or a full change. Call the entry directly to have them: `bmo use` prints no picture.
+- A caller that reads no picture is told in `seen` what changed. The pictures are read by the platform's vision
+  unit and deleted after; its chain may reach a hosted model when the platform's own cannot answer. The
+  unit keeps the question and the answer of each reading.
+- `notes`: what of the reading did not go as asked. The actions stand whether or not the screen was read.
+
+A call that ends without an answer says whether anything may have run. Look at the screen before doing it again.
+
+## What the tool cannot enforce, so you do
+
+- **Go on in what is already open.** Use `open` and the listed windows and tabs, and leave them open after the
+  task: no new window for each search or install.
+- **Ask the person before anything that pays, sends, posts or deletes,** unless they already asked for exactly
+  that.
+- **Work a screen with this tool alone,** never with a script run through `bmo/node_exec`.
+- **Remote debugging is the person's own switch.** It reaches the pages they are signed in to. Do not turn it
+  on, and never start a second browser or another profile to get round it being off.
+- **A refusal is the answer.** A window another controller holds is waited for; a controller the person cut off
+  stays cut until they let it back. Do not reach the screen by another road.

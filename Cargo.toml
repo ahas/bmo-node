@@ -150,6 +150,7 @@ store = { path = "crates/store", optional = true }
 tokio = { workspace = true, optional = true }
 
 [dev-dependencies]
+bmo-app-attach.workspace = true
 bmo-app-testing.workspace = true
 axum.workspace = true
 base64.workspace = true

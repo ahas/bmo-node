@@ -119,7 +119,7 @@
     },
     "question": {
       "type": "string",
-      "description": "What to find on a screen whose buttons and text Windows does not report. Not read yet: it changes nothing."
+      "description": "What to find in a window whose controls Windows does not report, written in English; the answer gives its place as found."
     }
   }
 }

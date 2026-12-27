@@ -1,6 +1,8 @@
 //! The hosted tool `pc` (docs/tools.md): who reaches a PC, who the PC is told is calling, and the one request
 //! carried over the hub's byte stream, against the stand-ins `node_exec` uses and a hub's `GET /connect`.
 
+mod sight;
+
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
 
@@ -10,8 +12,10 @@ use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
+use bmo_app_attach::Account;
 use bmo_node_client::nodes::LoginShell;
 use futures_util::{SinkExt, StreamExt};
+use pc_tool::look::Eye;
 use pc_tool::{Answer, ENTRY, Ground, Handed, PORT, answer};
 use serde_json::{Value, json};
 
@@ -112,6 +116,7 @@ struct Stage {
   world: World,
   hub: Hub,
   ground: Ground,
+  vision: sight::Vision,
   served: tokio::task::JoinHandle<()>,
   _stood: crate::node_exec::Stood,
 }
@@ -149,7 +154,10 @@ impl Stage {
       .unwrap()
       .push(json!({ "ownerAccount": "4", "node": "pc-four", "setAt": 1 }));
 
+    let vision = sight::Vision::up().await;
+    let eye = Eye::new(Account::new(&vision.url, "web-token", "node-key"), "node-key");
     let ground = Ground {
+      eye: Ok(eye),
       nodes: std::mem::replace(&mut stood.ground.nodes, Err(String::new())),
       agency: std::mem::replace(&mut stood.ground.agency, Err(String::new())),
       owners: std::mem::replace(&mut stood.ground.owners, Err(String::new())),
@@ -160,14 +168,21 @@ impl Stage {
       world,
       hub,
       ground,
+      vision,
       served,
       _stood: stood,
     }
   }
 
   async fn call(&self, holder: &str, line: &str, arguments: Value) -> Answer {
-    let session =
-      serde_json::from_value(json!({ "holderName": holder, "labels": { "line": line } })).unwrap();
+    self
+      .handed(json!({ "holderName": holder, "labels": { "line": line } }), arguments)
+      .await
+  }
+
+  /// A call under the session record `session`.
+  async fn handed(&self, session: Value, arguments: Value) -> Answer {
+    let session = serde_json::from_value(session).unwrap();
 
     answer(
       &Handed {
@@ -215,7 +230,7 @@ async fn an_account_that_does_not_own_the_pc_is_refused_before_the_hub_is_asked(
 }
 
 #[tokio::test]
-async fn an_answer_in_many_pieces_is_read_whole_and_carries_no_picture() {
+async fn an_answer_in_many_pieces_is_read_whole_and_hands_its_pictures_to_a_caller_that_reads_them() {
   let answer = json!({
     "ok": true,
     "did": 1,
@@ -225,9 +240,22 @@ async fn an_answer_in_many_pieces_is_read_whole_and_carries_no_picture() {
   let line = format!("{answer}\n");
   let (head, tail) = line.split_at(10);
   let stage = Stage::new(Stream::Answering(vec![head.to_owned(), tail.to_owned()])).await;
-  let answered = stage.look().await;
+  let session = json!({ "holderName": "pc-agent", "labels": { "line": "chat", "reads": ["image"] } });
+  let answered = stage
+    .handed(session, json!({ "node": "pc-four", "actions": [{ "kind": "view" }] }))
+    .await;
 
   assert!(!answered.is_error, "{}", answered.text());
+
+  let pictures: Vec<&Value> = answered
+    .content
+    .iter()
+    .filter(|piece| piece["type"] == "image")
+    .map(|piece| &piece["data"])
+    .collect();
+
+  assert_eq!(pictures, [&json!("cGljdHVyZQ=="), &json!("YQ=="), &json!("Yg==")]);
+  assert!(stage.vision.taken().uploads.is_empty());
   assert_eq!(
     answered.structured,
     Some(json!({ "ok": true, "did": 1, "changes": [{ "rect": [0, 0, 4, 4] }] }))

@@ -1,4 +1,4 @@
-//! What the two hosted tools share of one call: its answer, the call read from standard input and answered on
+//! What the hosted tools share of one call: its answer, the call read from standard input and answered on
 //! standard output, and the node service and account service the data root's `env/node.toml` names.
 
 use std::io::{Read as _, Write as _};

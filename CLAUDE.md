@@ -62,6 +62,8 @@ which job a process serves, whether a launch goes ahead and what the chat agent 
   `node-exec-tool`, the crate of its executable (`docs/tools.md`).
 - `tools/nodes`: the hosted node tools, listing, showing, adding, changing and removing nodes, beside
   `nodes-tool`, the crate of their executable (`docs/tools.md`, 「The node tools」).
+- `tools/pc`: the hosted tool that sees and works a person's PC through its desktop app, beside `pc-tool`, the
+  crate of its executable (`docs/tools.md`, 「The PC tool」).
 - `testbed.toml`: how the testbed tests, checks, builds and deploys the repository.
 - `tests/`: every test, with the probe's fixtures under `tests/hardware/fixtures`.
 

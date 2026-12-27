@@ -30,6 +30,9 @@ pub struct Labels {
   pub role: Option<String>,
   #[serde(default)]
   pub checkout: Option<String>,
+  /// The media the run's model reads natively, as words: `image`, `pdf`, `video`.
+  #[serde(default)]
+  pub reads: Vec<String>,
 }
 
 /// The parts of the session record the call is made under that the tool reads.

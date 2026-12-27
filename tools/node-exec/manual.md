@@ -3,6 +3,8 @@
 Runs one command on a hub node, a machine attached to a hub such as a person's PC, and answers the
 command's exit code and its output.
 
+A PC's screen, mouse and keyboard are `bmo/pc`'s, never a script run here.
+
 ## Who may call it
 
 - A session reaches the nodes its own account owns, and nothing else: agency names the account of the agent the

@@ -1,17 +1,19 @@
-# The hosted tool
+# The hosted tools
 
 ## What it is
 
-- **The node service provides two tools to the tool host,** each a folder under `tools/` with its `tool.toml`,
+- **The node service provides three tools to the tool host,** each a folder under `tools/` with its `tool.toml`,
   the schemas its entries name, its manual and the Rust crate of its executable, a member of the workspace:
   - **`node-exec`,** whose one entry, **`bmo/node_exec`**, runs one command on a hub node through the node's
     hub and answers the command's exit code and output;
   - **`nodes`,** whose entries list, show, register, change and remove the nodes themselves, and list, assign
-    and take off each node's service users (「The node tools」).
-- **It is declared in the tool host's manifest format,** protocol 1, a process per call: the host hands the
+    and take off each node's service users (「The node tools」);
+  - **`pc`,** whose one entry, **`bmo/pc`**, sees and works a person's PC through its desktop app
+    (「The PC tool」).
+- **Each is declared in the tool host's manifest format,** protocol 1, a process per call: the host hands the
   executable the call and the session record on its standard input and reads one tool result on its standard
   output (bmo-pocket's `docs/api.md`, 「The call protocol」).
-- **It is placed and registered by this repository's deployment:** the release's executable is copied with the
+- **`node-exec` is placed and registered by this repository's deployment:** the release's executable is copied with the
   manifest, the schemas and the manual into the tool's `.placed/` folder before the flip, and registered as this
   service's own with `bmo pocket put … --placed --service bmo-node --allow room.tools --allow node.exec` once the
   service answers ready. Both steps stand in `testbed.toml`.
@@ -269,3 +271,43 @@
 - **It is placed and registered as `node-exec` is,** its own `.placed/` folder and its own `bmo pocket put …
   --placed --service bmo-node --allow nodes.manage --allow room.tools`, both in `testbed.toml`.
 
+## The PC tool
+
+- **`tools/pc`** declares `bmo/pc` to a session holding `room.tools` or `node.exec`, shown by name on the chat
+  and worker lines. `tools/pc/manual.md` says how a caller uses it.
+- **The caller is judged by node ownership,** as for a command (「Who may run a command on which node」), before
+  the node or its hub is asked anything. A co-owner reaches the whole desktop: no workplace root narrows a
+  screen.
+- **The tool names the controller itself,** never from an argument. A supervisor is keyed by its own name and
+  labelled as agency labels it. A job is keyed `item:<number>`, found as the one running job of the session's
+  checkout, and labelled with the supervisor that ordered it and `Job#<number>`.
+- **The road is the hub's byte stream,** `GET /connect?agent=&port=7575`, to a port the desktop app serves inside
+  its own process. An agent that offers no such port, one not attached and a stream that ended after the request
+  was sent are each answered apart.
+
+### The wire
+
+One stream carries one request and one answer, each a line of JSON.
+
+- **The request:** `version` 1, `controller` (`key`, `label`, `role`: `supervisor` or `worker`), `actions` as
+  `tools/pc/input.json` shapes them, `waitMs`, and `wholeIfNoControls`, true where the call asks to find
+  something: the app then sends `whole` for a window that reports no controls.
+- **The answer:** `ok`, `code`, `message`, `did`, `windows`, `window`, `controls`, `whole`, `changes`, each
+  `rect` (`[x, y, width, height]` in the window picture's pixels), `before` and `after`, and `holders`.
+  Pictures are base64 JPEG. `whole` is the window's picture, sent on a first look, on a full change and where
+  `wholeIfNoControls` asks for it.
+- **Refusal codes:** `window-busy`, `cut`, `person-active`, `borrow-busy`, `covered`, `minimized`,
+  `blocked-by-dialog`, `elevated`, `stale`, `locked`, `secure-desktop`, `notice-not-shown`,
+  `unsupported-platform`.
+
+### The pictures
+
+- **No picture is part of the structured answer.** A caller whose session record's `reads` label names `image`
+  is handed them as image pieces.
+- **For every other caller the tool has them read** by the unit that fills `common/looks`, under the node
+  service's key: the cuts of each change together in one `see` look, or the whole window where there is none.
+- **A window with no controls is searched** where the call asks: the look answers a place in thousandths of the
+  picture, which the tool turns into the picture's pixels and drops where it lies outside.
+- **Every upload is deleted** however the look ends, and a look past its time is stopped. The vision unit keeps a
+  look's question and answer: it has no route that removes a record. A reading that fails is noted and the rest
+  of the answer stands.

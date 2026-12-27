@@ -98,7 +98,7 @@ mkdir -p tools/nodes/.placed
 cp bin/nodes-tool tools/nodes/tool.toml tools/nodes/*.json tools/nodes/manual.md tools/nodes/.placed/
 rm -rf tools/pc/.placed
 mkdir -p tools/pc/.placed
-cp bin/pc-tool tools/pc/tool.toml tools/pc/*.json tools/pc/.placed/
+cp bin/pc-tool tools/pc/tool.toml tools/pc/*.json tools/pc/manual.md tools/pc/.placed/
 '''
 
 # The tools are registered with the tool host once the service answers ready, as this service's own, so a session
