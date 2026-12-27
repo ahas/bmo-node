@@ -12,6 +12,11 @@
     "controls": { "type": "array" },
     "changes": { "type": "array", "description": "Where the screen changed, each with its rect." },
     "holders": {},
+    "check": {
+      "type": "object",
+      "description": "A check for a person the chosen window shows: its id, state (waiting, pressed or person) and rect.",
+      "properties": { "id": { "type": "string" }, "state": { "enum": ["waiting", "pressed", "person"] } }
+    },
     "seen": { "type": "string", "description": "What changed, or what the window shows, for a caller that reads no picture." },
     "found": {
       "type": "object",

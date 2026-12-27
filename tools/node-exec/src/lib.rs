@@ -9,6 +9,7 @@ pub mod approval;
 pub mod call;
 pub mod caller;
 pub mod key;
+pub mod receiver;
 pub mod script;
 pub mod secrets;
 

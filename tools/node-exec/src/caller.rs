@@ -308,6 +308,11 @@ impl Owners {
     self.relations.holds(&self.http, account, relation, object).await
   }
 
+  /// The sender numbers the account's person writes under, or why they could not be read.
+  pub async fn senders(&self, account: &str) -> Result<Vec<i64>, String> {
+    self.relations.senders(&self.http, account).await
+  }
+
   /// Writes `subject` as a service user of `node`, or why the account service refused.
   pub async fn grant_member(&self, node: &str, subject: &str) -> Result<(), String> {
     self.relations.grant_member(&self.http, node, subject).await

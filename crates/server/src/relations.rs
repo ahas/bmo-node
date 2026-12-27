@@ -241,6 +241,35 @@ impl Relations {
     )
   }
 
+  /// The sender numbers the account service links to `account`: the numbers its person's words stand under in
+  /// the rooms.
+  pub async fn senders(&self, http: &reqwest::Client, account: &str) -> Result<Vec<i64>, String> {
+    let token = self.token()?;
+    let address = format!("{}/users/{}/senders", self.url.trim_end_matches('/'), encoded(account));
+    let mut ask = http.get(address).bearer_auth(token);
+
+    if let Some(key) = self.key.as_deref() {
+      ask = ask.header(bmo_chain::CALLER_KEY, key);
+    }
+
+    let answer = ask
+      .send()
+      .await
+      .map_err(|why| format!("the account service did not answer the account's senders: {why}"))?;
+    let status = answer.status().as_u16();
+    let text = answer.text().await.unwrap_or_default();
+    let senders = serde_json::from_str::<Value>(&text).ok().filter(|_| status == 200).and_then(|body| {
+      body
+        .get("senders")?
+        .as_array()
+        .map(|senders| senders.iter().filter_map(Value::as_i64).collect())
+    });
+
+    senders.ok_or_else(|| {
+      format!("the account service answered the account's senders {status}: {}", said(&text))
+    })
+  }
+
   // Every subject holding `relation` on `object`, as the account service answers them.
   async fn subjects_of(
     &self,

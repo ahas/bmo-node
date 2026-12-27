@@ -5,16 +5,18 @@ mod sight;
 
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::Router;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{Query, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use bmo_app_attach::Account;
 use bmo_node_client::nodes::LoginShell;
 use futures_util::{SinkExt, StreamExt};
+use node_exec_tool::receiver::Receiver;
 use pc_tool::look::Eye;
 use pc_tool::{Answer, ENTRY, Ground, Handed, PORT, answer};
 use serde_json::{Value, json};
@@ -62,6 +64,19 @@ async fn connect(
       .into_response(),
     Stream::Answering(pieces) => upgrade.on_upgrade(move |socket| carry(hub, socket, pieces)),
   }
+}
+
+/// The receiver's messages: 70 the person's own under their sender, 71 an agent's under that number, 72 another
+/// person's, each sent a second ago.
+async fn said(Path((_, message)): Path<(i64, i64)>) -> Response {
+  let sent = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() - 1000;
+  let (sender, agent) = match message {
+    70 => (44, None),
+    71 => (44, Some("pc-agent")),
+    _ => (45, None),
+  };
+
+  axum::Json(json!({ "senderId": sender, "agentName": agent, "sentAt": sent })).into_response()
 }
 
 /// Carries the stream as the hub does: it is over once either side ends, the caller's closing among them.
@@ -136,7 +151,10 @@ impl Stage {
     };
     let listener = tokio::net::TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))).await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
-    let app = Router::new().route("/connect", get(connect)).with_state(hub.clone());
+    let app = Router::new()
+      .route("/connect", get(connect))
+      .route("/rooms/{room}/messages/{message}", get(said))
+      .with_state(hub.clone());
     let served = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let mut stood = stood().await;
     let world = stood.world.clone();
@@ -158,6 +176,7 @@ impl Stage {
     let eye = Eye::new(Account::new(&vision.url, "web-token", "node-key"), "node-key");
     let ground = Ground {
       eye: Ok(eye),
+      receiver: Ok(Receiver::new(&url, "receiver-token")),
       nodes: std::mem::replace(&mut stood.ground.nodes, Err(String::new())),
       agency: std::mem::replace(&mut stood.ground.agency, Err(String::new())),
       owners: std::mem::replace(&mut stood.ground.owners, Err(String::new())),
@@ -344,4 +363,50 @@ async fn a_caller_that_cannot_be_named_and_a_name_the_call_gives_itself_are_refu
   assert!(jobless.is_error && jobless.text().starts_with("Who is calling could not be read"));
   assert!(claimed.is_error && claimed.text().starts_with("the arguments are not the shape"));
   assert!(stage.hub.asked.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_yes_from_a_room_reaches_the_pc_only_as_the_persons_own_message_carried_by_a_supervisor() {
+  let stage = Stage::new(answering(json!({ "ok": true }))).await;
+
+  stage.world.senders.lock().unwrap().insert("4".into(), vec![44]);
+  stage.world.supervisors.lock().unwrap().insert("pc-w1".into(), json!(4));
+  stage
+    .world
+    .jobs
+    .lock()
+    .unwrap()
+    .push(json!({ "workerName": "pc-w1", "state": "running", "itemId": 12 }));
+
+  let approve = |message: i64, agoed: bool| {
+    let mut action = json!({ "kind": "approve", "check": "check-1", "room": 9, "message": message });
+
+    if agoed {
+      action["agoMs"] = json!(0);
+    }
+
+    json!({ "node": "pc-four", "actions": [action] })
+  };
+
+  for (holder, line, arguments) in [
+    ("pc-w1", "worker", approve(70, false)),
+    ("pc-agent", "chat", approve(71, false)),
+    ("pc-agent", "chat", approve(72, false)),
+    ("pc-agent", "chat", approve(70, true)),
+  ] {
+    let refused = stage.call(holder, line, arguments.clone()).await;
+
+    assert!(refused.is_error, "{arguments}: {}", refused.text());
+  }
+
+  assert!(stage.hub.requests.lock().unwrap().is_empty());
+
+  let answered = stage.call("pc-agent", "chat", approve(70, false)).await;
+
+  assert!(!answered.is_error, "{}", answered.text());
+
+  let sent = stage.hub.requests.lock().unwrap()[0]["actions"][0].clone();
+
+  assert_eq!((&sent["check"], &sent["message"]), (&json!("check-1"), &json!("9/70")));
+  assert!(sent["agoMs"].as_u64().unwrap() >= 1000, "{sent}");
 }

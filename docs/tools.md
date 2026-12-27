@@ -293,15 +293,27 @@ One stream carries one request and one answer, each a line of JSON.
 
 - **The request:** `version` 1, `controller` (`key`, `label`, `role`: `supervisor` or `worker`), `actions` as
   `tools/pc/input.json` shapes them, `waitMs`, and `wholeIfNoControls`, true where the call asks to find
-  something: the app then sends `whole` for a window that reports no controls.
+  something: the app then sends `whole` for a window that reports no controls. An `approve` action goes as
+  `check`, `message` (`<room>/<message id>`) and `agoMs`, how long ago the person said it (「The person's yes」).
 - **The answer:** `ok`, `code`, `message`, `did`, `opened` (`new` or `reused`, where the request opened
   something), `windows`, `window`, `controls`, `whole`, `changes`, each `rect` (`[x, y, width, height]` in the
-  window picture's pixels), `before` and `after`, `notes` (what did not go as asked though nothing was refused), and `holders`.
-  Pictures are base64 JPEG. `whole` is the window's picture, sent on a first look, on a full change and where
+  window picture's pixels), `before` and `after`, `check` (`id`, `state`: `waiting`, `pressed` or `person`, and
+  `rect`), `notes` (what did not go as asked though nothing was refused), and `holders`. Pictures are base64
+  JPEG. `whole` is the window's picture, sent on a first look, on a full change, beside a `check` and where
   `wholeIfNoControls` asks for it.
 - **Refusal codes:** `window-busy`, `cut`, `person-active`, `borrow-busy`, `covered`, `minimized`,
   `blocked-by-dialog`, `elevated`, `stale`, `locked`, `secure-desktop`, `notice-not-shown`,
-  `unsupported-platform`.
+  `unsupported-platform`, `human-check`.
+
+### The person's yes
+
+A check for a person ("are you a person") is pressed only on the yes of the PC's person (jake's
+`docs/desktop.md`, 「Operating the PC」). One said in a room reaches the PC through `approve`: taken from a
+supervisor alone, naming `check`, `room` and `message`. The tool reads that message from the receiver, at the
+address `env/agency.env` names, and hands the action on only where the message is a person's, not an agent's,
+under a sender the account service links to the account that reaches the PC. Anything it cannot read refuses
+the call. The PC takes it only where the message was said after the check was shown and answered no check
+before. Whether the words are a yes is the supervisor's to read.
 
 ### The pictures
 

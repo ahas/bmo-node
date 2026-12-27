@@ -6,6 +6,7 @@
 mod answer;
 pub mod controller;
 pub mod look;
+mod yes;
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -20,12 +21,14 @@ pub use node_exec_tool::Answer;
 use node_exec_tool::call::services;
 use node_exec_tool::caller::{Agency, Owners, Session, judge, named_node};
 use node_exec_tool::key::unit_key;
+use node_exec_tool::receiver::Receiver;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::answer::{Wanted, made};
 use crate::controller::{Controller, named};
 use crate::look::Eye;
+use crate::yes::Said;
 
 /// The entry this executable answers, as its manifest declares it.
 pub const ENTRY: &str = "bmo/pc";
@@ -84,13 +87,14 @@ impl Ask {
   }
 }
 
-/// What a call reaches: the node service, agency, the account service's relations, the vision unit and this
-/// machine's hub requests and home. A part that could not be read is the reason a call needing it is refused.
+/// What a call reaches: the node service, agency, the account service's relations, the vision unit, the
+/// receiver and this machine's hub requests and home. A part that could not be read is the reason a call needing it is refused.
 pub struct Ground {
   pub nodes: Result<NodeClient, String>,
   pub agency: Result<Agency, String>,
   pub owners: Result<Owners, String>,
   pub eye: Result<Eye, String>,
+  pub receiver: Result<Receiver, String>,
   pub machine: Machine,
 }
 
@@ -105,6 +109,7 @@ impl Ground {
       agency: Agency::read(data_root),
       owners,
       eye: Eye::of_machine(data_root),
+      receiver: Receiver::read(data_root),
       machine: Machine::local(),
     }
   }
@@ -116,7 +121,8 @@ impl Ground {
       nodes: Err(why.clone()),
       agency: Err(why.clone()),
       owners: Err(why.clone()),
-      eye: Err(why),
+      eye: Err(why.clone()),
+      receiver: Err(why),
       machine: Machine::local(),
     }
   }
@@ -152,15 +158,27 @@ pub async fn answer(handed: &Handed, ground: &Ground) -> Answer {
     Err(why) => return Answer::refusal(why),
   };
 
-  if let Err(why) = judge(&handed.session, &node, agency, ground.owners.as_ref()).await {
-    return Answer::refusal(why);
-  }
+  let reached = match judge(&handed.session, &node, agency, ground.owners.as_ref()).await {
+    Ok(reached) => reached,
+    Err(why) => return Answer::refusal(why),
+  };
 
   let controller = match named(&handed.session, agency).await {
     Ok(controller) => controller,
     Err(why) => return Answer::refusal(why),
   };
+  let said = Said {
+    role: controller.role,
+    account: &reached.account,
+    receiver: ground.receiver.as_ref(),
+    owners: ground.owners.as_ref(),
+  };
+  let actions = match said.checked(&asked.actions).await {
+    Ok(actions) => actions,
+    Err(why) => return Answer::refusal(why),
+  };
 
+  let asked = Ask { actions, ..asked };
   let wanted = Wanted {
     reads_pictures: handed.session.labels.reads.iter().any(|one| one == "image"),
     question: asked.question.as_deref(),

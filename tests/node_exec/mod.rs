@@ -65,6 +65,8 @@ pub struct World {
   /// Relations written in the account service beside the owners agency's records stand as, each
   /// `(subject, relation, object)`.
   pub relations: Arc<Mutex<Vec<(String, String, String)>>>,
+  /// The sender numbers the account service links to each account.
+  pub senders: Arc<Mutex<HashMap<String, Vec<i64>>>>,
   /// The nodes the platform itself owns, which the stand-in answers `system:root` owns.
   pub system_nodes: Arc<Mutex<Vec<String>>>,
   /// The accounts that are platform administrators, whom the stand-in answers holding `admin` on every
@@ -498,6 +500,12 @@ async fn bind(addr: SocketAddr) -> tokio::net::TcpListener {
   panic!("{addr} stayed held by another socket");
 }
 
+async fn senders(State(world): State<World>, Path(account): Path<String>) -> Response {
+  let senders = world.senders.lock().unwrap().get(&account).cloned().unwrap_or_default();
+
+  axum::Json(json!({ "senders": senders })).into_response()
+}
+
 /// The stand-in of agency, the account service, the node service and the hub over `world`, listening at
 /// `addr`, a port of 0 taking a free one; the address it listens at, and its task, whose abort stops it and
 /// closes its port.
@@ -507,6 +515,7 @@ pub async fn serve_at(world: &World, addr: SocketAddr) -> (SocketAddr, JoinHandl
     .route("/supervisors/{name}", get(supervisor))
     .route("/jobs", get(jobs))
     .route("/nodes/{name}/access", get(access))
+    .route("/users/{account}/senders", get(senders))
     .route("/relations/check", post(check))
     .route("/relations/checks", post(checks))
     .route("/relations/subjects", post(subjects))

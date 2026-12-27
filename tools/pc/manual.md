@@ -20,6 +20,7 @@ from an earlier answer (`control`), or `x` and `y` in the pixels of the window's
 | `drag` | `from`, `to` | drags |
 | `type` | `text` | enters text, Korean among it |
 | `keys` | `keys` | presses a shortcut |
+| `approve` | `check`, `room`, `message` | presses a check's box on the person's yes |
 | `done` | | gives the window up |
 
 ```
@@ -36,6 +37,7 @@ is its middle, as `x` and `y` to click. A window that reports controls is not se
 - `ok`, `code` and `message`: whether it was done, and why it was refused. `did` counts the actions carried out.
 - `opened`: after an `open`, whether a window was started (`new`) or one already open was used (`reused`).
 - `windows`, `window`, `controls`, `holders`: the screen's state after the actions.
+- `check`: the window shows an "are you a person" check (「A check for a person」).
 - `changes`: the places that changed, each `rect` as `[x, y, width, height]`.
 - A caller whose model reads pictures is handed the cuts before and after each change, and the whole window on
   a first look or a full change. Call the entry directly to have them: `bmo use` prints no picture.
@@ -45,6 +47,31 @@ is its middle, as `x` and `y` to click. A window that reports controls is not se
 - `notes`: what of the reading did not go as asked. The actions stand whether or not the screen was read.
 
 A call that ends without an answer says whether anything may have run. Look at the screen before doing it again.
+
+## How text and clicks go in
+
+In a browser behind other windows, text is first set into the empty field you clicked through Windows' UI
+Automation; `keys` with Enter is often dropped there, so click the page's submit button instead. A window that
+reports no controls, as a game's does, and shows nothing of an input sent from behind is worked with the real
+mouse and keyboard, which the tool decides; no action asks for it. A window that moves all over cannot be
+judged, and a note says so.
+
+## A check for a person
+
+On a web page's "are you a person" box the tool brings the window forward, moves your cursor onto the box,
+presses nothing and answers `check` with the picture. Until it is answered every input into that window is
+refused with `human-check`.
+
+- `waiting`: tell the PC's person, showing the picture. They press 눌러도 됨 on the PC's panel, or say yes in the
+  room. For a yes said in the room, a supervisor sends `approve` with the check's id and that message's room and
+  id. The tool takes it only where the message is that person's own and was sent after the check was shown; one
+  message answers one check, and one yes is one press.
+- `pressed`: wait, then look.
+- `person`: a picture puzzle, or a box that stands again after its press. Hand it to the person as it stands.
+
+The tool cannot tell whether a message's words are a yes: send `approve` only where the person said to press
+that box. Nothing solves a puzzle, disguises the input or browser, or retries past a refusal. A check the window
+does not report as a control, or in words the app does not know, is not recognised: never press one yourself.
 
 ## What the tool cannot enforce, so you do
 
