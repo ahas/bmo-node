@@ -9,7 +9,7 @@ use policy::ssh::SSH;
 use serde_json::json;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
-use tokio::process::{Child, Command};
+use tokio::process::{Child, ChildStderr, ChildStdout, Command};
 
 use crate::forward::Forward;
 use crate::hub_stream::{AnswerLine, Unanswered};
@@ -41,6 +41,9 @@ pub struct Door {
   pub stream: UnixStream,
   /// What the script takes as the first line of what it is sent.
   pub token: String,
+  // Held open, so a script that prints more never meets a closed pipe.
+  _output: BufReader<ChildStdout>,
+  _errors: ChildStderr,
   _login: Child,
   _forward: Forward,
 }
@@ -100,6 +103,8 @@ pub async fn open(
       Ok(Opened::Ready(Box::new(Door {
         stream,
         token,
+        _output: out,
+        _errors: errors,
         _login: child,
         _forward: forward,
       })))

@@ -2,7 +2,8 @@
 # text set $version, $files, $stage and $mode, and $port and $token where the files come over a socket.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-[Console]::OutputEncoding = New-Object Text.UTF8Encoding $false
+# A login with no console may refuse the setting.
+try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false } catch { }
 $root = Join-Path (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'bmo') 'control'
 $final = Join-Path $root $version
 $staged = Join-Path $root $stage

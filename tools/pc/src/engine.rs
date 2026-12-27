@@ -4,9 +4,11 @@
 use std::time::Duration;
 
 use bmo_node_client::NodeClient;
+use bmo_node_client::nodes::LoginShell;
 use node_check::hub::hub_token;
 use node_check::hub_exec::{self, ExecBody};
 use node_check::hub_files::{self, Failed};
+use node_check::hub_stream::Unanswered;
 use node_check::powershell::{packed_script, readable};
 use node_check::rows::{Hub, SshTarget};
 use node_check::ssh_stream::{self, Opened};
@@ -14,8 +16,6 @@ use node_check::{Machine, last_line};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
-
-use bmo_node_client::nodes::LoginShell;
 
 use crate::road::Road;
 
@@ -212,7 +212,11 @@ impl Engine {
   async fn lay_over_ssh(&self, machine: &Machine, target: &SshTarget, stage: &str) -> Result<(), String> {
     let files = self.bytes(machine).await?;
     let script = |port: u16, token: &str| self.script(stage, Mode::Listen { port, token });
-    let why = |why: node_check::hub_stream::Unanswered| format!("{why:?}");
+    let why = |why: Unanswered| match why {
+      Unanswered::Unreached(why) | Unanswered::Ended(why) => why,
+      // Said of a hub's stream alone.
+      Unanswered::NotOffered | Unanswered::Absent => "the PC could not be reached".to_owned(),
+    };
     let mut door = match ssh_stream::open(machine, target, script).await.map_err(why)? {
       Opened::Ready(door) => door,
       Opened::Said(word) if word == "whole" => return Ok(()),
@@ -319,6 +323,11 @@ impl Jake<'_> {
     let quoted = shlex::try_quote(path).map_err(|why| why.to_string())?;
     let said = self.run(ExecBody::plain("linux", format!("wslpath -u {quoted}"))).await?;
 
-    last_line(&said).ok_or_else(|| "wslpath named no path".to_owned())
+    said
+      .lines()
+      .map(str::trim)
+      .rfind(|line| !line.is_empty())
+      .map(str::to_owned)
+      .ok_or_else(|| "wslpath named no path".to_owned())
   }
 }
