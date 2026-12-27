@@ -23,7 +23,7 @@ from an earlier answer (`control`), or `x` and `y` in the pixels of the window's
 | `done` | | gives the window up |
 
 ```
-bmo use bmo/pc --arg account=4 --json '{"actions":[{"kind":"open","address":"example.com"},{"kind":"wait"}]}'
+bmo use bmo/pc --json '{"account": 4, "actions": [{"kind": "open", "address": "example.com"}, {"kind": "wait"}]}'
 ```
 
 `waitMs` is how long a window another controller holds, and a `wait`, are waited for.

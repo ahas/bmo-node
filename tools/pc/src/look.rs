@@ -17,7 +17,7 @@ const NAMESPACE: &str = "node";
 /// The longest one look is waited for.
 const CEILING: Duration = Duration::from_secs(180);
 
-/// What a request may take beyond the look it waits on.
+/// What a request may take, and a look beyond the time it is waited for.
 const MARGIN: Duration = Duration::from_secs(30);
 
 /// The most sources one `see` look takes.
@@ -27,7 +27,6 @@ const SOURCES_MOST: usize = 16;
 pub struct Eye {
   slots: Slots,
   key: String,
-  ceiling: Duration,
 }
 
 /// What a look answered: its text, whether it was cut at the backend's cap, and the size of its first picture.
@@ -56,14 +55,7 @@ impl Eye {
     Self {
       slots: Slots::new(account),
       key: key.into(),
-      ceiling: CEILING,
     }
-  }
-
-  /// The same, a look waited for at most `ceiling`.
-  pub fn waiting(mut self, ceiling: Duration) -> Self {
-    self.ceiling = ceiling;
-    self
   }
 
   /// As the data root's account service and the unit's key name it.
@@ -75,28 +67,35 @@ impl Eye {
     Ok(Self::new(account, key))
   }
 
-  /// What changed in each pair, or what `whole` shows where there is no pair.
-  pub async fn described(&self, pairs: &[Pair], whole: Option<&[u8]>) -> Sight<String> {
-    let taken = pairs.len().min(SOURCES_MOST / 2);
-    let (pictures, question) = if taken > 0 {
-      let pictures = pairs[..taken].iter().flat_map(|pair| [&*pair.before, &*pair.after]).collect();
-      let question = format!(
-        "These {} pictures are {taken} pairs cut from one window of a screen, each pair a place before a change \
-         and then after it, in order. For each pair, say briefly what changed, quoting the text that appeared or \
-         went.",
-        taken * 2
+  /// What `whole` shows and what changed in each pair, read in one look.
+  pub async fn described(&self, whole: Option<&[u8]>, pairs: &[Pair]) -> Sight<String> {
+    let taken = pairs.len().min((SOURCES_MOST - usize::from(whole.is_some())) / 2);
+    let mut pictures: Vec<&[u8]> = whole.into_iter().collect();
+    let mut asked = Vec::new();
+
+    if whole.is_some() {
+      asked.push(
+        "The first picture is a whole window of a screen: say what it shows, its fields, buttons and text, \
+         briefly."
+          .to_owned(),
       );
+    }
 
-      (pictures, question)
-    } else if let Some(whole) = whole {
-      let question =
-        "Say what this window of a screen shows: its fields, buttons and text, briefly.".to_owned();
+    if taken > 0 {
+      pictures.extend(pairs[..taken].iter().flat_map(|pair| [&*pair.before, &*pair.after]));
+      asked.push(format!(
+        "The {} {} pictures are {taken} pairs cut from that window, each pair a place before a change and then \
+         after it, in order. For each pair, say briefly what changed, quoting the text that appeared or went.",
+        if whole.is_some() { "other" } else { "following" },
+        taken * 2
+      ));
+    }
 
-      (vec![whole], question)
-    } else {
+    if pictures.is_empty() {
       return Sight::default();
-    };
-    let mut sight = self.look(&pictures, &question, "text").await;
+    }
+
+    let mut sight = self.look(&pictures, &asked.join(" "), "text").await;
 
     if pairs.len() > taken {
       sight.notes.push(format!("{} further changes were not read.", pairs.len() - taken));
@@ -120,11 +119,18 @@ impl Eye {
        and top to 1000. Where it is not, {{\"found\": false}}."
     );
     let mut sight = self.look(&[whole], &question, "json").await;
-    let place = sight.read.as_ref().and_then(placed);
-
-    if sight.read.is_some() && place.is_none() {
-      sight.notes.push("It was not found by sight.".to_owned());
-    }
+    let place = match sight.read.as_ref().map(placed) {
+      Some(Ok(Some(place))) => Some(place),
+      Some(Ok(None)) => {
+        sight.notes.push("It was not found by sight.".to_owned());
+        None
+      }
+      Some(Err(Unplaced)) => {
+        sight.notes.push("The search by sight answered no usable place.".to_owned());
+        None
+      }
+      None => None,
+    };
 
     Sight {
       read: place,
@@ -144,7 +150,7 @@ impl Eye {
       Err(why) => return failed(format!("who fills {SLOT} could not be read: {why}")),
     };
     let http = bmo_app_transport::apply(Client::builder(), &address)
-      .timeout(self.ceiling + MARGIN)
+      .timeout(MARGIN)
       .build()
       .expect("a client with no TLS always builds");
     let unit = Unit {
@@ -153,7 +159,7 @@ impl Eye {
       key: &self.key,
     };
     let mut uploads = Vec::new();
-    let mut sight = match unit.asked(pictures, &mut uploads, question, format, self.ceiling).await {
+    let mut sight = match unit.asked(pictures, &mut uploads, question, format).await {
       Ok(read) => Sight {
         read: Some(read),
         notes: Vec::new(),
@@ -207,7 +213,6 @@ impl Unit<'_> {
     uploads: &mut Vec<i64>,
     question: &str,
     format: &str,
-    ceiling: Duration,
   ) -> Result<Read, String> {
     for picture in pictures {
       let request = self
@@ -227,8 +232,13 @@ impl Unit<'_> {
       "sources": sources,
       "options": { "format": format },
     });
-    let wait = [("waitMs", u64::try_from(ceiling.as_millis()).unwrap_or(u64::MAX))];
-    let look = self.sent(self.request(Method::POST, "/looks").query(&wait).json(&body)).await?;
+    let waited = [("waitMs", CEILING.as_millis() as u64)];
+    let request = self
+      .request(Method::POST, "/looks")
+      .query(&waited)
+      .json(&body)
+      .timeout(CEILING + MARGIN);
+    let look = self.sent(request).await?;
 
     match look["state"].as_str() {
       Some("done") => {}
@@ -240,7 +250,7 @@ impl Unit<'_> {
           .map(|why| format!(", and it could not be stopped: {why}"))
           .unwrap_or_default();
 
-        return Err(format!("it was not read within {} seconds{left}", ceiling.as_secs()));
+        return Err(format!("it was not read within {} seconds{left}", CEILING.as_secs()));
       }
       _ => return Err(look["error"].as_str().unwrap_or("the look did not end done").to_owned()),
     }
@@ -256,14 +266,22 @@ impl Unit<'_> {
   }
 }
 
-/// The pixel a finding answer names, none where it names none or one outside the picture.
-fn placed(read: &Read) -> Option<(u64, u64)> {
-  let answer: Value = serde_json::from_str(&read.text).ok()?;
-  let (width, height) = read.size?;
-  let part = |key: &str| answer[key].as_f64().filter(|part| (0.0..=1000.0).contains(part));
+/// A finding answer that names neither a place in the picture nor that the thing is not there.
+struct Unplaced;
+
+/// The pixel a finding answer names, none where it says the thing is not there.
+fn placed(read: &Read) -> Result<Option<(u64, u64)>, Unplaced> {
+  let answer: Value = serde_json::from_str(&read.text).map_err(|_| Unplaced)?;
+
+  match answer["found"].as_bool() {
+    Some(false) => return Ok(None),
+    Some(true) => {}
+    None => return Err(Unplaced),
+  }
+
+  let (width, height) = read.size.ok_or(Unplaced)?;
+  let part = |key: &str| answer[key].as_f64().filter(|part| (0.0..=1000.0).contains(part)).ok_or(Unplaced);
   let pixel = |part: f64, size: u64| ((part / 1000.0 * size as f64) as u64).min(size.saturating_sub(1));
 
-  (answer["found"] == true).then_some(())?;
-
-  Some((pixel(part("x")?, width), pixel(part("y")?, height)))
+  Ok(Some((pixel(part("x")?, width), pixel(part("y")?, height))))
 }

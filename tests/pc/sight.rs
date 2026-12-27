@@ -169,6 +169,27 @@ async fn a_caller_that_reads_no_picture_is_told_what_changed_and_the_pictures_ar
 }
 
 #[tokio::test]
+async fn a_whole_window_is_read_beside_the_changes_in_one_look() {
+  let stage = Stage::new(answering(json!({
+    "ok": true,
+    "did": 1,
+    "whole": "dw==",
+    "changes": [{ "rect": [0, 0, 4, 4], "before": "YQ==", "after": "Yg==" }],
+  })))
+  .await;
+
+  stage.vision.answers(done("A window with a dialog."));
+  stage.look().await;
+
+  let taken = stage.vision.taken();
+
+  assert_eq!(taken.uploads, ["w", "a", "b"]);
+  assert_eq!(taken.looks.len(), 1);
+  assert_eq!(taken.looks[0]["sources"].as_array().unwrap().len(), 3);
+  assert_eq!(taken.deleted, [1, 2, 3]);
+}
+
+#[tokio::test]
 async fn pictures_put_up_are_deleted_however_the_reading_ends_and_the_rest_of_the_answer_stands() {
   for (look, uploads_most, stopped) in [
     (json!({ "id": 7, "state": "failed", "error": "no backend answered" }), None, vec![]),

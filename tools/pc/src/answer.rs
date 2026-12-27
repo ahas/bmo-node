@@ -115,7 +115,7 @@ pub async fn made(
     if !pairs.is_empty() || whole.is_some() {
       match eye {
         Ok(eye) => {
-          let sight = eye.described(&pairs, whole.as_deref()).await;
+          let sight = eye.described(whole.as_deref(), &pairs).await;
 
           if let Some(seen) = sight.read {
             answered.insert("seen".to_owned(), Value::String(seen));

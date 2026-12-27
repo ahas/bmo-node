@@ -284,6 +284,8 @@
 - **The road is the hub's byte stream,** `GET /connect?agent=&port=7575`, to a port the desktop app serves inside
   its own process. An agent that offers no such port, one not attached and a stream that ended after the request
   was sent are each answered apart.
+- **It is placed and registered as `node-exec` is,** with `--allow room.tools --allow node.exec`, in
+  `testbed.toml`.
 
 ### The wire
 
@@ -305,11 +307,9 @@ One stream carries one request and one answer, each a line of JSON.
 - **No picture is part of the structured answer.** A caller whose session record's `reads` label names `image`
   is handed them as image pieces.
 - **For every other caller the tool has them read** by the unit that fills `common/looks`, under the node
-  service's key: the cuts of each change together in one `see` look, or the whole window where there is none.
+  service's key: the whole window where the app sent it and the cuts of each change, together in one `see` look.
 - **A window with no controls is searched** where the call asks: the look answers a place in thousandths of the
   picture, which the tool turns into the picture's pixels and drops where it lies outside.
 - **Every upload is deleted** however the look ends, and a look past its time is stopped. The vision unit keeps a
   look's question and answer: it has no route that removes a record. A reading that fails is noted and the rest
   of the answer stands.
-- **It is placed and registered as `node-exec` is,** with `--allow room.tools --allow node.exec`, in
-  `testbed.toml`.
