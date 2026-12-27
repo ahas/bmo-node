@@ -410,6 +410,8 @@ fn a_windows_run_reads_its_volumes_free_space_without_asking_for_its_disks_again
 
         assert!(readings.any(|reading| reading.contains(&free(900))), "{name}");
         assert!(readings.any(|reading| reading.contains(&free(2))), "{name}");
+        // The drives' temperatures come in the background, and are carried once they have.
+        assert!(readings.any(|reading| reading.contains("temp\tdisk0\tTemperature\t40\n")), "{name}");
         assert_eq!(std::fs::read_to_string(&asked).unwrap(), "asked\n", "{name}");
 
         std::fs::write(dir.path().join("letters"), "D:\n").unwrap();
