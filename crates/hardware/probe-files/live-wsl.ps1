@@ -22,7 +22,7 @@ try {
 [void]$watch.BeginInvoke()
 # One run reads a computer: the holder of this lock. Another waits for it half a minute.
 $lock = $null
-$why = 'another run holds it'
+$why = 'another run has not let go of this computer for 30 seconds'
 $waiting = [Diagnostics.Stopwatch]::StartNew()
 while (-not $lock -and $waiting.Elapsed.TotalSeconds -lt 30) {
   $mutex = $null
@@ -30,10 +30,10 @@ while (-not $lock -and $waiting.Elapsed.TotalSeconds -lt 30) {
     $mutex = [Threading.Mutex]::new($false, 'Global\bmo-hardware-probe')
     if ($mutex.WaitOne(1000)) { $lock = $mutex }
   } catch [Threading.AbandonedMutexException] { $lock = $mutex }
-  catch { $why = $_.Exception.Message; Start-Sleep -Seconds 1 }
+  catch { $why = "the hardware probe's lock could not be taken: $($_.Exception.Message)"; Start-Sleep -Seconds 1 }
 }
 if (-not $lock) {
-  [Console]::Error.WriteLine("the hardware probe's lock was not had: $why")
+  [Console]::Error.WriteLine($why)
   [Environment]::Exit(1)
 }
 # The parts that hardly change are asked in the background, the system's and the storage's each on a
@@ -105,13 +105,14 @@ $me = $found | Where-Object { $_.ProcessId -eq $PID }
 if (-not $me) { return }
 foreach ($one in $found) {
   if ($one.ProcessId -eq $PID -or $one.ProcessId -eq $me.ParentProcessId -or $one.CreationDate -ge $me.CreationDate) { continue }
-  if ($one.CommandLine -notmatch '-EncodedCommand\s+([A-Za-z0-9+/=]+)') { continue }
+  # A probe's command carries its script packed, as it stands or inside an encoded command.
+  $text = [string]$one.CommandLine
   try {
-    $text = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($Matches[1]))
+    if ($text -match '-EncodedCommand\s+([A-Za-z0-9+/=]+)') { $text = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($Matches[1])) }
     if ($text -match "FromBase64String\('([A-Za-z0-9+/=]+)'\)") {
       $z = New-Object IO.Compression.GZipStream((New-Object IO.MemoryStream(,[Convert]::FromBase64String($Matches[1]))), [IO.Compression.CompressionMode]::Decompress)
       $text = (New-Object IO.StreamReader($z, [Text.Encoding]::UTF8)).ReadToEnd()
-    }
+    } elseif ($text -eq [string]$one.CommandLine) { continue }
     if ($text.Contains('@@win') -and $text.Contains('LibreHardwareMonitorLib.dll')) { Stop-Process -Id $one.ProcessId -Force }
   } catch {}
 }

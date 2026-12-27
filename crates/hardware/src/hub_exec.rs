@@ -8,6 +8,8 @@ use node_check::{Machine, last_line};
 use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
 
+use crate::roads::readable;
+
 /// How a script run through the hub ended.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Ended {
@@ -83,7 +85,7 @@ impl HubExec {
       Ok(run) => run,
       Err(why) => return Ended::Failed(why),
     };
-    let mut stderr = String::new();
+    let mut stderr = Vec::new();
     let mut started = false;
 
     loop {
@@ -117,11 +119,13 @@ impl HubExec {
             return Ended::Failed("nobody listened".into());
           }
         }
-        Ok(Said::Stderr(bytes)) => stderr.push_str(&String::from_utf8_lossy(&bytes)),
+        Ok(Said::Stderr(bytes)) => stderr.extend_from_slice(&bytes),
         Ok(Said::Exit { code, .. }) => {
           let code = code.and_then(|code| i32::try_from(code).ok()).unwrap_or(-1);
 
-          return Ended::Code(code, last_line(&stderr).unwrap_or_default());
+          let said = readable(&String::from_utf8_lossy(&stderr));
+
+          return Ended::Code(code, last_line(&said).unwrap_or_default());
         }
         Err(why) => return Ended::Failed(why),
       }

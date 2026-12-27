@@ -4,9 +4,10 @@
 //! without its reader's beats, one run at a time reads a computer, and a run stops what earlier readers left.
 
 use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
@@ -95,59 +96,89 @@ fn roads() -> [(&'static str, String, &'static str); 2] {
   ]
 }
 
-/// A script as its road hands it to PowerShell: a Windows node's packed into a script block of its own, a
-/// WSL run's as it stands.
-fn encoded(name: &str, script: &str) -> String {
+/// A port nothing listens on just now.
+fn free_port() -> u16 {
+  TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap().port()
+}
+
+/// How a run of `pwsh` is started and sent its beats: a Windows node's by the command its login is handed,
+/// the beats over the port it names, and a WSL run's by its script as it stands, the beats on its input.
+fn started(name: &str, script: &str) -> (Command, Option<u16>) {
   if name == "native" {
-    encoded_command(&packed_script(script))
+    let port = free_port();
+    // The command runs as a shell takes it, which keeps its quoting under test.
+    let command = powershell_command(script, Some(port)).replacen("powershell", "exec pwsh", 1);
+    let mut run = Command::new("sh");
+
+    run.args(["-c", &command]);
+    (run, Some(port))
   } else {
-    encoded_command(script)
+    let mut run = Command::new("pwsh");
+
+    run.args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded_command(script)]);
+    (run, None)
   }
 }
+
+type Door = Arc<Mutex<Option<Box<dyn Write + Send>>>>;
 
 /// A run of `pwsh` held as a reader holds one, sent a beat until told otherwise, and killed with all it
 /// started once dropped.
 struct Run {
   child: Child,
   lines: Receiver<String>,
-  input: Arc<Mutex<Option<ChildStdin>>>,
+  door: Door,
   beating: Arc<AtomicBool>,
 }
 
 impl Run {
-  fn start(encoded: &str) -> Self {
-    let mut child = Command::new("pwsh")
-      .args(["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded])
-      .stdin(Stdio::piped())
+  fn start(name: &str, script: &str) -> Self {
+    Self::held(name, script, true)
+  }
+
+  /// A run whose beats' channel is opened only where `connected`.
+  fn held(name: &str, script: &str, connected: bool) -> Self {
+    let (mut command, port) = started(name, script);
+    let mut child = command
+      .stdin(if port.is_some() { Stdio::null() } else { Stdio::piped() })
       .stdout(Stdio::piped())
       .stderr(Stdio::piped())
       .process_group(0)
       .spawn()
       .unwrap();
-    let input = Arc::new(Mutex::new(child.stdin.take()));
+    let door: Door =
+      Arc::new(Mutex::new(child.stdin.take().map(|input| Box::new(input) as Box<dyn Write + Send>)));
     let beating = Arc::new(AtomicBool::new(true));
     let out = child.stdout.take().unwrap();
     let (heard, lines) = std::sync::mpsc::channel();
+    let opened = door.clone();
+    let mut port = port.filter(|_| connected);
 
     std::thread::spawn(move || {
       for line in BufReader::new(out).lines().map_while(Result::ok) {
+        // As the reader does: the channel is opened once the script runs, and only once.
+        if line.starts_with("@@")
+          && let Some(port) = port.take()
+        {
+          let beats = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).expect("the run listens");
+
+          *opened.lock().unwrap() = Some(Box::new(beats));
+        }
+
         if heard.send(line).is_err() {
           break;
         }
       }
     });
 
-    let (fed, beats) = (input.clone(), beating.clone());
+    let (fed, beats) = (door.clone(), beating.clone());
 
-    // The input's lock is let go before each pause, so the test can close the input.
+    // The channel's lock is let go before each pause, so the test can close it.
     std::thread::spawn(move || {
-      loop {
-        let held = match fed.lock().unwrap().as_mut() {
-          Some(input) => !beats.load(Ordering::Relaxed) || input.write_all(b"\n").is_ok(),
-          None => false,
-        };
-
-        if !held {
+      while beats.load(Ordering::Relaxed) {
+        if let Some(door) = fed.lock().unwrap().as_mut()
+          && door.write_all(b"\n").is_err()
+        {
           break;
         }
 
@@ -158,9 +189,17 @@ impl Run {
     Self {
       child,
       lines,
-      input,
+      door,
       beating,
     }
+  }
+
+  /// What the run said on its standard error, once it has ended.
+  fn said(&mut self) -> String {
+    let mut said = String::new();
+
+    self.child.stderr.take().unwrap().read_to_string(&mut said).unwrap();
+    said
   }
 
   /// The next line, none where the run's output ends or nothing comes in time.
@@ -218,7 +257,7 @@ fn a_windows_run_prints_its_first_block_at_once_and_every_second_though_a_query_
     for (name, script, end) in &roads {
       scope.spawn(move || {
         let dir = tempfile::tempdir().unwrap();
-        let run = Run::start(&encoded(name, &stood(script, dir.path(), dir.path())));
+        let run = Run::start(name, &stood(script, dir.path(), dir.path()));
         // The first block, three readings before the system is asked again, and the readings after.
         let count = 1 + 3 + AFTER_THE_HANG;
         let found: Vec<String> = std::iter::from_fn(|| run.block(end)).take(count).collect();
@@ -247,15 +286,20 @@ fn a_windows_run_prints_its_first_block_at_once_and_every_second_though_a_query_
 }
 
 #[test]
-fn a_windows_run_ends_once_its_beats_stop_though_its_input_stays_open() {
+fn a_windows_run_ends_once_its_beats_stop_though_their_channel_stays_open() {
   let roads = roads();
 
   std::thread::scope(|scope| {
     for (name, script, end) in &roads {
       scope.spawn(move || {
         let dir = tempfile::tempdir().unwrap();
-        let script = stood(script, dir.path(), dir.path()).replace("Wait(20000)", "Wait(2000)");
-        let mut run = Run::start(&encoded(name, &script));
+        // Each road's own wait for a beat, shortened.
+        let wait = if *name == "native" { "ReadTimeout = 20000" } else { "Wait(20000)" };
+        let script = stood(script, dir.path(), dir.path());
+
+        assert!(script.contains(wait), "{name}");
+
+        let mut run = Run::start(name, &script.replace(wait, &wait.replace("20000", "2000")));
 
         // Thirty readings take longer than the watch waits for a beat.
         for _ in 0..30 {
@@ -270,7 +314,7 @@ fn a_windows_run_ends_once_its_beats_stop_though_its_input_stays_open() {
 }
 
 #[test]
-fn a_windows_run_ends_once_its_input_closes_though_its_readings_are_stuck() {
+fn a_windows_run_ends_once_its_channel_closes_though_its_readings_are_stuck() {
   let roads = roads();
 
   std::thread::scope(|scope| {
@@ -281,14 +325,28 @@ fn a_windows_run_ends_once_its_input_closes_though_its_readings_are_stuck() {
           "while ($true) {",
           "while ($true) { $out.Write(\"stuck$nl\"); $out.Flush(); Start-Sleep -Seconds 600",
         );
-        let mut run = Run::start(&encoded(name, &script));
+        let mut run = Run::start(name, &script);
 
         assert!(std::iter::from_fn(|| run.line()).any(|line| line == "stuck"), "{name}");
-        run.input.lock().unwrap().take();
+        assert!(run.door.lock().unwrap().take().is_some(), "{name}");
         assert!(run.ends(), "{name}");
       });
     }
   });
+}
+
+#[test]
+fn a_windows_node_s_run_nobody_connects_to_ends_and_says_why() {
+  let [(name, script, _), _] = roads();
+  let dir = tempfile::tempdir().unwrap();
+  let script = stood(&script, dir.path(), dir.path());
+
+  assert!(script.contains("$came.Wait(20000)"));
+
+  let mut run = Run::held(name, &script.replace("$came.Wait(20000)", "$came.Wait(2000)"), false);
+
+  assert!(run.ends());
+  assert!(run.said().contains("beats did not reach"));
 }
 
 #[test]
@@ -316,7 +374,7 @@ fn a_windows_run_reads_its_volumes_free_space_without_asking_for_its_disks_again
 
         assert!(script.contains(real));
 
-        let run = Run::start(&encoded(name, &script.replace(real, &drive)));
+        let run = Run::start(name, &script.replace(real, &drive));
         let mut readings = std::iter::from_fn(|| run.block(end)).take(100);
         let free = |bytes| format!("vol\t0\tC:\tNTFS\t1000\t{bytes}\n");
 
@@ -340,25 +398,23 @@ fn only_one_run_reads_a_computer_and_the_next_takes_over_once_it_is_gone() {
   let [(_, native, native_end), (_, wsl, wsl_end)] = roads();
   let lock = tempfile::tempdir().unwrap();
   let dirs = [(); 3].map(|()| tempfile::tempdir().unwrap());
-  let first = Run::start(&encoded("wsl", &stood(&wsl, dirs[0].path(), lock.path())));
+  let first = Run::start("wsl", &stood(&wsl, dirs[0].path(), lock.path()));
 
   assert!(first.block(wsl_end).is_some() && first.block(wsl_end).is_some());
 
-  let second = Run::start(&encoded("native", &stood(&native, dirs[1].path(), lock.path())));
+  let second = Run::start("native", &stood(&native, dirs[1].path(), lock.path()));
 
   assert!(second.block(native_end).is_some());
 
   let hasty = stood(&native, dirs[2].path(), lock.path()).replace("-lt 30", "-lt 1");
-  let mut third = Run::start(&encoded("native", &hasty));
+  let mut third = Run::start("native", &hasty);
 
   assert!(third.block(native_end).is_some());
   assert_eq!(third.block(native_end), None);
 
-  let mut said = String::new();
-
-  third.child.stderr.take().unwrap().read_to_string(&mut said).unwrap();
+  let said = third.said();
   assert_eq!(third.child.wait().unwrap().code(), Some(1), "{said}");
-  assert!(said.contains("lock was not had"), "{said}");
+  assert!(said.contains("has not let go of this computer"), "{said}");
 
   for _ in 0..20 {
     assert!(first.block(wsl_end).is_some());
@@ -372,7 +428,11 @@ fn only_one_run_reads_a_computer_and_the_next_takes_over_once_it_is_gone() {
 // The script's own sweep runs by itself, its view of the processes and its way of stopping one stood in for.
 #[test]
 fn a_run_stops_the_probes_earlier_readers_left_and_nothing_else() {
-  let packed = powershell_command(live_script(&over_ssh(true)));
+  let packed = powershell_command(live_script(&over_ssh(true)), Some(30_000));
+  let hub = format!(
+    "powershell.exe -NoProfile -NonInteractive -EncodedCommand {}",
+    encoded_command(&packed_script(live_script(&over_ssh(true))))
+  );
   let plain = format!(
     "powershell.exe -NoProfile -NonInteractive -EncodedCommand {}",
     encoded_command(&wsl_side())
@@ -386,6 +446,9 @@ fn a_run_stops_the_probes_earlier_readers_left_and_nothing_else() {
     { "id": 104, "parent": 0, "age": -50, "command": other("Test-Path LibreHardwareMonitorLib.dll") },
     { "id": 105, "parent": 0, "age": -50, "command": "powershell.exe -File setup.ps1" },
     { "id": 106, "parent": 0, "age": -50, "command": null },
+    { "id": 107, "parent": 0, "age": -50, "command": packed },
+    { "id": 108, "parent": 0, "age": -50, "command": hub },
+    { "id": 109, "parent": 0, "age": -50, "command": "powershell.exe -c \"Select-String '@@win|LibreHardwareMonitorLib.dll' probe.ps1\"" },
   ]);
 
   let asked = Regex::new(r"(?s)\$leftovers = NewAsking @'\n(.*?)\n'@\n").unwrap();
@@ -417,6 +480,6 @@ fn a_run_stops_the_probes_earlier_readers_left_and_nothing_else() {
       .status();
 
     assert!(run.unwrap().success(), "{name}");
-    assert_eq!(std::fs::read_to_string(&stopped).unwrap(), "101\n102\n", "{name}");
+    assert_eq!(std::fs::read_to_string(&stopped).unwrap(), "101\n102\n107\n108\n", "{name}");
   }
 }

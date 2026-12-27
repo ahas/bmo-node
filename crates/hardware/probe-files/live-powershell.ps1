@@ -1,3 +1,5 @@
+# The port the run takes its reader's beats on, none where it is sent none.
+param($port)
 
 $ErrorActionPreference = 'SilentlyContinue'
 $ProgressPreference = 'SilentlyContinue'
@@ -5,25 +7,41 @@ $ProgressPreference = 'SilentlyContinue'
 $t = [char]9
 $nl = [char]10
 $out = [Console]::Out
+# The beats come over a channel the reader's login forwards to this port, listened on before the first block, at
+# whose coming the reader connects.
+$door = $null
+if ($port) {
+  $door = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, $port)
+  try { $door.Start() } catch { [Console]::Error.WriteLine("the probe could not listen on port ${port}: $($_.Exception.Message)"); [Environment]::Exit(1) }
+}
 # The run's first block, printed before anything slow: it only sets the run's start.
 $clock = [Diagnostics.Stopwatch]::StartNew()
 try { $out.Write("@@windows$nl@@host$nl$env:COMPUTERNAME$nl@@uptime$nl$($clock.Elapsed.TotalSeconds)$nl@@end$nl"); $out.Flush() } catch { [Environment]::Exit(0) }
 # Below a game's priority.
 [Diagnostics.Process]::GetCurrentProcess().PriorityClass = 'BelowNormal'
-# The run ends where its reader's beats stop for twenty seconds or its input closes, whatever the rest waits on.
+# The run ends where its reader's beats stop for twenty seconds or their channel closes, whatever the rest waits on.
 $watch = [PowerShell]::Create()
 [void]$watch.AddScript(@'
+param($door)
+$why = "the reader's beats did not reach the probe within twenty seconds"
 try {
-  $stdin = [Console]::OpenStandardInput()
-  $beat = New-Object byte[] 64
-  do { $read = $stdin.ReadAsync($beat, 0, $beat.Length) } while ($read.Wait(20000) -and $read.Result -gt 0)
+  $came = $door.AcceptTcpClientAsync()
+  if ($came.Wait(20000)) {
+    $door.Stop()
+    $beats = $came.Result.GetStream()
+    $beats.ReadTimeout = 20000
+    $beat = New-Object byte[] 64
+    while ($beats.Read($beat, 0, 64) -gt 0) {}
+    $why = 'the reader let go of the probe'
+  }
 } catch {}
+[Console]::Error.WriteLine($why)
 [Diagnostics.Process]::GetCurrentProcess().Kill()
-'@)
+'@).AddArgument($door)
 [void]$watch.BeginInvoke()
 # One run reads a computer: the holder of this lock. Another waits for it half a minute.
 $lock = $null
-$why = 'another run holds it'
+$why = 'another run has not let go of this computer for 30 seconds'
 $waiting = [Diagnostics.Stopwatch]::StartNew()
 while (-not $lock -and $waiting.Elapsed.TotalSeconds -lt 30) {
   $mutex = $null
@@ -31,10 +49,10 @@ while (-not $lock -and $waiting.Elapsed.TotalSeconds -lt 30) {
     $mutex = [Threading.Mutex]::new($false, 'Global\bmo-hardware-probe')
     if ($mutex.WaitOne(1000)) { $lock = $mutex }
   } catch [Threading.AbandonedMutexException] { $lock = $mutex }
-  catch { $why = $_.Exception.Message; Start-Sleep -Seconds 1 }
+  catch { $why = "the hardware probe's lock could not be taken: $($_.Exception.Message)"; Start-Sleep -Seconds 1 }
 }
 if (-not $lock) {
-  [Console]::Error.WriteLine("the hardware probe's lock was not had: $why")
+  [Console]::Error.WriteLine($why)
   [Environment]::Exit(1)
 }
 # The parts that hardly change are asked in the background, the system's and the storage's each on a
@@ -106,13 +124,14 @@ $me = $found | Where-Object { $_.ProcessId -eq $PID }
 if (-not $me) { return }
 foreach ($one in $found) {
   if ($one.ProcessId -eq $PID -or $one.ProcessId -eq $me.ParentProcessId -or $one.CreationDate -ge $me.CreationDate) { continue }
-  if ($one.CommandLine -notmatch '-EncodedCommand\s+([A-Za-z0-9+/=]+)') { continue }
+  # A probe's command carries its script packed, as it stands or inside an encoded command.
+  $text = [string]$one.CommandLine
   try {
-    $text = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($Matches[1]))
+    if ($text -match '-EncodedCommand\s+([A-Za-z0-9+/=]+)') { $text = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($Matches[1])) }
     if ($text -match "FromBase64String\('([A-Za-z0-9+/=]+)'\)") {
       $z = New-Object IO.Compression.GZipStream((New-Object IO.MemoryStream(,[Convert]::FromBase64String($Matches[1]))), [IO.Compression.CompressionMode]::Decompress)
       $text = (New-Object IO.StreamReader($z, [Text.Encoding]::UTF8)).ReadToEnd()
-    }
+    } elseif ($text -eq [string]$one.CommandLine) { continue }
     if ($text.Contains('@@win') -and $text.Contains('LibreHardwareMonitorLib.dll')) { Stop-Process -Id $one.ProcessId -Force }
   } catch {}
 }

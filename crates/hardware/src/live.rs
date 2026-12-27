@@ -61,13 +61,21 @@ const LIVE_POWERSHELL: &str = include_str!("../probe-files/live-powershell.ps1")
 /// Where the POSIX script takes the Windows side.
 const WINDOWS_SIDE: &str = "__WINDOWS_SIDE__";
 
-/// How a Windows script's watch reads its reader's beats. A hub's exec sends a Windows host none, so there the
+/// How a Windows node's watch reads its reader's beats. A hub's exec sends a Windows host none, so there the
 /// watch ends the run by time alone, past the run's own end.
-const WATCH_INPUT: &str = "try {
-  $stdin = [Console]::OpenStandardInput()
-  $beat = New-Object byte[] 64
-  do { $read = $stdin.ReadAsync($beat, 0, $beat.Length) } while ($read.Wait(20000) -and $read.Result -gt 0)
+const WATCH_BEATS: &str = "$why = \"the reader's beats did not reach the probe within twenty seconds\"
+try {
+  $came = $door.AcceptTcpClientAsync()
+  if ($came.Wait(20000)) {
+    $door.Stop()
+    $beats = $came.Result.GetStream()
+    $beats.ReadTimeout = 20000
+    $beat = New-Object byte[] 64
+    while ($beats.Read($beat, 0, 64) -gt 0) {}
+    $why = 'the reader let go of the probe'
+  }
 } catch {}
+[Console]::Error.WriteLine($why)
 ";
 
 /// How the POSIX script starts its Windows side.
@@ -99,7 +107,7 @@ static LIVE_POSIX_HUB: LazyLock<String> = LazyLock::new(|| {
 });
 
 static LIVE_POWERSHELL_HUB: LazyLock<String> =
-  LazyLock::new(|| replaced(&ending_itself(LIVE_POWERSHELL), WATCH_INPUT, "Start-Sleep -Seconds 270\n"));
+  LazyLock::new(|| replaced(&ending_itself(LIVE_POWERSHELL), WATCH_BEATS, "Start-Sleep -Seconds 270\n"));
 
 /// A Windows script that ends itself four minutes after it starts, inside the five a hub gives an exec, its
 /// wait for the lock counted in them.

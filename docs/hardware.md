@@ -107,12 +107,13 @@ what this service answers (`docs/api.md`, 「Machines」).
   with no WSL interop, or it fails while opening), the run reads the virtual machine's own figures
   instead, as on any Linux machine, so the machine is still read.
 - **A live run's Windows side, under WSL or on a Windows node, ends itself and runs alone on its computer:**
-  - It ends where no beat comes on its standard input for twenty seconds or the input closes, whatever its
-    readings wait on. Through a hub a Windows node's run takes no input and ends by time alone.
+  - It ends where no beat comes for twenty seconds or their road closes, whatever its readings wait on. A WSL
+    run's Windows side takes the beats on its standard input, a Windows node's over ssh on a port of its own
+    machine (「A Windows machine」). Through a hub a Windows node's run is sent none and ends by time alone.
   - It reads only while it holds the computer's lock, the mutex `Global\bmo-hardware-probe`. A run that
     cannot take it within thirty seconds says so on its standard error and ends.
   - Once it holds the lock it stops, once, every older `powershell.exe` but itself and its parent whose
-    encoded command carries the live script.
+    command carries the live script, packed or encoded.
   - **The parts that hardly change are asked in the background,** each asking on its own, so a query that
     hangs costs only the figures it answers and never holds a reading up. Each reading carries the last
     answers that came in, and an asking still out is not asked again. The run's first reading waits up to
@@ -140,8 +141,16 @@ what this service answers (`docs/api.md`, 「Machines」).
 ## A Windows machine
 
 - **A node whose login answers in Windows PowerShell is read by the Windows probe,** with no WSL in between.
-- **The road hands the probe to Windows PowerShell as one encoded command** over the node's own login:
-  nothing is written on the machine.
+- **The road hands the probe to Windows PowerShell as one short command** over the node's own login:
+  nothing is written on the machine. The script travels without its comments and indentation, compressed, and
+  the command holds nothing a PowerShell or a cmd login shell would expand, inside the 8,191 characters cmd
+  takes.
+- **The live run's beats come over a channel the same login forwards,** since what a login shell does with
+  its standard input differs from shell to shell. The road draws a port at random and forwards a socket of
+  this machine to it, the run's standard input closed. The script listens on that port of its own loopback
+  before its first block; the road connects once that block comes, only once, and sends the beats. The script
+  says why on its standard error and ends where nobody connects within twenty seconds, the beats stop for
+  twenty seconds or the channel closes.
 - **It prints the sections the parser reads:** a head saying the reading is a Windows machine's, the host
   name and, in the live form, the uptime each reading was taken at; every record of 「The Windows side」;
   the edition with its build and kernel version, the CPU's model with its cores and logical processors,
@@ -257,16 +266,19 @@ flowchart TD
   - **A run on a local shell or an ssh login lasts until its stream ends:** its script ends, the login
     breaks, or the machine is no longer read. The login's keep-alive tells a machine gone (`docs/nodes.md`,
     「How a node's state is known」), and the hub's stream carries the connection's own keep-alive.
-  - **A run on a local shell or an ssh login is sent a beat:** an empty line on its script's standard input
-    every two seconds. A WSL run's Windows side takes the same input; through a hub, which sends none, the
-    run's own shell makes the beats while it lives.
+  - **A run on a local shell or an ssh login is sent a beat:** an empty line every two seconds, on its
+    script's standard input, or for a Windows node over the channel its login forwards (「A Windows
+    machine」). A WSL run's Windows side takes the run's input; through a hub, which sends none, the run's own
+    shell makes the beats while it lives.
   - **A run through a hub is relieved before the hub stops it:** the hub stops an exec at five minutes, so
     the run's script ends itself after four, the next run starts twenty seconds ahead of that and takes
     over at its first reading. On a Windows computer the next reads only once the one before it has ended,
     which leaves a few seconds without readings.
   - A run that ends after carrying the machine is followed by the next at once. A run that fails or ends
     before its first reading makes the machine's latest the failure with what was met, and a run starts
-    again after a wait that grows from a second to thirty while the failures go on.
+    again after a wait that grows from a second to thirty while the failures go on. What was met is the last
+    line of the run's standard error that can be read, Windows PowerShell's XML records and lines in another
+    character set than UTF-8 left out, and the exit code where no such line is left.
   - **A run that has given no reading yet is stopped once it has printed nothing for a minute,** and
     counts as a run that failed before its first reading: the machine's latest says it stalled, and the
     next run starts after the same growing wait. Every live script prints its first block within seconds

@@ -141,6 +141,27 @@ async fn a_command_s_exit_and_a_hub_s_refusal_are_said_as_what_they_mean() {
   assert_eq!(lines_of(&road).await.1.failure, "the hub refused the token (401)");
 }
 
+// Windows PowerShell writes its records on standard error as XML.
+#[tokio::test]
+async fn a_failed_command_says_why_without_powershell_s_xml() {
+  let said = |bytes: &[u8], seq: i64| {
+    frame("stderr", json!({ "seq": seq, "chunk": { "base64": STANDARD.encode(bytes) } }))
+  };
+  let xml = b"#< CLIXML\r\n<Objs Version=\"1.1.0.1\"><S S=\"Error\">x</S></Objs>\r\n";
+  // A character of three bytes, cut between two frames.
+  let why = "the probe said why \u{2014} twice\n".as_bytes();
+  let worded = said(why.split_at(20).0, 0) + &said(why.split_at(20).1, 1) + &said(xml, 2);
+
+  for (errors, failure) in
+    [(worded, "the probe said why \u{2014} twice"), (said(xml, 0), "the script ended with 3")]
+  {
+    let stream = frame("started", json!({ "id": "c1" })) + &errors + &frame("exit", json!({ "code": 3 }));
+    let (_asked, road, _home) = stood(stream).await;
+
+    assert_eq!(lines_of(&road).await.1.failure, failure);
+  }
+}
+
 // A Windows host's agent takes the PowerShell probe packed as a short PowerShell command, so the command the agent
 // starts stays inside what Windows takes; a Linux host's takes the script as it is (docs/hardware.md, 「What is
 // read」).

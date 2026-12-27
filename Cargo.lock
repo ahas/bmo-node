@@ -926,6 +926,7 @@ dependencies = [
  "base64 0.22.1",
  "bmo-node-client",
  "flate2",
+ "getrandom 0.3.4",
  "libc",
  "node-check",
  "policy",
@@ -935,6 +936,7 @@ dependencies = [
  "serde",
  "serde_json",
  "store",
+ "tempfile",
  "tokio",
  "tokio-util",
 ]

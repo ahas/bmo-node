@@ -141,11 +141,21 @@ fn a_windows_machine_s_own_records_give_its_kernel_version_its_cpu_s_counts_and_
   assert_eq!(found.swap, Some((4096.0 * 1024.0, 3584.0 * 1024.0)));
 }
 
+// The command reaches Windows through whichever shell sshd starts, cmd holding it to 8,191 characters.
 #[test]
-fn the_live_powershell_script_travels_whole_in_one_command_of_bounded_length() {
+fn the_live_powershell_script_travels_whole_in_a_short_command_no_login_shell_expands() {
   let script = live_script(&over_ssh(true));
-  let command = powershell_command(script);
+  let command = powershell_command(script, Some(44_999));
+  let lean: String = script
+    .lines()
+    .map(str::trim)
+    .filter(|line| !line.is_empty() && !line.starts_with('#'))
+    .map(|line| format!("{line}\n"))
+    .collect();
 
-  assert_eq!(carried(&command), script);
-  assert!(command.len() < 24_000, "{} characters", command.len());
+  assert_eq!(carried(&command), lean);
+  assert!(command.len() < 8_000, "{} characters", command.len());
+  assert_eq!(command.matches('"').count(), 2);
+  assert!(!command.contains(['$', '`', '%', '^', '!']), "{command}");
+  assert!(command.ends_with(" 44999\""));
 }

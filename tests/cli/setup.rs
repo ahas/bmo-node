@@ -7,6 +7,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
+use hardware::windows::lean_script;
 use node_server::windows_setup::{WindowsSetup, read_setup, windows_setup_script, windows_shell_line};
 use policy::windows_sensors::WINDOWS_SENSORS;
 use store::Store;
@@ -117,7 +118,7 @@ fn a_windows_machine_reached_in_its_own_powershell_is_handed_the_setup_script_it
   assert_eq!(code, 0, "{err}");
   assert_eq!(out, "win: library v0 already in place; driver PawnIO already installed\n");
   assert!(handed.lines().any(|word| word == "me@192.0.2.9"));
-  assert_eq!(carried(handed.lines().last().unwrap()), windows_setup_script());
+  assert_eq!(carried(handed.lines().last().unwrap()), lean_script(&windows_setup_script()));
 
   // A node with no row of its own is refused before anything runs.
   let (code, _, err) = run(dir.path(), &path, &["hardware-setup", "nowhere"]);
