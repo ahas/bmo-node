@@ -2,20 +2,26 @@
 //! machine, the check's own login for an ssh node — a POSIX shell reading the script from its standard
 //! input, or Windows PowerShell handed it as its command — and the hub's exec aimed at the node's own
 //! agent for a hub node. Each line the script prints is handed on as it comes, and a run stopped is
-//! ended at once.
+//! ended at once. A run on a local shell or an ssh login is sent a beat on its standard input where asked,
+//! an empty line again and again, by which its script tells that the run is still held.
 
+use std::borrow::Cow;
 use std::process::Stdio;
+use std::time::Duration;
 
 use node_check::rows::{Hub, SshTarget};
 use node_check::ssh::{SshRun, login_args, read_run};
 use node_check::{DETAIL_MOST, Machine, last_line};
 use policy::ssh::SSH;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
-use tokio::process::Command;
+use tokio::process::{ChildStdin, Command};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use crate::hub_exec::{Ended, HubExec};
+
+/// How often a run held open is sent its beat.
+pub const BEAT: Duration = Duration::from_secs(2);
 
 /// What a machine is read by.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -121,32 +127,50 @@ async fn read_lines(mut out: impl AsyncRead + Unpin, lines: &mpsc::Sender<String
   split.finish(lines).await;
 }
 
-/// A process held open with its script on its standard input where it takes one, its lines handed on,
-/// killed once the run is stopped; its exit code and what it said on its standard error.
+/// The script handed to a process on its standard input and, where the run has a beat, an empty line after it
+/// every beat. It never ends by itself, and the input closes once it is dropped.
+async fn feed(stdin: Option<ChildStdin>, script: Option<&str>, beat: Option<Duration>) {
+  if let Some(mut stdin) = stdin {
+    // A child gone before it was handed everything says so through its exit.
+    let mut open = match script {
+      Some(script) => stdin.write_all(script.as_bytes()).await.is_ok(),
+      None => true,
+    };
+
+    if let Some(beat) = beat {
+      while open {
+        open = stdin.write_all(b"\n").await.is_ok();
+        tokio::time::sleep(beat).await;
+      }
+    }
+  }
+
+  std::future::pending().await
+}
+
+/// A process held open with its script on its standard input where it takes one, and its beat where it has
+/// one, its lines handed on, killed once the run is stopped; its exit code and what it said on its standard
+/// error.
 async fn stream_process(
   program: &str,
   args: &[String],
   script: Option<&str>,
+  beat: Option<Duration>,
   lines: &mpsc::Sender<String>,
   stop: &CancellationToken,
 ) -> Result<(Option<i32>, String), String> {
+  let fed = script.is_some() || beat.is_some();
   let mut child = Command::new(program)
     .args(args)
-    .stdin(if script.is_some() { Stdio::piped() } else { Stdio::null() })
+    .stdin(if fed { Stdio::piped() } else { Stdio::null() })
     .stdout(Stdio::piped())
     .stderr(Stdio::piped())
     .kill_on_drop(true)
     .spawn()
     .map_err(|why| format!("{program} could not be started: {why}"))?;
-
-  if let (Some(script), Some(mut stdin)) = (script, child.stdin.take()) {
-    let script = script.to_owned();
-
-    // A child gone before its script was handed over says so through its exit.
-    tokio::spawn(async move {
-      let _ = stdin.write_all(script.as_bytes()).await;
-    });
-  }
+  // Part of this future, never a task of its own: a child of the killed process may still hold the input,
+  // and would be sent beats for good.
+  let feed = feed(child.stdin.take(), script, beat);
 
   let said = child.stderr.take().map(|mut stderr| {
     tokio::spawn(async move {
@@ -164,6 +188,7 @@ async fn stream_process(
 
   tokio::select! {
     () = read => {}
+    () = feed => {}
     () = stop.cancelled() => {
       let _ = child.kill().await;
     }
@@ -178,13 +203,25 @@ async fn stream_process(
   Ok((code, said))
 }
 
+/// The script as a POSIX shell takes it on its standard input. Where beats follow it, it stands in one group
+/// ending in `exit`: the shell has read it whole before anything in it reads the input, and ends with it
+/// though the input stays open.
+fn shell_input(script: &str, beat: Option<Duration>) -> Cow<'_, str> {
+  match beat {
+    Some(_) => format!("{{\n{script}\nexit\n}}\n").into(),
+    None => script.into(),
+  }
+}
+
 /// A script in the road's own language held open on a machine over its own road, each line it prints
-/// handed on as it comes, until it ends or `stop` stops it.
+/// handed on as it comes, until it ends or `stop` stops it. A local shell and an ssh login are sent a beat on
+/// their standard input every `beat`, where one is given; a hub's exec takes none.
 pub async fn stream(
   source: &Source,
   script: &str,
   lines: mpsc::Sender<String>,
   stop: CancellationToken,
+  beat: Option<Duration>,
 ) -> StreamEnd {
   let ended = |code: Option<i32>, failure: String| StreamEnd {
     ok: code == Some(0),
@@ -192,22 +229,26 @@ pub async fn stream(
   };
 
   match source {
-    Source::Local => match stream_process("sh", &["-s".into()], Some(script), &lines, &stop).await {
-      Ok((code, said)) => ended(
-        code,
-        last_line(&said).unwrap_or_else(|| format!("the script ended with {}", shown(code))),
-      ),
-      Err(why) => StreamEnd {
-        ok: false,
-        failure: why,
-      },
-    },
+    Source::Local => {
+      let script = shell_input(script, beat);
+
+      match stream_process("sh", &["-s".into()], Some(&script), beat, &lines, &stop).await {
+        Ok((code, said)) => ended(
+          code,
+          last_line(&said).unwrap_or_else(|| format!("the script ended with {}", shown(code))),
+        ),
+        Err(why) => StreamEnd {
+          ok: false,
+          failure: why,
+        },
+      }
+    }
     Source::Ssh { target, powershell } => {
       let machine = Machine::local();
       let (command, stdin) = if *powershell {
         (super::windows::powershell_command(script), None)
       } else {
-        ("sh -s".to_owned(), Some(script))
+        ("sh -s".to_owned(), Some(shell_input(script, beat)))
       };
       let args = match login_args(&machine, &SSH.batch, target, Some(&command)) {
         Ok(args) => args,
@@ -219,7 +260,9 @@ pub async fn stream(
         }
       };
 
-      match stream_process(&machine.ssh.to_string_lossy(), &args, stdin, &lines, &stop).await {
+      let program = machine.ssh.to_string_lossy();
+
+      match stream_process(&program, &args, stdin.as_deref(), beat, &lines, &stop).await {
         Ok((code, said)) => {
           let met = read_run(&SshRun {
             code,

@@ -100,7 +100,7 @@ pub async fn run_setup(source: &Source) -> WindowsSetup {
   let script = windows_setup_script();
   let script = if source.powershell() { script } else { windows_shell_line(&script) };
   let (lines, mut read) = mpsc::channel(64);
-  let run = stream(source, &script, lines, CancellationToken::new());
+  let run = stream(source, &script, lines, CancellationToken::new(), None);
   let gather = async {
     let mut printed = Vec::new();
 

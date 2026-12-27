@@ -243,6 +243,9 @@ flowchart TD
   - **A run on a local shell or an ssh login lasts until its stream ends:** its script ends, the login
     breaks, or the machine is no longer read. The login's keep-alive tells a machine gone (`docs/nodes.md`,
     「How a node's state is known」), and the hub's stream carries the connection's own keep-alive.
+  - **A run on a local shell or an ssh login is sent a beat:** an empty line on its script's standard input
+    every two seconds. A WSL run's Windows side takes the same input; through a hub, which sends none, the
+    run's own shell makes the beats while it lives.
   - **A run through a hub is relieved before the hub stops it:** the hub stops an exec at five minutes, so
     the run's script ends itself after four, the next run starts twenty seconds ahead of that and takes
     over at its first reading.

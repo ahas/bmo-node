@@ -2,9 +2,11 @@
 //! package power across the sample, a counter that wrapped, each part's limit, WSL's fixed clock, output cut
 //! off — the live form taken a reading at a time, and the live scripts run as plain POSIX shell.
 
-use std::io::Read;
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::process::CommandExt;
+use std::path::Path;
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use hardware::live::live_script;
 use hardware::probe::{LiveProbe, Snapshot, Watts, read_sections, sections};
@@ -185,7 +187,7 @@ fn the_windows_side_of_a_wsl_run_fits_on_a_windows_command_line() {
   for (name, script) in scripts() {
     let text = script;
     let line = text.lines().find(|line| line.contains("-EncodedCommand")).unwrap();
-    let command = &line[line.find("powershell.exe").unwrap()..line.find(" </dev/null").unwrap()];
+    let command = &line[line.find("powershell.exe").unwrap()..line.find(" 2>/dev/null").unwrap()];
 
     assert!(command.len() < 32_767, "{name}: {} characters", command.len());
   }
@@ -242,6 +244,81 @@ fn the_live_script_reads_this_machine_a_reading_at_a_time() {
   assert!(!snapshot.threads.is_empty());
 }
 
+/// The hub's POSIX live script as a WSL machine runs it, its Windows PowerShell the one given.
+fn as_wsl(powershell: &Path) -> String {
+  live_script(&through_hub(false))
+    .replace("grep -qi microsoft /proc/version 2>/dev/null", "true")
+    .replace(
+      "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe",
+      &powershell.to_string_lossy(),
+    )
+}
+
+// The stub prints its block only once a beat reaches it, and leaves its mark once its input closes. The run's
+// own input is held open throughout, so only the end of the beats closes the stub's.
+#[test]
+fn a_hub_run_s_beats_stop_once_its_shell_is_gone() {
+  let dir = tempfile::tempdir().unwrap();
+  let powershell = dir.path().join("powershell.exe");
+  let closed = dir.path().join("closed");
+  let stub = format!(
+    "#!/bin/sh\nread -r beat && printf '@@winend\\r\\n'\ncat >/dev/null\n: > '{}'\n",
+    closed.display()
+  );
+
+  std::fs::write(&powershell, stub).unwrap();
+  std::fs::set_permissions(&powershell, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+
+  let mut run = Command::new("sh")
+    .arg("-s")
+    .stdin(Stdio::piped())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::null())
+    .process_group(0)
+    .spawn()
+    .unwrap();
+  let pid = run.id() as i32;
+  let mut input = run.stdin.take().unwrap();
+
+  // The script ends in no newline of its own, and the shell waits for one while the input stays open.
+  writeln!(input, "{}", as_wsl(&powershell)).unwrap();
+
+  let out = BufReader::new(run.stdout.take().unwrap());
+  let (block, printed) = std::sync::mpsc::channel();
+
+  std::thread::spawn(move || {
+    if out.lines().map_while(Result::ok).any(|line| line == "@@end") {
+      let _ = block.send(());
+    }
+  });
+
+  let started = printed.recv_timeout(Duration::from_secs(20)).is_ok();
+  let closed_early = closed.exists();
+
+  // SAFETY: the shell alone is killed, a child of this test not yet waited for.
+  unsafe {
+    libc::kill(pid, libc::SIGKILL);
+  }
+  // Reaped at once: the beats take a shell not yet waited for as still living.
+  let _ = run.wait();
+
+  let until = Instant::now() + Duration::from_secs(20);
+
+  while !closed.exists() && Instant::now() < until {
+    std::thread::sleep(Duration::from_millis(20));
+  }
+
+  let closed_after = closed.exists();
+
+  // SAFETY: the run was started as the leader of a process group of its own.
+  unsafe {
+    libc::kill(-pid, libc::SIGKILL);
+  }
+
+  assert!(started, "a beat reaches the Windows side");
+  assert!(!closed_early && closed_after);
+}
+
 // "Where it ends having printed no block past that first empty one (the Windows PowerShell cannot be started
 // from the run, as from a service with no WSL interop, or it fails while opening), the run reads the virtual
 // machine's own figures instead": the run stands as WSL with a PowerShell that cannot be executed, and with one
@@ -258,12 +335,7 @@ fn a_wsl_run_whose_windows_side_answers_nothing_reads_the_virtual_machine_instea
     std::fs::write(&powershell, stub).unwrap();
     std::fs::set_permissions(&powershell, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
 
-    let as_wsl = live_script(&through_hub(false))
-      .replace("grep -qi microsoft /proc/version 2>/dev/null", "true")
-      .replace(
-        "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe",
-        &powershell.to_string_lossy(),
-      );
+    let as_wsl = as_wsl(&powershell);
     let mut run = Command::new("sh")
       .arg("-s")
       .stdin(Stdio::piped())

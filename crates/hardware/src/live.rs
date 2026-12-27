@@ -20,7 +20,7 @@ use tokio_util::sync::CancellationToken;
 use super::js::number;
 use super::memory::{MemorySample, holders, sample_of};
 use super::probe::{LiveProbe, read_sections};
-use super::roads::{Source, StreamEnd, stream};
+use super::roads::{BEAT, Source, StreamEnd, stream};
 use super::view::{HardwareView, hardware_view};
 use super::windows::encoded_command;
 
@@ -61,6 +61,14 @@ const LIVE_POWERSHELL: &str = include_str!("../probe-files/live-powershell.ps1")
 /// Where the POSIX script takes the Windows side.
 const WINDOWS_SIDE: &str = "__WINDOWS_SIDE__";
 
+/// How the POSIX script starts its Windows side.
+const WINDOWS_START: &str = "  /mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile";
+
+/// The beats a hub's run makes for its Windows side itself, its exec sending none: an empty line every two
+/// seconds while the run's shell lives.
+const HUB_BEATS: &str =
+  "  live_beats() { while kill -0 $$ 2>/dev/null && echo 2>/dev/null; do sleep 2; done; }\n";
+
 static LIVE_POSIX: LazyLock<String> =
   LazyLock::new(|| replaced(POSIX_SOURCE, WINDOWS_SIDE, &encoded_command(WSL_SOURCE)));
 
@@ -75,6 +83,12 @@ static LIVE_POSIX_HUB: LazyLock<String> = LazyLock::new(|| {
     POSIX_SOURCE,
     "live_now; live_next=$live_cs\n  while :; do",
     "live_now; live_end=$((live_cs + 24000)); live_next=$live_cs\n  while [ $live_cs -lt $live_end ]; do",
+  );
+
+  let shell = replaced(
+    &shell,
+    WINDOWS_START,
+    &format!("{HUB_BEATS}  live_beats | {}", WINDOWS_START.trim_start()),
   );
 
   replaced(&shell, WINDOWS_SIDE, &encoded_command(&windows))
@@ -140,7 +154,7 @@ impl Default for Hands {
   fn default() -> Self {
     Self {
       stream: Arc::new(|source, script, lines, stop| {
-        Box::pin(async move { stream(&source, script, lines, stop).await })
+        Box::pin(async move { stream(&source, script, lines, stop, Some(BEAT)).await })
       }),
       now_ms: Arc::new(crate::now_ms),
     }

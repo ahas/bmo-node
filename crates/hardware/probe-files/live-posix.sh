@@ -23,12 +23,12 @@ live_posix() {
 }
 if grep -qi microsoft /proc/version 2>/dev/null && [ -x /mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe ]; then
   live_cr=$(printf '\r'); live_win=''
-  /mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -NonInteractive -EncodedCommand __WINDOWS_SIDE__ </dev/null 2>/dev/null | { while IFS= read -r live_line; do
+  /mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -NonInteractive -EncodedCommand __WINDOWS_SIDE__ 2>/dev/null | { while IFS= read -r live_line; do
     live_line=${live_line%"$live_cr"}
     if [ "$live_line" = @@winend ]; then live_reading $live_k; echo @@win; printf '%s' "$live_win"; echo @@end; live_k=$((live_k + 1)); live_win=''
     else live_win="$live_win$live_line
 "; fi
-  done; [ "$live_k" -gt 1 ]; } || live_posix
+  done; [ "$live_k" -gt 1 ]; } || live_posix </dev/null
 else
-  live_posix
+  live_posix </dev/null
 fi
