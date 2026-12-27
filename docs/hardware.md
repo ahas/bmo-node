@@ -140,7 +140,8 @@ what this service answers (`docs/api.md`, 「Machines」).
 
 ## A Windows machine
 
-- **A node whose login answers in Windows PowerShell is read by the Windows probe,** with no WSL in between.
+- **A node set as `powershell` is read by the Windows probe,** with no WSL in between, whether its login shell
+  is Windows PowerShell or cmd.
 - **The road hands the probe to Windows PowerShell as one short command** over the node's own login:
   nothing is written on the machine. The script travels without its comments and indentation, compressed, and
   the command holds nothing a PowerShell or a cmd login shell would expand, inside the 8,191 characters cmd
@@ -166,7 +167,7 @@ what this service answers (`docs/api.md`, 「Machines」).
 - **The chip is drawn from the CPU's model and its counts:** Windows numbers a core's logical processors
   next to each other, so each logical processor's core is its place divided by the threads per core.
 - **A Windows machine's login is the node's own setup,** a Windows OpenSSH server whose login shell is
-  Windows PowerShell, on a port of its own. Until that login is open the node is unreadable, and its
+  Windows PowerShell or cmd, on a port of its own. Until that login is open the node is unreadable, and its
   failure says what the login met.
 
 ## Storage

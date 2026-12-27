@@ -1,6 +1,6 @@
 //! The Windows side of a machine (docs/hardware.md, 「The Windows side」, 「A Windows machine」): the
 //! records the Windows scripts print, each a kind, a tab and its fields a tab apart, read into the
-//! machine's own figures; and the command a login into Windows PowerShell is handed to run a script.
+//! machine's own figures; and the command a Windows login is handed to run a script.
 
 use std::io::Write;
 use std::sync::LazyLock;
@@ -323,7 +323,7 @@ pub fn encoded_command(script: &str) -> String {
   STANDARD.encode(units)
 }
 
-/// The command a login into Windows PowerShell is handed to run a script, `port` handed to it where it takes
+/// The command a Windows login is handed to run a script, `port` handed to it where it takes
 /// its beats on one. The script travels lean and compressed, and the command holds nothing a PowerShell or a cmd
 /// login shell would expand, so it stays inside the 8,191 characters cmd takes; nothing is written on the
 /// machine.
