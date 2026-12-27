@@ -8,7 +8,7 @@
     hub and answers the command's exit code and output;
   - **`nodes`,** whose entries list, show, register, change and remove the nodes themselves, and list, assign
     and take off each node's service users (「The node tools」);
-  - **`pc`,** whose one entry, **`bmo/pc`**, sees and works a person's PC through its desktop app
+  - **`pc`,** whose one entry, **`bmo/pc`**, sees and works a person's PC over its ssh login or its Jake
     (「The PC tool」).
 - **Each is declared in the tool host's manifest format,** protocol 1, a process per call: the host hands the
   executable the call and the session record on its standard input and reads one tool result on its standard
@@ -281,6 +281,30 @@
 - **The tool names the controller itself,** never from an argument. A supervisor is keyed by its own name and
   labelled as agency labels it. A job is keyed `item:<number>`, found as the one running job of the session's
   checkout, and labelled with the supervisor that ordered it and `Job#<number>`.
+- **The owner of a PC is who the node service's record says,** the `owner` relation on the node: no sign-in of
+  the desktop app is read, so a PC that never ran the app is judged the same way.
+- **It takes one of two roads.** A hub node is asked over the hub's byte stream,
+  `GET /connect?agent=&port=7575`, which the desktop app serves inside its own process and an installed Jake hands
+  to the engine's relay. An ssh node is asked over one ssh login that forwards a socket of this machine to a
+  loopback port on the PC and starts the relay listening there; the request follows a token drawn for that login.
+  An ssh node whose login answers in a POSIX shell is no Windows PC and is refused before ssh starts. An agent
+  that offers no such port, one not attached, a login that sent nothing and a stream that ended after the request
+  was sent are each answered apart.
+- **The engine is laid by the tool** (「Laying the engine」), and a request whose action may have run is never sent
+  again.
+- **It is placed and registered as `node-exec` is,** its own `.placed/` folder and its own `bmo pocket put …
+  --placed --service bmo-node --allow nodes.manage --allow room.tools`, both in `testbed.toml`.
+
+## The PC tool
+
+- **`tools/pc`** declares `bmo/pc` to a session holding `room.tools` or `node.exec`, shown by name on the chat
+  and worker lines. `tools/pc/manual.md` says how a caller uses it.
+- **The caller is judged by node ownership,** as for a command (「Who may run a command on which node」), before
+  the node or its hub is asked anything. A co-owner reaches the whole desktop: no workplace root narrows a
+  screen.
+- **The tool names the controller itself,** never from an argument. A supervisor is keyed by its own name and
+  labelled as agency labels it. A job is keyed `item:<number>`, found as the one running job of the session's
+  checkout, and labelled with the supervisor that ordered it and `Job#<number>`.
 - **The road is the hub's byte stream,** `GET /connect?agent=&port=7575`, to a port the desktop app serves inside
   its own process. An agent that offers no such port, one not attached and a stream that ended after the request
   was sent are each answered apart.
@@ -293,7 +317,8 @@ One stream carries one request and one answer, each a line of JSON.
 
 - **The request:** `version` 1, `controller` (`key`, `label`, `role`: `supervisor` or `worker`), `actions` as
   `tools/pc/input.json` shapes them, `waitMs`, and `wholeIfNoControls`, true where the call asks to find
-  something: the app then sends `whole` for a window that reports no controls. An `approve` action goes as
+  something: the PC then sends `whole` for a window that reports no controls, and `engine`, the version of the
+  engine the tool wants, where a hub told one (the desktop app ignores it). An `approve` action goes as
   `check`, `message` (`<room>/<message id>`) and `agoMs`, how long ago the person said it (「The person's yes」).
 - **The answer:** `ok`, `code`, `message`, `did`, `opened` (`new` or `reused`, where the request opened
   something), `windows`, `window`, `controls`, `whole`, `changes`, each `rect` (`[x, y, width, height]` in the
@@ -303,7 +328,25 @@ One stream carries one request and one answer, each a line of JSON.
   `wholeIfNoControls` asks for it.
 - **Refusal codes:** `window-busy`, `cut`, `person-active`, `borrow-busy`, `covered`, `minimized`,
   `blocked-by-dialog`, `elevated`, `stale`, `locked`, `secure-desktop`, `notice-not-shown`,
-  `unsupported-platform`, `human-check`.
+  `unsupported-platform`, `human-check`; from a PC without the desktop app also `engine-absent`,
+  `engine-outdated`, `signed-out`, `other-person` and `engine-not-started`.
+
+### Laying the engine
+
+- **The build is a hub's:** `GET /control-engine` answers `version` and `files` (`name`, `size`, `sha256`), and
+  `GET /control-engine/<name>` a file's bytes, under the hub's control token. A hub node's own hub is asked; for
+  an ssh node the first listed hub that holds one. With none the request goes without `engine`, and a PC that
+  then has no engine is answered with why none could be laid.
+- **`engine-absent` and `engine-outdated` say that nothing was done.** The tool then lays the version and sends
+  the same request once more.
+- **On the PC the files stand in `%LOCALAPPDATA%\bmo\control\<version>\`,** and `current.txt` there names the
+  version in use. They arrive in a `<version>.<random>.laying` folder, which takes the version's name and moves
+  `current.txt` only once every file holds its size and SHA-256 (`tools/pc/src/lay.ps1`). A version already whole
+  there is only pointed at, and other versions are dropped as far as Windows lets them be.
+- **The bytes go over the connection,** read from the hub once and checked before any is sent: over the ssh
+  login's forwarded socket, or uploaded through the node's hub. An agent inside the PC's WSL runs the script in
+  `powershell` and takes the upload at the path `wslpath -u` names.
+- **Laying has three minutes of its own,** beside what the call waits for.
 
 ### The person's yes
 

@@ -78,6 +78,8 @@ pub struct World {
   pub node_roots: Arc<Mutex<HashMap<String, String>>>,
   /// The query of every access read agency was asked.
   pub accessed: Arc<Mutex<Vec<HashMap<String, String>>>>,
+  /// The Jake hubs the node service lists.
+  pub hubs: Arc<Mutex<Vec<Value>>>,
   /// The nodes' targets by name.
   pub targets: Arc<Mutex<HashMap<String, Target>>>,
   /// The frames the hub's exec answers with.
@@ -122,6 +124,10 @@ pub fn out(stream: &str, bytes: &[u8], seq: i64) -> String {
 
 async fn person_nodes(State(world): State<World>) -> Response {
   axum::Json(json!({ "items": world.person_nodes.lock().unwrap().clone(), "more": false })).into_response()
+}
+
+async fn hubs(State(world): State<World>) -> Response {
+  axum::Json(json!({ "items": world.hubs.lock().unwrap().clone(), "more": false })).into_response()
 }
 
 /// Agency's read of a supervisor, whose label is its name said at length.
@@ -521,6 +527,7 @@ pub async fn serve_at(world: &World, addr: SocketAddr) -> (SocketAddr, JoinHandl
     .route("/relations/subjects", post(subjects))
     .route("/relations", put(write_relation).delete(remove_relation))
     .route("/nodes/{name}/target", get(target))
+    .route("/hubs", get(hubs))
     .route("/exec", post(exec))
     .route("/questions", post(ask))
     .route("/questions/{id}", get(question))

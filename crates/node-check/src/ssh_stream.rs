@@ -1,6 +1,6 @@
-//! One request and one answer over an ssh login to a Windows PC: the login starts the PC's relay listening on a
-//! loopback port and forwards a socket here to it. The request travels that socket, since what a login's
-//! standard input does differs by its shell, under a token drawn for this one call.
+//! A script run on a Windows PC over one ssh login, listening on a loopback port the login forwards a socket here
+//! to, and one request asked of the PC's relay that way. What is sent travels that socket, since what a login's
+//! standard input does differs by its shell, under a token drawn for the one login.
 
 use std::process::Stdio;
 use std::time::Duration;
@@ -18,7 +18,7 @@ use crate::rows::SshTarget;
 use crate::ssh::{SshRun, login_args, read_run};
 use crate::{Machine, last_line};
 
-/// How long the login and the relay's start may take before anything is sent.
+/// How long the login and the script's start may take before anything is sent.
 const START_WAIT: Duration = Duration::from_secs(60);
 
 /// How long an ssh that closed its output is waited on for its exit and its last words.
@@ -36,28 +36,34 @@ if (Test-Path -LiteralPath $current) {
 if (-not $relay -or -not (Test-Path -LiteralPath $relay)) { '@@absent'; exit }
 "#;
 
-/// What the script said before anything was sent.
-enum Start {
-  Ready,
-  Absent,
-  /// The login's output ended with neither.
-  Ended,
+/// The socket to a script that listens on the PC. Dropping it ends the login.
+pub struct Door {
+  pub stream: UnixStream,
+  /// What the script takes as the first line of what it is sent.
+  pub token: String,
+  _login: Child,
+  _forward: Forward,
 }
 
-/// Sends `request`, one line with no line end of its own, to the relay on the PC `target` logs in to, and answers
-/// the line that comes back within `wait`. A PC that holds no relay answers `engine-absent` itself. Dropping the
-/// call ends its ssh.
-pub async fn ask(
+/// How a script started on the PC.
+pub enum Opened {
+  /// It said `@@ready`, and listens.
+  Ready(Box<Door>),
+  /// It said this other word after `@@`, and takes nothing.
+  Said(String),
+}
+
+/// Runs what `script` makes of the port and the token on the PC `target` logs in to. A failure has sent the PC
+/// nothing.
+pub async fn open(
   machine: &Machine,
   target: &SshTarget,
-  request: &str,
-  wait: Duration,
-) -> Result<String, Unanswered> {
+  script: impl FnOnce(u16, &str) -> String,
+) -> Result<Opened, Unanswered> {
   let unmade = |why: String| Unanswered::Unreached(format!("the channel to the PC was not made: {why}"));
   let forward = Forward::new().map_err(unmade)?;
   let token = drawn_token().map_err(unmade)?;
-  let script = format!("{RELAY}& $relay --listen {} {token}", forward.port());
-  let command = powershell_command(&script, None);
+  let command = powershell_command(&script(forward.port(), &token), None);
   let login = login_args(machine, &SSH.batch, target, Some(&command)).map_err(Unanswered::Unreached)?;
   let mut child = Command::new(&machine.ssh)
     .args(forward.args())
@@ -85,15 +91,41 @@ pub async fn ask(
     }
   };
 
-  let answered = match started {
-    Ok(Start::Ready) => exchange(&forward, &token, request, wait).await,
-    Ok(Start::Absent) => Ok(absent()),
-    Ok(Start::Ended) => Err(Unanswered::Unreached(why_ended(&mut child, errors, said).await)),
-    Err(_) => Err(Unanswered::Unreached("the PC's relay did not start in time".into())),
-  };
-  let _ = child.kill().await;
+  match started {
+    Ok(Some(word)) if word == "ready" => {
+      let stream = UnixStream::connect(forward.door())
+        .await
+        .map_err(|why| Unanswered::Unreached(format!("the channel to the PC did not open: {why}")))?;
 
-  answered
+      Ok(Opened::Ready(Box::new(Door {
+        stream,
+        token,
+        _login: child,
+        _forward: forward,
+      })))
+    }
+    Ok(Some(word)) => Ok(Opened::Said(word)),
+    Ok(None) => Err(Unanswered::Unreached(why_ended(&mut child, errors, said).await)),
+    Err(_) => Err(Unanswered::Unreached("the PC did not answer the login in time".into())),
+  }
+}
+
+/// Sends `request`, one line with no line end of its own, to the relay on the PC `target` logs in to, and answers
+/// the line that comes back within `wait`. A PC that holds no relay answers `engine-absent` itself. Dropping the
+/// call ends its ssh.
+pub async fn ask(
+  machine: &Machine,
+  target: &SshTarget,
+  request: &str,
+  wait: Duration,
+) -> Result<String, Unanswered> {
+  let relay = |port: u16, token: &str| format!("{RELAY}& $relay --listen {port} {token}");
+
+  match open(machine, target, relay).await? {
+    Opened::Ready(door) => exchange(*door, request, wait).await,
+    Opened::Said(word) if word == "absent" => Ok(absent()),
+    Opened::Said(word) => Err(Unanswered::Unreached(format!("the PC answered the login with @@{word}"))),
+  }
 }
 
 fn drawn_token() -> Result<String, String> {
@@ -103,58 +135,57 @@ fn drawn_token() -> Result<String, String> {
   Ok(format!("{:032x}", u128::from_ne_bytes(drawn)))
 }
 
-async fn start(out: &mut (impl AsyncBufReadExt + Unpin)) -> Start {
+/// The first word the script says after `@@`; none where its output ended with none.
+async fn start(out: &mut (impl AsyncBufReadExt + Unpin)) -> Option<String> {
   let mut line = Vec::new();
 
   while out.read_until(b'\n', &mut line).await.is_ok_and(|read| read > 0) {
-    match line.trim_ascii_end() {
-      b"@@ready" => return Start::Ready,
-      b"@@absent" => return Start::Absent,
-      _ => line.clear(),
+    if let Some(word) = line.trim_ascii_end().strip_prefix(b"@@") {
+      return Some(String::from_utf8_lossy(word).into_owned());
     }
+
+    line.clear();
   }
 
-  Start::Ended
+  None
 }
 
-async fn exchange(
-  forward: &Forward,
-  token: &str,
-  request: &str,
-  wait: Duration,
-) -> Result<String, Unanswered> {
-  let mut door = UnixStream::connect(forward.door())
-    .await
-    .map_err(|why| Unanswered::Unreached(format!("the channel to the PC did not open: {why}")))?;
+async fn exchange(mut door: Door, request: &str, wait: Duration) -> Result<String, Unanswered> {
   let talk = async {
     // The sending half stays open until the answer is read: the relay lets go once it closes.
     door
-      .write_all(format!("{token}\n{request}\n").as_bytes())
+      .stream
+      .write_all(format!("{}\n{request}\n", door.token).as_bytes())
       .await
       .map_err(|why| Unanswered::Ended(format!("the request could not be sent whole: {why}")))?;
 
-    let mut answer = AnswerLine::default();
-    let mut buffer = vec![0; 64 * 1024];
-
-    loop {
-      let read = door
-        .read(&mut buffer)
-        .await
-        .map_err(|why| Unanswered::Ended(format!("the channel to the PC failed: {why}")))?;
-
-      if read == 0 {
-        return Err(Unanswered::Ended("the channel closed before an answer".into()));
-      }
-
-      if let Some(line) = answer.feed(&buffer[..read])? {
-        return Ok(line);
-      }
-    }
+    answer_line(&mut door.stream).await
   };
 
   tokio::time::timeout(wait, talk)
     .await
     .unwrap_or_else(|_| Err(Unanswered::Ended("no answer came in time".into())))
+}
+
+/// The one line a script answers with on its socket.
+pub async fn answer_line(stream: &mut UnixStream) -> Result<String, Unanswered> {
+  let mut answer = AnswerLine::default();
+  let mut buffer = vec![0; 64 * 1024];
+
+  loop {
+    let read = stream
+      .read(&mut buffer)
+      .await
+      .map_err(|why| Unanswered::Ended(format!("the channel to the PC failed: {why}")))?;
+
+    if read == 0 {
+      return Err(Unanswered::Ended("the channel closed before an answer".into()));
+    }
+
+    if let Some(line) = answer.feed(&buffer[..read])? {
+      return Ok(line);
+    }
+  }
 }
 
 /// The answer the relay would give, made here since there is none to give it.
@@ -186,5 +217,5 @@ async fn why_ended(child: &mut Child, mut errors: impl AsyncRead + Unpin, mut sa
   met
     .detail
     .or_else(|| last_line(&stderr))
-    .unwrap_or_else(|| "the login ended before the PC's relay was ready".into())
+    .unwrap_or_else(|| "the login ended before the PC was ready".into())
 }

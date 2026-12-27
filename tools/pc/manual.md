@@ -1,7 +1,12 @@
 # bmo/pc
 
-See the screen of a person's Windows PC and work it with a virtual mouse and keyboard, through the BMO desktop
-app running in that person's session. The person keeps their own mouse and keyboard.
+See the screen of a person's Windows PC and work it with a virtual mouse and keyboard. The person keeps their own
+mouse and keyboard.
+
+The PC is reached by its node: over its ssh login, or through the Jake attached as the node, the BMO desktop app's
+or an installed one. Nothing has to be installed or started there: where the desktop app does not answer, the
+tool lays its own control engine on the PC at the first call, which may take a few minutes, and replaces it when a
+newer one is held.
 
 ## Calling it
 
@@ -35,6 +40,9 @@ is its middle, as `x` and `y` to click. A window that reports controls is not se
 ## The answer
 
 - `ok`, `code` and `message`: whether it was done, and why it was refused. `did` counts the actions carried out.
+  A PC that cannot be worked says why: `signed-out` (nobody is signed in), `locked`, `other-person` (the screen
+  is another Windows account's than the connection's) or `engine-not-started`. Tell the person; asking again
+  changes nothing until they act.
 - `opened`: after an `open`, whether a window was started (`new`) or one already open was used (`reused`).
 - `windows`, `window`, `controls`, `holders`: the screen's state after the actions.
 - `check`: the window shows an "are you a person" check (「A check for a person」).

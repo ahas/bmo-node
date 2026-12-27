@@ -1585,6 +1585,7 @@ dependencies = [
  "reqwest",
  "rusqlite",
  "serde_json",
+ "sha2",
  "shlex",
  "store",
  "tempfile",
@@ -1827,12 +1828,15 @@ dependencies = [
  "bmo-app-transport",
  "bmo-chain",
  "bmo-node-client",
+ "getrandom 0.3.4",
  "node-check",
  "node-exec-tool",
  "node-server",
  "reqwest",
  "serde",
  "serde_json",
+ "sha2",
+ "shlex",
  "tokio",
 ]
 

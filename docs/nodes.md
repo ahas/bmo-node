@@ -363,5 +363,8 @@ routes do the same (`docs/api.md`). Every noun of the command takes the same ver
   and only for a caller whose account owns the node. A hub's own exec checks
   no owner, since any holder of its control token runs a command on any agent attached to it, so the tool is the
   one road an agent is given to a hub node.
+- **An agent sees and works a person's PC through the hosted tool `bmo/pc` alone** (`docs/tools.md`, 「The PC
+  tool」), over an ssh node's login or a hub node's byte stream and, to lay its engine there, the hub's exec and
+  upload, for a caller whose account owns the node.
 - **A node that cannot be reached is told apart from a script that failed:** a login that never happens, a
   hub that refuses or an agent that is gone is the node out of reach; a script that ran is its exit code.

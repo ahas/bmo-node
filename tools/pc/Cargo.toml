@@ -1,6 +1,6 @@
 [package]
 name = "pc-tool"
-description = "The hosted tool that sees and works a person's PC through its desktop app, for a caller whose account owns it (docs/tools.md)."
+description = "The hosted tool that sees and works a person's PC over its ssh login or its Jake, for a caller whose account owns it (docs/tools.md)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -22,6 +22,7 @@ bmo-app-transport.workspace = true
 # The reader of the unit's key file.
 bmo-chain.workspace = true
 base64.workspace = true
+getrandom.workspace = true
 bmo-node-client = { path = "../../crates/client" }
 node-check = { path = "../../crates/node-check" }
 node-exec-tool = { path = "../node-exec" }
@@ -29,4 +30,6 @@ node-server = { path = "../../crates/server" }
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
+shlex.workspace = true
 tokio.workspace = true

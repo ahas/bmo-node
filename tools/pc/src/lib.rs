@@ -1,11 +1,12 @@
-//! The hosted tool `pc` (docs/tools.md): one entry, `bmo/pc`, which hands a list of actions to the desktop app
-//! on a person's PC, for a caller whose account owns the node, and answers what the app answers, its pictures
-//! handed over or read by sight. The road is the hub's byte stream to a port the app serves inside its own
-//! process.
+//! The hosted tool `pc` (docs/tools.md): one entry, `bmo/pc`, which hands a list of actions to a person's PC, for a
+//! caller whose account owns the node, and answers what the PC answers, its pictures handed over or read by sight.
+//! The desktop app answers where it runs; elsewhere the control engine, which the tool lays on the PC itself.
 
 mod answer;
 pub mod controller;
+pub mod engine;
 pub mod look;
+pub mod road;
 mod yes;
 
 use std::path::Path;
@@ -13,27 +14,26 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use bmo_node_client::NodeClient;
-use bmo_node_client::nodes::NodeKind;
 use node_check::Machine;
-use node_check::hub_stream::{Unanswered, ask};
-use node_check::rows::Hub;
+use node_check::hub_stream::Unanswered;
 pub use node_exec_tool::Answer;
 use node_exec_tool::call::services;
 use node_exec_tool::caller::{Agency, Owners, Session, judge, named_node};
 use node_exec_tool::key::unit_key;
 use node_exec_tool::receiver::Receiver;
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::answer::{Wanted, made};
 use crate::controller::{Controller, named};
 use crate::look::Eye;
+use crate::road::Road;
 use crate::yes::Said;
 
 /// The entry this executable answers, as its manifest declares it.
 pub const ENTRY: &str = "bmo/pc";
 
-/// The port of the PC the desktop app serves this tool's requests on.
+/// The port of the PC a Jake serves this tool's requests on.
 pub const PORT: u16 = 7575;
 
 /// The version of the request the app reads.
@@ -41,6 +41,9 @@ const VERSION: u32 = 1;
 
 const WAIT_MS: u64 = 30_000;
 const WAIT_MS_MOST: u64 = 600_000;
+
+/// How long laying the engine may take, beside what the call waits for.
+const LAY_WAIT: Duration = Duration::from_secs(180);
 
 /// What the app may take beyond the waits asked of it before the call gives it up.
 const MARGIN: Duration = Duration::from_secs(120);
@@ -140,7 +143,7 @@ pub async fn run_call() -> ExitCode {
 }
 
 /// The entry asked for, answered over `ground`: the node named, the caller judged on it and named, then the
-/// node read and the request sent to its app.
+/// node read and the request sent to its PC.
 pub async fn answer(handed: &Handed, ground: &Ground) -> Answer {
   if handed.entry != ENTRY {
     return Answer::refusal(format!("this executable holds no entry {}", handed.entry));
@@ -188,7 +191,8 @@ pub async fn answer(handed: &Handed, ground: &Ground) -> Answer {
   sent(&node, &asked, &controller, &wanted, ground).await
 }
 
-/// The request sent to the app on `node`, and its answer.
+/// The request sent to the PC of `node`, and its answer. A PC that holds no engine, or an older one, has this one
+/// laid and is asked once more.
 async fn sent(
   node: &str,
   asked: &Ask,
@@ -204,19 +208,11 @@ async fn sent(
     Ok(target) => target,
     Err(why) => return Answer::refusal(format!("the node {node} could not be read: {why}")),
   };
-
-  if target.kind != NodeKind::Hub {
-    return Answer::refusal(format!(
-      "The node {node} is an ssh node, which this tool does not reach: it works a PC through the BMO desktop \
-       app, attached as a hub node."
-    ));
-  }
-
-  let (Some(url), Some(token_file), Some(agent)) =
-    (target.hub_address, target.hub_token_file, target.agent_name)
-  else {
-    return Answer::refusal(format!("the node {node} names no hub and agent to reach it by"));
+  let road = match Road::of(node, target) {
+    Ok(road) => road,
+    Err(why) => return Answer::refusal(why),
   };
+  let engine = engine::wanted(&ground.machine, &road, nodes).await;
   let mut request = json!({
     "version": VERSION,
     "controller": controller,
@@ -224,38 +220,76 @@ async fn sent(
     "waitMs": asked.wait_ms(),
   });
 
-  // A window that reports no controls is searched in its picture, which the app sends on this word.
+  // A window that reports no controls is searched in its picture, which the PC sends on this word.
   if asked.question.is_some() {
     request["wholeIfNoControls"] = json!(true);
   }
 
-  let request = request.to_string();
-  let hub = Hub { url, token_file };
+  if let Ok(engine) = &engine {
+    request["engine"] = json!(engine.version());
+  }
 
-  match ask(&ground.machine, &hub, &agent, PORT, &request, asked.deadline()).await {
-    Ok(line) => match serde_json::from_str::<Value>(&line) {
-      Ok(Value::Object(answered)) => made(answered, wanted, ground.eye.as_ref()).await,
-      _ => Answer::refusal(unanswered(node, Unanswered::Ended("the answer does not read".into()))),
-    },
-    Err(why) => Answer::refusal(unanswered(node, why)),
+  let request = request.to_string();
+  let mut answered = match answered(&road, node, &request, asked.deadline(), ground).await {
+    Ok(answered) => answered,
+    Err(why) => return Answer::refusal(why),
+  };
+
+  if lacks_engine(&answered) {
+    let engine = match engine {
+      Ok(engine) => engine,
+      Err(why) => {
+        return Answer::refusal(format!(
+          "The PC {node} holds no control engine that answers, and none could be laid: {why}."
+        ));
+      }
+    };
+    let laid = tokio::time::timeout(LAY_WAIT, engine.lay(&ground.machine, &road, node))
+      .await
+      .unwrap_or_else(|_| Err("it was not done in time".to_owned()));
+
+    if let Err(why) = laid {
+      return Answer::refusal(format!("The control engine could not be laid on the PC {node}: {why}."));
+    }
+
+    answered = match self::answered(&road, node, &request, asked.deadline(), ground).await {
+      Ok(answered) => answered,
+      Err(why) => return Answer::refusal(why),
+    };
+
+    if lacks_engine(&answered) {
+      let said = answered.get("message").and_then(Value::as_str).unwrap_or_default();
+
+      return Answer::refusal(format!(
+        "The control engine was laid on the PC {node}, which still answers without it, and nothing was done: \
+         {said}"
+      ));
+    }
+  }
+
+  made(answered, wanted, ground.eye.as_ref()).await
+}
+
+/// The line the PC answered `request` with, read; or why there is none, as the caller reads it.
+async fn answered(
+  road: &Road,
+  node: &str,
+  request: &str,
+  wait: Duration,
+  ground: &Ground,
+) -> Result<Map<String, Value>, String> {
+  let line = road
+    .ask(&ground.machine, request, wait)
+    .await
+    .map_err(|why| road.unanswered(node, why))?;
+
+  match serde_json::from_str::<Value>(&line) {
+    Ok(Value::Object(answered)) => Ok(answered),
+    _ => Err(road.unanswered(node, Unanswered::Ended("the answer does not read".into()))),
   }
 }
 
-fn unanswered(node: &str, why: Unanswered) -> String {
-  match why {
-    Unanswered::NotOffered => format!(
-      "The agent of {node} offers no PC control: no BMO desktop app is attached as this node, or it is an \
-       older version. Ask the PC's person to open or update the desktop app."
-    ),
-    Unanswered::Absent => {
-      format!("The PC {node} is off or its desktop app is closed: its agent is not attached to its hub.")
-    }
-    Unanswered::Unreached(why) => {
-      format!("The PC {node} could not be reached, and nothing was sent: {why}.")
-    }
-    Unanswered::Ended(why) => format!(
-      "The call to {node} ended without an answer: {why}. Whether any action ran is not known: look at the \
-       screen before doing any of them again."
-    ),
-  }
+/// Whether the PC did nothing for want of an engine of the version asked.
+fn lacks_engine(answered: &Map<String, Value>) -> bool {
+  matches!(answered.get("code").and_then(Value::as_str), Some("engine-absent" | "engine-outdated"))
 }

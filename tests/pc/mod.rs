@@ -1,8 +1,10 @@
 //! The hosted tool `pc` (docs/tools.md): who reaches a PC, who the PC is told is calling, and the one request
 //! carried over the hub's byte stream, against the stand-ins `node_exec` uses and a hub's `GET /connect`.
 
+mod engine;
 mod sight;
 
+use std::collections::VecDeque;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -35,6 +37,9 @@ enum Stream {
 #[derive(Clone)]
 struct Hub {
   stream: Arc<Mutex<Stream>>,
+  /// Streams taken once each before `stream` is.
+  first: Arc<Mutex<VecDeque<Stream>>>,
+  engine: engine::Held,
   /// The agent, port and bearer of every stream asked for, and the request each carried.
   asked: Arc<Mutex<Vec<(String, String, String)>>>,
   requests: Arc<Mutex<Vec<Value>>>,
@@ -54,7 +59,8 @@ async fn connect(
     .unwrap()
     .push((query["agent"].clone(), query["port"].clone(), bearer.to_owned()));
 
-  let stream = hub.stream.lock().unwrap().clone();
+  let first = hub.first.lock().unwrap().pop_front();
+  let stream = first.unwrap_or_else(|| hub.stream.lock().unwrap().clone());
 
   match stream {
     Stream::Refused(status, code) => (
@@ -130,6 +136,8 @@ async fn carry(hub: Hub, socket: WebSocket, pieces: Vec<String>) {
 struct Stage {
   world: World,
   hub: Hub,
+  /// The stand-in hub's address.
+  url: String,
   ground: Ground,
   vision: sight::Vision,
   served: tokio::task::JoinHandle<()>,
@@ -146,6 +154,8 @@ impl Stage {
   async fn new(stream: Stream) -> Self {
     let hub = Hub {
       stream: Arc::new(Mutex::new(stream)),
+      first: Arc::default(),
+      engine: engine::Held::default(),
       asked: Arc::default(),
       requests: Arc::default(),
     };
@@ -154,7 +164,8 @@ impl Stage {
     let app = Router::new()
       .route("/connect", get(connect))
       .route("/rooms/{room}/messages/{message}", get(said))
-      .with_state(hub.clone());
+      .with_state(hub.clone())
+      .merge(engine::routes(hub.engine.clone()));
     let served = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let mut stood = stood().await;
     let world = stood.world.clone();
@@ -186,6 +197,7 @@ impl Stage {
     Self {
       world,
       hub,
+      url,
       ground,
       vision,
       served,
