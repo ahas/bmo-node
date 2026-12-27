@@ -1,7 +1,7 @@
 //! Every machine read live (docs/hardware.md, 「Live」): one run of the probe's live form held open per
 //! machine until its stream ends, each reading handed to the record as it lands. A run on a road that
-//! stops runs itself is relieved before then by the next, which takes over at its own first reading; a
-//! run that fails or ends before its first reading has its failure recorded, and another is started after
+//! stops runs itself is relieved before then by the next, which takes over at its own first reading (on a
+//! Windows computer, once the one before it has ended and let go of the computer's lock); a run that fails or ends before its first reading has its failure recorded, and another is started after
 //! a wait that grows while the failures go on. A run that falls quiet before its first reading is stopped
 //! and fails as one that ended there; one that falls quiet after it is left running, and the machine's
 //! latest says so.
@@ -61,6 +61,15 @@ const LIVE_POWERSHELL: &str = include_str!("../probe-files/live-powershell.ps1")
 /// Where the POSIX script takes the Windows side.
 const WINDOWS_SIDE: &str = "__WINDOWS_SIDE__";
 
+/// How a Windows script's watch reads its reader's beats. A hub's exec sends a Windows host none, so there the
+/// watch ends the run by time alone, past the run's own end.
+const WATCH_INPUT: &str = "try {
+  $stdin = [Console]::OpenStandardInput()
+  $beat = New-Object byte[] 64
+  do { $read = $stdin.ReadAsync($beat, 0, $beat.Length) } while ($read.Wait(20000) -and $read.Result -gt 0)
+} catch {}
+";
+
 /// How the POSIX script starts its Windows side.
 const WINDOWS_START: &str = "  /mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile";
 
@@ -73,12 +82,7 @@ static LIVE_POSIX: LazyLock<String> =
   LazyLock::new(|| replaced(POSIX_SOURCE, WINDOWS_SIDE, &encoded_command(WSL_SOURCE)));
 
 static LIVE_POSIX_HUB: LazyLock<String> = LazyLock::new(|| {
-  let windows = replaced(
-    WSL_SOURCE,
-    "\nAsk $storage\n",
-    "\nAsk $storage\n$until = [DateTime]::UtcNow.AddSeconds(240)\n",
-  );
-  let windows = replaced(&windows, "while ($true) {", "while ([DateTime]::UtcNow -lt $until) {");
+  let windows = ending_itself(WSL_SOURCE);
   let shell = replaced(
     POSIX_SOURCE,
     "live_now; live_next=$live_cs\n  while :; do",
@@ -94,15 +98,20 @@ static LIVE_POSIX_HUB: LazyLock<String> = LazyLock::new(|| {
   replaced(&shell, WINDOWS_SIDE, &encoded_command(&windows))
 });
 
-static LIVE_POWERSHELL_HUB: LazyLock<String> = LazyLock::new(|| {
-  replaced(
-    LIVE_POWERSHELL,
-    "while ($true) {",
-    "# Through a hub the run ends itself after four minutes, inside the five the hub gives an exec.\n\
-     $end = $next.AddSeconds(240)\n\
-     while ([DateTime]::UtcNow -lt $end) {",
-  )
-});
+static LIVE_POWERSHELL_HUB: LazyLock<String> =
+  LazyLock::new(|| replaced(&ending_itself(LIVE_POWERSHELL), WATCH_INPUT, "Start-Sleep -Seconds 270\n"));
+
+/// A Windows script that ends itself four minutes after it starts, inside the five a hub gives an exec, its
+/// wait for the lock counted in them.
+fn ending_itself(script: &str) -> String {
+  let script = replaced(
+    script,
+    "\n$out = [Console]::Out\n",
+    "\n$out = [Console]::Out\n$until = [DateTime]::UtcNow.AddSeconds(240)\n",
+  );
+
+  replaced(&script, "while ($true) {", "while ([DateTime]::UtcNow -lt $until) {")
+}
 
 /// The script with its one stretch of `from` replaced; a script that does not hold it exactly once is a
 /// broken build.

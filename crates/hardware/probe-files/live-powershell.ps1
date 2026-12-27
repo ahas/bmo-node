@@ -7,11 +7,38 @@ $nl = [char]10
 $out = [Console]::Out
 # The run's first block, printed before anything slow: it only sets the run's start.
 $clock = [Diagnostics.Stopwatch]::StartNew()
-try { $out.Write("@@windows$nl@@host$nl$env:COMPUTERNAME$nl@@uptime$nl$($clock.Elapsed.TotalSeconds)$nl@@end$nl"); $out.Flush() } catch { exit }
+try { $out.Write("@@windows$nl@@host$nl$env:COMPUTERNAME$nl@@uptime$nl$($clock.Elapsed.TotalSeconds)$nl@@end$nl"); $out.Flush() } catch { [Environment]::Exit(0) }
+# The run ends where its reader's beats stop for twenty seconds or its input closes, whatever the rest waits on.
+$watch = [PowerShell]::Create()
+[void]$watch.AddScript(@'
+try {
+  $stdin = [Console]::OpenStandardInput()
+  $beat = New-Object byte[] 64
+  do { $read = $stdin.ReadAsync($beat, 0, $beat.Length) } while ($read.Wait(20000) -and $read.Result -gt 0)
+} catch {}
+[Diagnostics.Process]::GetCurrentProcess().Kill()
+'@)
+[void]$watch.BeginInvoke()
+# One run reads a computer: the holder of this lock. Another waits for it half a minute.
+$lock = $null
+$why = 'another run holds it'
+$waiting = [Diagnostics.Stopwatch]::StartNew()
+while (-not $lock -and $waiting.Elapsed.TotalSeconds -lt 30) {
+  $mutex = $null
+  try {
+    $mutex = [Threading.Mutex]::new($false, 'Global\bmo-hardware-probe')
+    if ($mutex.WaitOne(1000)) { $lock = $mutex }
+  } catch [Threading.AbandonedMutexException] { $lock = $mutex }
+  catch { $why = $_.Exception.Message; Start-Sleep -Seconds 1 }
+}
+if (-not $lock) {
+  [Console]::Error.WriteLine("the hardware probe's lock was not had: $why")
+  [Environment]::Exit(1)
+}
 # The parts that hardly change are asked in the background, the system's and the storage's each on a
 # runspace of a pool of their own, so a query that hangs costs only its own figures: each reading carries the
 # last answers, and an asking still out is not asked again.
-$pool = [RunspaceFactory]::CreateRunspacePool(1, 2)
+$pool = [RunspaceFactory]::CreateRunspacePool(1, 3)
 $pool.Open()
 function NewAsking($script) { @{ script = $script; ps = $null; done = $null; answer = @() } }
 function Ask($asking) {
@@ -51,8 +78,28 @@ foreach ($p in Get-Partition) {
   if ($v -and $v.Size -gt 0) { "vol$t$($p.DiskNumber)$t$($p.DriveLetter):$t$($v.FileSystem)$t$($v.Size)$t$($v.SizeRemaining)" }
 }
 '@
+# Once a run: the probes earlier readers left, told by the script their command carries.
+$leftovers = NewAsking @'
+$ErrorActionPreference = 'SilentlyContinue'
+$found = @(Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'")
+$me = $found | Where-Object { $_.ProcessId -eq $PID }
+if (-not $me) { return }
+foreach ($one in $found) {
+  if ($one.ProcessId -eq $PID -or $one.ProcessId -eq $me.ParentProcessId -or $one.CreationDate -ge $me.CreationDate) { continue }
+  if ($one.CommandLine -notmatch '-EncodedCommand\s+([A-Za-z0-9+/=]+)') { continue }
+  try {
+    $text = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($Matches[1]))
+    if ($text -match "FromBase64String\('([A-Za-z0-9+/=]+)'\)") {
+      $z = New-Object IO.Compression.GZipStream((New-Object IO.MemoryStream(,[Convert]::FromBase64String($Matches[1]))), [IO.Compression.CompressionMode]::Decompress)
+      $text = (New-Object IO.StreamReader($z, [Text.Encoding]::UTF8)).ReadToEnd()
+    }
+    if ($text.Contains('@@win') -and $text.Contains('LibreHardwareMonitorLib.dll')) { Stop-Process -Id $one.ProcessId -Force }
+  } catch {}
+}
+'@
 Ask $system
 Ask $storage
+Ask $leftovers
 
 $env:Path = "$env:Path;$env:ProgramFiles\NVIDIA Corporation\NVSMI"
 $nvml = $false
@@ -192,7 +239,7 @@ while ($true) {
     # The run's first reading waits up to ten seconds for the answers, so a run starts with them where they come.
     if ($k -eq 0) {
       $waited = [Diagnostics.Stopwatch]::StartNew()
-      foreach ($one in $system, $storage) {
+      foreach ($one in $system, $storage, $leftovers) {
         $left = 10000 - $waited.ElapsedMilliseconds
         if ($one.ps -and $left -gt 0) { [void]$one.done.AsyncWaitHandle.WaitOne([int]$left) }
       }
@@ -206,6 +253,7 @@ while ($true) {
   $nowMeter = Sample $meter
   Take $system
   Take $storage
+  Take $leftovers
   $known = $system.answer | Select-Object -Last 1
   if ($known) { $boot = $known.boot; $totalKb = $known.totalKb }
   $lines = New-Object Collections.Generic.List[string]

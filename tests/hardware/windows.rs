@@ -147,5 +147,5 @@ fn the_live_powershell_script_travels_whole_in_one_command_of_bounded_length() {
   let command = powershell_command(script);
 
   assert_eq!(carried(&command), script);
-  assert!(command.len() < 16_000, "{} characters", command.len());
+  assert!(command.len() < 24_000, "{} characters", command.len());
 }

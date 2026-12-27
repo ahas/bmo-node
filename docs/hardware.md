@@ -106,6 +106,13 @@ what this service answers (`docs/api.md`, 「Machines」).
   block past that first empty one (the Windows PowerShell cannot be started from the run, as from a service
   with no WSL interop, or it fails while opening), the run reads the virtual machine's own figures
   instead, as on any Linux machine, so the machine is still read.
+- **A live run's Windows side, under WSL or on a Windows node, ends itself and runs alone on its computer:**
+  - It ends where no beat comes on its standard input for twenty seconds or the input closes, whatever its
+    readings wait on. Through a hub a Windows node's run takes no input and ends by time alone.
+  - It reads only while it holds the computer's lock, the mutex `Global\bmo-hardware-probe`. A run that
+    cannot take it within thirty seconds says so on its standard error and ends.
+  - Once it holds the lock it stops, once, every older `powershell.exe` but itself and its parent whose
+    encoded command carries the live script.
   - **The parts that hardly change are asked in the background** every thirty readings, in two askings of
     their own: the system's (the edition, the boot time, the memory's size, the CPU's model and the page
     file) and the storage's (the disks and volumes). Each reading carries the last answers that came in,
@@ -248,7 +255,8 @@ flowchart TD
     run's own shell makes the beats while it lives.
   - **A run through a hub is relieved before the hub stops it:** the hub stops an exec at five minutes, so
     the run's script ends itself after four, the next run starts twenty seconds ahead of that and takes
-    over at its first reading.
+    over at its first reading. On a Windows computer the next reads only once the one before it has ended,
+    which leaves a few seconds without readings.
   - A run that ends after carrying the machine is followed by the next at once. A run that fails or ends
     before its first reading makes the machine's latest the failure with what was met, and a run starts
     again after a wait that grows from a second to thirty while the failures go on.
