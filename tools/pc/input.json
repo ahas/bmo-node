@@ -74,8 +74,18 @@
             "required": ["kind", "from", "to"],
             "properties": {
               "kind": { "const": "drag" },
-              "from": { "$ref": "#/$defs/place" },
-              "to": { "$ref": "#/$defs/place" }
+              "from": {
+                "type": "object",
+                "additionalProperties": false,
+                "oneOf": [{ "required": ["control"] }, { "required": ["x", "y"] }],
+                "properties": { "control": { "type": "string" }, "x": { "type": "integer" }, "y": { "type": "integer" } }
+              },
+              "to": {
+                "type": "object",
+                "additionalProperties": false,
+                "oneOf": [{ "required": ["control"] }, { "required": ["x", "y"] }],
+                "properties": { "control": { "type": "string" }, "x": { "type": "integer" }, "y": { "type": "integer" } }
+              }
             }
           },
           {
@@ -110,14 +120,6 @@
     "question": {
       "type": "string",
       "description": "What to find on a screen whose buttons and text Windows does not report. Not read yet: it changes nothing."
-    }
-  },
-  "$defs": {
-    "place": {
-      "type": "object",
-      "additionalProperties": false,
-      "oneOf": [{ "required": ["control"] }, { "required": ["x", "y"] }],
-      "properties": { "control": { "type": "string" }, "x": { "type": "integer" }, "y": { "type": "integer" } }
     }
   }
 }

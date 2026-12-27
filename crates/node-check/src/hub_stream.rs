@@ -118,9 +118,12 @@ fn handshake(
 ) -> Result<tokio_tungstenite::tungstenite::handshake::client::Request, String> {
   let unusable = || format!("the hub's address {hub} cannot be connected to");
   let mut url = Url::parse(&format!("{hub}/connect")).map_err(|_| unusable())?;
-  let scheme = if url.scheme() == "https" { "wss" } else { "ws" };
 
-  url.set_scheme(scheme).map_err(|()| unusable())?;
+  if url.scheme() != "http" {
+    return Err(format!("the hub at {hub} is not an http address, the one kind a stream is opened to"));
+  }
+
+  url.set_scheme("ws").map_err(|()| unusable())?;
   url.query_pairs_mut().append_pair("agent", agent).append_pair("port", &port.to_string());
 
   let mut request = url.as_str().into_client_request().map_err(|_| unusable())?;

@@ -273,7 +273,7 @@ async fn a_job_is_one_controller_across_its_checkouts_named_by_its_orderer_and_i
   for checkout in ["pc-w1", "pc-w2"] {
     stage.world.supervisors.lock().unwrap().insert(checkout.into(), json!(4));
     stage.world.jobs.lock().unwrap().push(json!({
-      "workerName": checkout, "state": "running", "itemId": 12, "holderName": "pc-agent",
+      "workerName": checkout, "state": "running", "itemId": 12, "holderName": "seat-01", "orderedBy": "pc-agent",
     }));
 
     let answered = stage

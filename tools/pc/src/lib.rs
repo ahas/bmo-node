@@ -70,9 +70,11 @@ impl Ask {
     self.wait_ms.unwrap_or(WAIT_MS).min(WAIT_MS_MOST)
   }
 
-  /// The longest the answer is waited for: every wait the request may make, and the margin.
+  /// The longest the answer is waited for: every wait the request may make, for the screen or for a held
+  /// window, and the margin.
   fn deadline(&self) -> Duration {
-    let waits = 1 + self.actions.iter().filter(|action| action["kind"] == "wait").count();
+    let may_wait = |action: &&Value| matches!(action["kind"].as_str(), Some("wait" | "window" | "open"));
+    let waits = 1 + self.actions.iter().filter(may_wait).count();
 
     MARGIN + Duration::from_millis(self.wait_ms()) * u32::try_from(waits).unwrap_or(u32::MAX)
   }
