@@ -27,33 +27,46 @@ const AFTER_THE_HANG: usize = 6;
 /// The longest a run is waited for, to print a block or to end.
 const PATIENCE: Duration = Duration::from_secs(60);
 
+/// The script with the one query of `name` swapped for `query`.
+fn asking(script: &str, name: &str, query: &str) -> String {
+  let found = Regex::new(&format!(r"(?s)\${name} = NewAsking @'\n.*?\n'@\n")).unwrap();
+
+  assert!(found.is_match(script), "no asking of {name}");
+  found
+    .replace(script, regex::NoExpand(&format!("${name} = NewAsking @'\n{query}\n'@\n")))
+    .into_owned()
+}
+
 /// The script with its queries stood in for, asked every three readings, paced at a tenth of a second: the
-/// system query answers once and hangs when asked again, leaving a file behind that says it was, and the
-/// sweep of leftovers only says it ran. Its lock is the test's own, so runs of other tests never hold it.
+/// system query answers once and hangs when asked again, leaving a file behind that says it was, the CPU's
+/// answers only when asked again, and the sweep of leftovers only says it ran. The drive letters are those
+/// of a file, and the lock is the test's own, so runs of other tests never hold it.
 fn stood(script: &str, dir: &Path, lock: &Path) -> String {
   let swept = dir.join("swept").to_string_lossy().into_owned();
   let lock = format!("bmo-test-{}", lock.file_name().unwrap().to_string_lossy());
   let answered = dir.join("answered").to_string_lossy().into_owned();
   let hanging = dir.join("hanging").to_string_lossy().into_owned();
+  let model = dir.join("model").to_string_lossy().into_owned();
+  let letters = dir.join("letters").to_string_lossy().into_owned();
   let system = format!(
-    "$system = NewAsking @'\n\
-     if (Test-Path '{answered}') {{ New-Item -ItemType File '{hanging}' | Out-Null; Start-Sleep -Seconds 600 }}\n\
+    "if (Test-Path '{answered}') {{ New-Item -ItemType File '{hanging}' | Out-Null; Start-Sleep -Seconds 600 }}\n\
      New-Item -ItemType File '{answered}' | Out-Null\n\
-     [pscustomobject]@{{ lines = @(\"os$([char]9)Stood Windows$([char]9)1$([char]9)10.0.1\"); boot = (Get-Date).AddHours(-1); totalKb = 1024 }}\n\
-     '@\n"
+     [pscustomobject]@{{ lines = @(\"os$([char]9)Stood Windows$([char]9)1$([char]9)10.0.1\"); boot = (Get-Date).AddHours(-1); totalKb = 1024 }}"
   );
-  let storage = "$storage = NewAsking @'\n\
-                 \"disk$([char]9)0$([char]9)Stood disk$([char]9)SSD$([char]9)NVMe$([char]9)100\"\n\
-                 '@\n";
-  let asking = |name: &str| Regex::new(&format!(r"(?s)\${name} = NewAsking @'\n.*?\n'@\n")).unwrap();
-  let script = asking("system").replace(script, regex::NoExpand(&system)).into_owned();
-  let script = asking("storage").replace(&script, regex::NoExpand(storage)).into_owned();
+  let processor = format!(
+    "Add-Content '{model}' 'asked'\n\
+     if (@(Get-Content '{model}').Count -gt 1) {{ \"model$([char]9)Stood CPU$([char]9)1$([char]9)2\" }}"
+  );
+  let storage = "\"disk$([char]9)0$([char]9)Stood disk$([char]9)SSD$([char]9)NVMe$([char]9)100\"";
+  let script = asking(script, "system", &system);
+  let script = asking(&script, "model", &processor);
+  let script = asking(&script, "storage", storage);
+  let script = asking(&script, "leftovers", &format!("Add-Content '{swept}' 'swept'"));
+  let drives = "[string][Environment]::GetLogicalDrives()";
 
-  let leftovers = format!("$leftovers = NewAsking @'\nAdd-Content '{swept}' 'swept'\n'@\n");
-  let script = asking("leftovers").replace(&script, regex::NoExpand(&leftovers)).into_owned();
-
-  assert!(script.contains("Stood Windows") && script.contains("Stood disk") && script.contains(&swept));
+  assert!(script.contains(drives));
   script
+    .replace(drives, &format!("[string](Get-Content '{letters}')"))
     .replace("bmo-hardware-probe", &lock)
     .replace("$k % 30 -eq 0", "$k % 3 -eq 0")
     .replace("AddMilliseconds(1000)", "AddMilliseconds(100)")
@@ -221,6 +234,12 @@ fn a_windows_run_prints_its_first_block_at_once_and_every_second_though_a_query_
         }
 
         assert!(dir.path().join("hanging").exists(), "{name}: the system was not asked again");
+        // The CPU's query answers nothing at first, then once, and is not asked after that.
+        let model = |reading: &String| reading.contains("model\tStood CPU");
+        let first = found.iter().position(model).expect("the CPU's model");
+
+        assert!(first > 1 && found[first..].iter().all(model), "{name}: {found:?}");
+        assert_eq!(std::fs::read_to_string(dir.path().join("model")).unwrap(), "asked\nasked\n", "{name}");
         assert_eq!(std::fs::read_to_string(dir.path().join("swept")).unwrap(), "swept\n", "{name}");
       });
     }
@@ -267,6 +286,49 @@ fn a_windows_run_ends_once_its_input_closes_though_its_readings_are_stuck() {
         assert!(std::iter::from_fn(|| run.line()).any(|line| line == "stuck"), "{name}");
         run.input.lock().unwrap().take();
         assert!(run.ends(), "{name}");
+      });
+    }
+  });
+}
+
+#[test]
+fn a_windows_run_reads_its_volumes_free_space_without_asking_for_its_disks_again() {
+  let roads = roads();
+
+  std::thread::scope(|scope| {
+    for (name, script, end) in &roads {
+      scope.spawn(move || {
+        let dir = tempfile::tempdir().unwrap();
+        let [asked, sized] = ["asked", "sized"].map(|file| dir.path().join(file));
+        let storage = format!(
+          "Add-Content '{}' 'asked'\n$t = [char]9\n\"disk${{t}}0${{t}}Stood disk${{t}}SSD${{t}}NVMe${{t}}100\"\n\
+           \"vol${{t}}0${{t}}C:${{t}}NTFS${{t}}1000${{t}}900\"",
+          asked.display()
+        );
+        // Each look at the drive finds one byte more free.
+        let drive = format!(
+          "& {{ Add-Content '{sized}' 'x'; [pscustomobject]@{{ IsReady = $true; \
+           TotalSize = $(if ($c[2] -eq 'C:') {{ 1000 }}); TotalFreeSpace = @(Get-Content '{sized}').Count }} }}",
+          sized = sized.display()
+        );
+        let real = "[IO.DriveInfo]::new($c[2])";
+        let script = asking(&stood(script, dir.path(), dir.path()), "storage", &storage);
+
+        assert!(script.contains(real));
+
+        let run = Run::start(&encoded(name, &script.replace(real, &drive)));
+        let mut readings = std::iter::from_fn(|| run.block(end)).take(100);
+        let free = |bytes| format!("vol\t0\tC:\tNTFS\t1000\t{bytes}\n");
+
+        assert!(readings.any(|reading| reading.contains(&free(900))), "{name}");
+        assert!(readings.any(|reading| reading.contains(&free(2))), "{name}");
+        assert_eq!(std::fs::read_to_string(&asked).unwrap(), "asked\n", "{name}");
+
+        std::fs::write(dir.path().join("letters"), "D:\n").unwrap();
+        assert!(
+          readings.any(|_| std::fs::read_to_string(&asked).unwrap() == "asked\nasked\n"),
+          "{name}: the disks were not asked again"
+        );
       });
     }
   });

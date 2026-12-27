@@ -113,14 +113,19 @@ what this service answers (`docs/api.md`, 「Machines」).
     cannot take it within thirty seconds says so on its standard error and ends.
   - Once it holds the lock it stops, once, every older `powershell.exe` but itself and its parent whose
     encoded command carries the live script.
-  - **The parts that hardly change are asked in the background** every thirty readings, in two askings of
-    their own: the system's (the edition, the boot time, the memory's size, the CPU's model and the page
-    file) and the storage's (the disks and volumes). Each reading carries the last answers that came in,
-    and an asking still out is not asked again, so a query that hangs costs only the figures it answers
-    and never holds a reading up. The run's first reading waits up to ten seconds for the first answers.
-  - **Each disk's temperature is read from the library every thirty readings,** and the readings in
-    between carry the last, since reading a drive's sensors opens the drive. The CPU's and the board's
-    sensors are read every second.
+  - **The parts that hardly change are asked in the background,** each asking on its own, so a query that
+    hangs costs only the figures it answers and never holds a reading up. Each reading carries the last
+    answers that came in, and an asking still out is not asked again. The run's first reading waits up to
+    ten seconds for the first answers.
+    - The system's (the edition, the boot time, the memory's size and the page file) every thirty readings.
+    - The CPU's model until it has answered once.
+    - The disks and volumes, through the storage's WMI, at the start, every 1,800 readings, on a change of
+      drive letters seen every thirty readings, and every thirty while unanswered.
+    - In between, every thirty readings, the size and free space of the lettered volumes already known.
+  - **Each disk's temperature is read from the library every 300 readings,** and the readings in between
+    carry the last, since reading a drive's sensors opens the drive. The CPU's and the board's sensors are
+    read every second.
+  - The process runs below normal priority.
 - **LibreHardwareMonitor and its driver are the monitor's own setup on each Windows machine.** The
   library's release is unpacked under `%ProgramData%` and reads the CPU and the board through the PawnIO
   driver, installed with winget; the place, the release and the driver package are the policy's
@@ -144,7 +149,7 @@ what this service answers (`docs/api.md`, 「Machines」).
   `nvidia-smi`, and the temperature it slows down at.
 - **Its live form starts and paces itself as the Windows side's does:** a first block of the host and the
   run's own clock as soon as it starts, the parts that hardly change asked in the background, and each
-  disk's temperature read every thirty readings (「The Windows side」).
+  disk's temperature read every 300 readings (「The Windows side」).
 - **Every GPU figure comes from NVML called inside the probe's own PowerShell,** opened once per run and
   asked each reading, never from a process started per reading. Where the driver's library is missing the
   GPUs are unreadable.

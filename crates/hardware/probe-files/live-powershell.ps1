@@ -8,6 +8,8 @@ $out = [Console]::Out
 # The run's first block, printed before anything slow: it only sets the run's start.
 $clock = [Diagnostics.Stopwatch]::StartNew()
 try { $out.Write("@@windows$nl@@host$nl$env:COMPUTERNAME$nl@@uptime$nl$($clock.Elapsed.TotalSeconds)$nl@@end$nl"); $out.Flush() } catch { [Environment]::Exit(0) }
+# Below a game's priority.
+[Diagnostics.Process]::GetCurrentProcess().PriorityClass = 'BelowNormal'
 # The run ends where its reader's beats stop for twenty seconds or its input closes, whatever the rest waits on.
 $watch = [PowerShell]::Create()
 [void]$watch.AddScript(@'
@@ -38,14 +40,15 @@ if (-not $lock) {
 # The parts that hardly change are asked in the background, the system's and the storage's each on a
 # runspace of a pool of their own, so a query that hangs costs only its own figures: each reading carries the
 # last answers, and an asking still out is not asked again.
-$pool = [RunspaceFactory]::CreateRunspacePool(1, 3)
+$pool = [RunspaceFactory]::CreateRunspacePool(1, 5)
 $pool.Open()
 function NewAsking($script) { @{ script = $script; ps = $null; done = $null; answer = @() } }
-function Ask($asking) {
+function Ask($asking, $with) {
   if ($asking.ps) { return }
   $asking.ps = [PowerShell]::Create()
   $asking.ps.RunspacePool = $pool
   [void]$asking.ps.AddScript($asking.script)
+  if ($with) { [void]$asking.ps.AddArgument($with) }
   $asking.done = $asking.ps.BeginInvoke()
 }
 function Take($asking) {
@@ -54,18 +57,23 @@ function Take($asking) {
   $asking.ps.Dispose()
   $asking.ps = $null
 }
-# The edition, the boot time and the memory's size, the CPU's model, and the page file as the swap.
+# The edition, the boot time and the memory's size, and the page file as the swap.
 $system = NewAsking @'
 $ErrorActionPreference = 'SilentlyContinue'
 $t = [char]9
 $found = New-Object Collections.Generic.List[string]
 $os = Get-CimInstance Win32_OperatingSystem
 if ($os) { $found.Add("os$t$($os.Caption)$t$($os.BuildNumber)$t$($os.Version)") }
-$cpu = @(Get-CimInstance Win32_Processor)
-if ($cpu.Count -gt 0) { $found.Add("model$t$($cpu[0].Name.Trim())$t$(($cpu | Measure-Object NumberOfCores -Sum).Sum)$t$(($cpu | Measure-Object NumberOfLogicalProcessors -Sum).Sum)") }
 $page = @(Get-CimInstance Win32_PageFileUsage)
 if ($page.Count -gt 0) { $found.Add("swap$t$(($page | Measure-Object AllocatedBaseSize -Sum).Sum)$t$(($page | Measure-Object CurrentUsage -Sum).Sum)") }
 [pscustomobject]@{ lines = $found.ToArray(); boot = $(if ($os) { $os.LastBootUpTime }); totalKb = $(if ($os) { $os.TotalVisibleMemorySize }) }
+'@
+# The CPU's model never changes: asked until it answers.
+$model = NewAsking @'
+$ErrorActionPreference = 'SilentlyContinue'
+$t = [char]9
+$cpu = @(Get-CimInstance Win32_Processor)
+if ($cpu.Count -gt 0) { "model$t$($cpu[0].Name.Trim())$t$(($cpu | Measure-Object NumberOfCores -Sum).Sum)$t$(($cpu | Measure-Object NumberOfLogicalProcessors -Sum).Sum)" }
 '@
 # Each physical disk, and the lettered volumes on it.
 $storage = NewAsking @'
@@ -76,6 +84,18 @@ foreach ($p in Get-Partition) {
   if (-not $p.DriveLetter -or $p.DriveLetter -eq [char]0) { continue }
   $v = Get-Volume -DriveLetter $p.DriveLetter
   if ($v -and $v.Size -gt 0) { "vol$t$($p.DiskNumber)$t$($p.DriveLetter):$t$($v.FileSystem)$t$($v.Size)$t$($v.SizeRemaining)" }
+}
+'@
+# Those volumes' size and free space alone, without the storage's WMI.
+$volumes = NewAsking @'
+param($vols)
+$t = [char]9
+foreach ($line in $vols) {
+  try {
+    $c = $line.Split($t)
+    $d = [IO.DriveInfo]::new($c[2])
+    if ($d.IsReady -and $d.TotalSize -gt 0) { "vol$t$($c[1])$t$($c[2])$t$($c[3])$t$($d.TotalSize)$t$($d.TotalFreeSpace)" }
+  } catch {}
 }
 '@
 # Once a run: the probes earlier readers left, told by the script their command carries.
@@ -97,8 +117,10 @@ foreach ($one in $found) {
   } catch {}
 }
 '@
+$seen = [string][Environment]::GetLogicalDrives()
 Ask $system
 Ask $storage
+Ask $model
 Ask $leftovers
 
 $env:Path = "$env:Path;$env:ProgramFiles\NVIDIA Corporation\NVSMI"
@@ -235,11 +257,17 @@ $next = [DateTime]::UtcNow
 while ($true) {
   if ($k % 30 -eq 0) {
     Ask $system
-    Ask $storage
+    if (-not $model.answer) { Ask $model }
+    # The disks are asked again on a change of drive letters, every half hour, and until they answer.
+    $letters = [string][Environment]::GetLogicalDrives()
+    if ($k -gt 0 -and -not $storage.ps) {
+      if ($k % 1800 -eq 0 -or $letters -ne $seen -or -not $storage.answer) { $seen = $letters; Ask $storage }
+      else { Ask $volumes @($storage.answer -like "vol$t*") }
+    }
     # The run's first reading waits up to ten seconds for the answers, so a run starts with them where they come.
     if ($k -eq 0) {
       $waited = [Diagnostics.Stopwatch]::StartNew()
-      foreach ($one in $system, $storage, $leftovers) {
+      foreach ($one in $system, $storage, $model, $leftovers) {
         $left = 10000 - $waited.ElapsedMilliseconds
         if ($one.ps -and $left -gt 0) { [void]$one.done.AsyncWaitHandle.WaitOne([int]$left) }
       }
@@ -253,6 +281,8 @@ while ($true) {
   $nowMeter = Sample $meter
   Take $system
   Take $storage
+  Take $model
+  Take $volumes
   Take $leftovers
   $known = $system.answer | Select-Object -Last 1
   if ($known) { $boot = $known.boot; $totalKb = $known.totalKb }
@@ -261,7 +291,15 @@ while ($true) {
   if ($boot) { $lines.Add("$(((Get-Date) - $boot).TotalSeconds)") } else { $lines.Add("$($clock.Elapsed.TotalSeconds)") }
   $lines.Add('@@win')
   if ($known) { foreach ($one in $known.lines) { $lines.Add([string]$one) } }
-  foreach ($one in $storage.answer) { $lines.Add([string]$one) }
+  foreach ($one in $model.answer) { $lines.Add([string]$one) }
+  foreach ($one in $storage.answer) {
+    $line = [string]$one
+    if ($line.StartsWith("vol$t")) {
+      $same = ($line.Split($t)[0..2] -join $t) + $t
+      foreach ($new in $volumes.answer) { if (([string]$new).StartsWith($same)) { $line = [string]$new } }
+    }
+    $lines.Add($line)
+  }
   if ($totalKb) { $lines.Add("mem$t$totalKb$t$($avail.RawValue)") }
   if ($boot) { $lines.Add("uptime$t$([int]((Get-Date) - $boot).TotalSeconds)") }
   $lines.Add("total$t$(Cooked $lastProc $nowProc '% processor utility' '_Total')")
@@ -278,11 +316,11 @@ while ($true) {
   $lastProc = $nowProc
   $lastMeter = $nowMeter
   $lines.Add("lhm$t$library")
-  # Reading a drive's sensors opens the drive, so the disks' are read every thirty readings and carried between.
+  # Reading a drive's sensors opens the drive, so the disks' are read every 300 readings and carried between.
   if ($pc) {
-    if ($k % 30 -eq 1) { $drives = New-Object Collections.Generic.List[string] }
+    if ($k % 300 -eq 1) { $drives = New-Object Collections.Generic.List[string] }
     foreach ($h in $pc.Hardware) {
-      if ([string]$h.HardwareType -ne 'Storage') { Walk $h $lines } elseif ($k % 30 -eq 1) { Walk $h $drives }
+      if ([string]$h.HardwareType -ne 'Storage') { Walk $h $lines } elseif ($k % 300 -eq 1) { Walk $h $drives }
     }
     foreach ($one in $drives) { $lines.Add($one) }
   }
