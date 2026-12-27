@@ -6,13 +6,13 @@
 //! and fails as one that ended there; one that falls quiet after it is left running, and the machine's
 //! latest says so.
 
-use node_check::powershell::{encoded_command, packed_script};
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
+use node_check::powershell::{encoded_command, packed_script};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
