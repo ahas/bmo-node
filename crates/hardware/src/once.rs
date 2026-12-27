@@ -1,6 +1,6 @@
 //! A machine read once (docs/hardware.md, 「How often」): where the recorder has nothing fresh of a tracked
 //! machine, its live script is run over its own road until it has given one whole reading, and stopped,
-//! or until the run ends first. A run gives its first whole reading at its second, since its first only
+//! or until the run ends first; a read no longer waited on stops its run too. A run gives its first whole reading at its second, since its first only
 //! sets the start.
 
 use tokio::sync::mpsc;
@@ -14,6 +14,7 @@ use super::roads::Source;
 pub async fn read_once(road: &Road, source: Source) -> Result<Snapshot, String> {
   let (lines, mut read) = mpsc::channel(256);
   let stop = CancellationToken::new();
+  let _stopped_with_the_read = stop.clone().drop_guard();
   let run = tokio::spawn((road)(source.clone(), live_script(&source), lines, stop.clone()));
   let mut probe = LiveProbe::default();
   let mut block: Vec<String> = Vec::new();

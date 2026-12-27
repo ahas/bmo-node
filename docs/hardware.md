@@ -192,6 +192,8 @@ what this service answers (`docs/api.md`, 「Machines」).
   several askers at once cost the machine one probe.
 - **A probe run once is waited on until it gives its first whole reading or its run ends,** whatever
   that takes; a run that ends first is answered as a failure with what it met.
+- **The recorder's reading or failure that lands first answers instead.** It is looked for every second while
+  the probe runs once, since the recorder's run may hold the computer. A run no longer waited on is stopped.
 
 ## Units
 

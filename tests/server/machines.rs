@@ -2,6 +2,11 @@
 //! fresh, or none where its tracking is off; every machine as the recorder holds it; the tracking switch
 //! and the CPU limit changed; this machine's standing; and its past readings.
 
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use hardware::live::Road;
+use hardware::roads::StreamEnd;
 use reqwest::Method;
 use serde_json::json;
 use store::nodes::{NodeChanges, SshLogin};
@@ -104,6 +109,55 @@ async fn a_tracked_machine_with_nothing_fresh_is_read_once_over_its_road() {
   assert_eq!(
     failing.get("/machines/local").await["failure"],
     "someone@192.0.2.4: Permission denied (publickey)."
+  );
+}
+
+// The recorder's run may hold the computer the one read waits for, which then never answers.
+#[tokio::test]
+async fn a_read_once_that_does_not_end_answers_the_recorder_s_next_and_stops_its_run() {
+  let (started, mut starts) = tokio::sync::mpsc::unbounded_channel();
+  let (stopped, mut stops) = tokio::sync::mpsc::unbounded_channel();
+  let held = Arc::new(Mutex::new((started, stopped)));
+  let endless: Road = Arc::new(move |_source, _script, lines, stop| {
+    let (started, stopped) = held.lock().unwrap().clone();
+
+    Box::pin(async move {
+      let _open = lines;
+
+      started.send(()).unwrap();
+      stop.cancelled().await;
+      stopped.send(()).unwrap();
+
+      StreamEnd {
+        ok: false,
+        failure: "stopped".into(),
+      }
+    })
+  });
+  let stood = Stand {
+    road: endless,
+    ..Stand::default()
+  }
+  .up()
+  .await;
+  let writer = writer(&stood);
+  let answered = async {
+    let (read, ()) = tokio::join!(stood.get("/machines/local"), async {
+      starts.recv().await.unwrap();
+      writer.reading("local", store::now_seconds(), &view());
+      writer.written();
+    });
+
+    stops.recv().await.unwrap();
+    read
+  };
+  let read = tokio::time::timeout(Duration::from_secs(20), answered)
+    .await
+    .expect("the read is answered and its run stopped");
+
+  assert_eq!(
+    (read["hardware"]["host"].clone(), read["failure"].clone()),
+    (json!("example-host"), json!(null))
   );
 }
 
