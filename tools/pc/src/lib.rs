@@ -1,6 +1,7 @@
 //! The hosted tool `pc` (docs/tools.md): one entry, `bmo/pc`, which hands a list of actions to the desktop app
-//! on a person's PC, for a caller whose account owns the node, and answers what the app answers. The road is
-//! the hub's byte stream to a port the app serves inside its own process.
+//! on a person's PC, for a caller whose account owns the node, and answers what the app answers, its pictures
+//! handed over or read by sight. The road is the hub's byte stream to a port the app serves inside its own
+//! process.
 
 mod answer;
 pub mod controller;

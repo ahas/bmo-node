@@ -13,9 +13,9 @@
 - **Each is declared in the tool host's manifest format,** protocol 1, a process per call: the host hands the
   executable the call and the session record on its standard input and reads one tool result on its standard
   output (bmo-pocket's `docs/api.md`, 「The call protocol」).
-- **`node-exec` is placed and registered by this repository's deployment:** the release's executable is copied with the
-  manifest, the schemas and the manual into the tool's `.placed/` folder before the flip, and registered as this
-  service's own with `bmo pocket put … --placed --service bmo-node --allow room.tools --allow node.exec` once the
+- **`node-exec` is placed and registered by this repository's deployment:** the release's executable is copied
+  with the manifest, the schemas and the manual into the tool's `.placed/` folder before the flip, and registered
+  as this service's own with `bmo pocket put … --placed --service bmo-node --allow room.tools --allow node.exec` once the
   service answers ready. Both steps stand in `testbed.toml`.
 - **A session sees the entry where its record holds `room.tools`,** the chat line's capability, so a supervisor
   reaches it, **or `node.exec`,** which the worker line holds and which shows the entry in its bundle form, with
@@ -311,3 +311,5 @@ One stream carries one request and one answer, each a line of JSON.
 - **Every upload is deleted** however the look ends, and a look past its time is stopped. The vision unit keeps a
   look's question and answer: it has no route that removes a record. A reading that fails is noted and the rest
   of the answer stands.
+- **It is placed and registered as `node-exec` is,** with `--allow room.tools --allow node.exec`, in
+  `testbed.toml`.

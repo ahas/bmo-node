@@ -102,12 +102,8 @@ impl Eye {
       sight.notes.push(format!("{} further changes were not read.", pairs.len() - taken));
     }
 
-    let truncated = sight.read.as_ref().is_some_and(|read| read.truncated);
-
-    if truncated {
-      sight
-        .notes
-        .push("What was read of the changes was cut off at its length limit.".to_owned());
+    if sight.read.as_ref().is_some_and(|read| read.truncated) {
+      sight.notes.push("What was read was cut off at its length limit.".to_owned());
     }
 
     Sight {
