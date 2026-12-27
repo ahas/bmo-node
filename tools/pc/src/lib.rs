@@ -80,7 +80,8 @@ impl Ask {
   /// The longest the answer is waited for: every wait the request may make, for the screen or for a held
   /// window, and the margin.
   fn deadline(&self) -> Duration {
-    let may_wait = |action: &&Value| matches!(action["kind"].as_str(), Some("wait" | "window" | "open" | "approve"));
+    let may_wait =
+      |action: &&Value| matches!(action["kind"].as_str(), Some("wait" | "window" | "open" | "approve"));
     let waits = 1 + self.actions.iter().filter(may_wait).count();
 
     MARGIN + Duration::from_millis(self.wait_ms()) * u32::try_from(waits).unwrap_or(u32::MAX)
