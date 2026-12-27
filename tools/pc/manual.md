@@ -62,7 +62,7 @@ On a web page's "are you a person" box the tool brings the window forward, moves
 presses nothing and answers `check` with the picture. Until it is answered every input into that window is
 refused with `human-check`.
 
-- `waiting`: tell the PC's person, showing the picture. They press 허락 on the PC's panel, or say yes in the
+- `waiting`: tell the PC's person, showing the picture. They press 누르기 on the PC's panel, or say yes in the
   room. For a yes said in the room, a supervisor sends `approve` with the check's id and that message's room and
   id. The tool takes it only where the message is that person's own and was sent after the check was shown; one
   message answers one check, and one yes is one press.
