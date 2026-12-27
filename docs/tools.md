@@ -294,8 +294,9 @@ One stream carries one request and one answer, each a line of JSON.
 - **The request:** `version` 1, `controller` (`key`, `label`, `role`: `supervisor` or `worker`), `actions` as
   `tools/pc/input.json` shapes them, `waitMs`, and `wholeIfNoControls`, true where the call asks to find
   something: the app then sends `whole` for a window that reports no controls.
-- **The answer:** `ok`, `code`, `message`, `did`, `windows`, `window`, `controls`, `whole`, `changes`, each
-  `rect` (`[x, y, width, height]` in the window picture's pixels), `before` and `after`, and `holders`.
+- **The answer:** `ok`, `code`, `message`, `did`, `opened` (`new` or `reused`, where the request opened
+  something), `windows`, `window`, `controls`, `whole`, `changes`, each `rect` (`[x, y, width, height]` in the
+  window picture's pixels), `before` and `after`, and `holders`.
   Pictures are base64 JPEG. `whole` is the window's picture, sent on a first look, on a full change and where
   `wholeIfNoControls` asks for it.
 - **Refusal codes:** `window-busy`, `cut`, `person-active`, `borrow-busy`, `covered`, `minimized`,

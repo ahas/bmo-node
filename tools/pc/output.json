@@ -6,6 +6,7 @@
     "code": { "type": "string", "description": "Why the PC refused, where it did." },
     "message": { "type": "string" },
     "did": { "type": "integer", "description": "How many actions were carried out." },
+    "opened": { "type": "string", "enum": ["new", "reused"], "description": "How the last open came by its window." },
     "windows": { "type": "array" },
     "window": {},
     "controls": { "type": "array" },

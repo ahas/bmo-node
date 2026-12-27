@@ -34,6 +34,7 @@ is its middle, as `x` and `y` to click. A window that reports controls is not se
 ## The answer
 
 - `ok`, `code` and `message`: whether it was done, and why it was refused. `did` counts the actions carried out.
+- `opened`: after an `open`, whether a window was started (`new`) or one already open was used (`reused`).
 - `windows`, `window`, `controls`, `holders`: the screen's state after the actions.
 - `changes`: the places that changed, each `rect` as `[x, y, width, height]`.
 - A caller whose model reads pictures is handed the cuts before and after each change, and the whole window on
