@@ -93,7 +93,13 @@ function Receive-Files {
 }
 
 try {
-  if ($mode -eq 'commit') {
+  if ($mode -eq 'former') {
+    # For an agent that still looks for the relay under a former name.
+    foreach ($name in 'BMO-PC-Control-Link.exe', 'bmo-control-relay.exe') {
+      Copy-Item -LiteralPath (Join-Path $final 'BMO-Specter-Link.exe') -Destination (Join-Path $final $name) -Force
+    }
+    '@@laid'
+  } elseif ($mode -eq 'commit') {
     Install-Staged
     '@@laid'
   } elseif (Test-Whole $final) {

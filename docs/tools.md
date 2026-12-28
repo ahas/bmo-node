@@ -288,7 +288,8 @@
   to the engine's relay. An ssh node is asked over one ssh login that forwards a socket of this machine to a
   loopback port on the PC; the request follows a token drawn for that login. Where somebody of the same Windows
   user holds the engine's pipe, PowerShell listens there and carries the bytes both ways, else it starts the
-  relay listening (`crates/node-check/src/ssh_ask.ps1`).
+  relay listening (`crates/node-check/src/ssh_ask.ps1`): `BMO-Specter-Link.exe`, or in a build laid before the
+  program was named BMO Specter `BMO-PC-Control-Link.exe`.
   An ssh node whose login answers in a POSIX shell is no Windows PC and is refused before ssh starts. An agent
   that offers no such port, one not attached, a login that sent nothing and a stream that ended after the request
   was sent are each answered apart.
@@ -322,12 +323,18 @@ One stream carries one request and one answer, each a line of JSON.
 
 ### Laying the engine
 
+The engine a PC without the desktop app answers with is the program BMO Specter.
+
 - **The build is a hub's:** `GET /control-engine` answers `version` and `files` (`name`, `size`, `sha256`), and
   `GET /control-engine/<name>` a file's bytes, under the hub's control token. A hub node's own hub is asked; for
   an ssh node the first listed hub that holds one. With none the request goes without `engine`, and a PC that
   then has no engine is answered with why none could be laid.
 - **`engine-absent` and `engine-outdated` say that nothing was done.** The tool then lays the version and sends
   the same request once more.
+- **An agent not yet updated looks for the relay under a former name** and answers `engine-absent` again. For a
+  hub node the tool then copies the laid `BMO-Specter-Link.exe` to `BMO-PC-Control-Link.exe` and
+  `bmo-control-relay.exe` beside it and sends the request a third time. The copies are no part of the version; the
+  relay of an updated agent removes them.
 - **On the PC the files stand in `%LOCALAPPDATA%\bmo\control\<version>\`,** and `current.txt` there names the
   version in use. They arrive in a `<version>.<random>.laying` folder, which takes the version's name and moves
   `current.txt` only once every file holds its size and SHA-256 (`tools/pc/src/lay.ps1`). A version already whole

@@ -51,6 +51,8 @@ pub enum Mode<'a> {
   Prepare,
   /// Checks what was uploaded and points the PC at it.
   Commit,
+  /// Copies the relay of the laid version under its former names.
+  Former,
 }
 
 /// A name a hub gives that stands as one folder or file and inside a quoted string.
@@ -156,6 +158,7 @@ impl Engine {
       Mode::Listen { port, token } => format!("$mode = 'listen'\n$port = {port}\n$token = '{token}'"),
       Mode::Prepare => "$mode = 'prepare'".to_owned(),
       Mode::Commit => "$mode = 'commit'".to_owned(),
+      Mode::Former => "$mode = 'former'".to_owned(),
     };
 
     format!(
@@ -189,23 +192,38 @@ impl Engine {
 
   /// Lays this version on the PC of `node` and points it there.
   pub async fn lay(&self, machine: &Machine, road: &Road, node: &str) -> Result<(), String> {
-    let mut drawn = [0; 8];
-    getrandom::fill(&mut drawn).map_err(|why| why.to_string())?;
-    let stage = format!("{}.{:016x}.laying", self.manifest.version, u64::from_ne_bytes(drawn));
+    let stage = self.drawn_stage()?;
 
     match road {
       Road::Ssh(target) => self.lay_over_ssh(machine, target, &stage).await,
       Road::Jake { hub, agent, shell } => {
-        let pc = Jake {
-          machine,
-          hub,
-          agent,
-          node,
-          wsl: *shell != Some(LoginShell::Powershell),
-        };
+        let pc = Jake::new(machine, hub, agent, node, *shell);
 
         self.lay_through(&pc, &stage).await
       }
+    }
+  }
+
+  /// A folder name of this call's own for files to arrive in; `lay.ps1` removes that folder, so it is never empty.
+  fn drawn_stage(&self) -> Result<String, String> {
+    let mut drawn = [0; 8];
+    getrandom::fill(&mut drawn).map_err(|why| why.to_string())?;
+
+    Ok(format!("{}.{:016x}.laying", self.manifest.version, u64::from_ne_bytes(drawn)))
+  }
+
+  /// Gives the agent of a Jake node the laid relay under the former names it may still look for. An ssh node has no
+  /// agent, so nothing is run there and the answer is false.
+  pub async fn copy_former(&self, machine: &Machine, road: &Road, node: &str) -> Result<bool, String> {
+    let Road::Jake { hub, agent, shell } = road else {
+      return Ok(false);
+    };
+    let pc = Jake::new(machine, hub, agent, node, *shell);
+    let said = pc.powershell(&self.script(&self.drawn_stage()?, Mode::Former)).await?;
+
+    match said.lines().any(|line| line.trim() == "@@laid") {
+      true => Ok(true),
+      false => Err("the PC did not say the relay was copied".to_owned()),
     }
   }
 
@@ -298,7 +316,23 @@ struct Jake<'a> {
   wsl: bool,
 }
 
-impl Jake<'_> {
+impl<'a> Jake<'a> {
+  fn new(
+    machine: &'a Machine,
+    hub: &'a Hub,
+    agent: &'a str,
+    node: &'a str,
+    shell: Option<LoginShell>,
+  ) -> Self {
+    Self {
+      machine,
+      hub,
+      agent,
+      node,
+      wsl: shell != Some(LoginShell::Powershell),
+    }
+  }
+
   /// What a command printed, or why it did not end well.
   async fn run(&self, body: ExecBody) -> Result<String, String> {
     let run = hub_exec::run(self.machine, self.hub, self.agent, self.node, &body)

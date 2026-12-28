@@ -94,6 +94,8 @@ async fn exec(State(held): State<Held>, axum::Json(body): axum::Json<Value>) -> 
     "/mnt/c/laying\n"
   } else if script.contains("$mode = 'commit'") {
     "@@laid\r\n"
+  } else if script.contains("$mode = 'former'") {
+    "@@laid\r\n"
   } else if *held.whole.lock().unwrap() {
     "@@whole\r\n"
   } else {
@@ -146,7 +148,7 @@ async fn stage(first: Value, then: Value) -> Stage {
   stage.hub.first.lock().unwrap().push_back(answering(first));
   build(
     &stage.hub.engine,
-    &[("BMO-PC-Control-Link.exe", b"relay"), ("BMO-PC-Control.exe", b"engine")],
+    &[("BMO-Specter-Link.exe", b"relay"), ("BMO-Specter.exe", b"engine")],
   );
   stage
 }
@@ -182,7 +184,39 @@ async fn a_pc_still_without_the_engine_ends_the_call_with_its_reason() {
     "{}",
     answered.text()
   );
+  assert_eq!(stage.hub.requests.lock().unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn an_agent_that_looks_for_the_relay_under_a_former_name_is_given_a_copy_and_asked_again() {
+  let stage = stage(code("engine-absent"), json!({ "ok": true, "did": 1 })).await;
+
+  stage.hub.first.lock().unwrap().push_back(answering(code("engine-absent")));
+  *stage.hub.engine.whole.lock().unwrap() = true;
+
+  let answered = stage.look().await;
+  let requests = stage.hub.requests.lock().unwrap();
+  let execs = stage.hub.engine.execs.lock().unwrap();
+  let (_, copying) = execs.last().unwrap();
+
+  assert!(!answered.is_error, "{}", answered.text());
+  assert_eq!(requests.len(), 3);
+  assert!(requests.iter().all(|request| *request == requests[0]));
+  assert_eq!(execs.len(), 2);
+  assert!(copying.contains("$mode = 'former'"), "{copying}");
+  // The script removes the folder its stage names, so an empty one would take every version with it.
+  assert!(copying.lines().any(|line| line.starts_with("$stage = '") && line.ends_with(".laying'")));
+}
+
+#[tokio::test]
+async fn a_pc_still_outdated_once_laid_is_given_no_copy() {
+  let stage = stage(code("engine-outdated"), code("engine-outdated")).await;
+
+  *stage.hub.engine.whole.lock().unwrap() = true;
+
+  assert!(stage.look().await.is_error);
   assert_eq!(stage.hub.requests.lock().unwrap().len(), 2);
+  assert_eq!(stage.hub.engine.execs.lock().unwrap().len(), 1);
 }
 
 #[tokio::test]
@@ -232,8 +266,8 @@ async fn an_agent_inside_wsl_has_the_files_uploaded_to_the_linux_path_and_then_c
   assert_eq!(
     *stage.hub.engine.uploads.lock().unwrap(),
     [
-      ("/mnt/c/laying/BMO-PC-Control-Link.exe".to_owned(), sha256(b"relay"), b"relay".to_vec()),
-      ("/mnt/c/laying/BMO-PC-Control.exe".to_owned(), sha256(b"engine"), b"engine".to_vec()),
+      ("/mnt/c/laying/BMO-Specter-Link.exe".to_owned(), sha256(b"relay"), b"relay".to_vec()),
+      ("/mnt/c/laying/BMO-Specter.exe".to_owned(), sha256(b"engine"), b"engine".to_vec()),
     ]
   );
 
@@ -367,7 +401,7 @@ async fn an_ssh_node_without_the_engine_is_sent_it_over_the_login_and_asked_agai
   );
   build(
     &stage.hub.engine,
-    &[("BMO-PC-Control-Link.exe", relay.as_bytes()), ("BMO-PC-Control.exe", &engine)],
+    &[("BMO-Specter-Link.exe", relay.as_bytes()), ("BMO-Specter.exe", &engine)],
   );
 
   let asked = Arc::new(Mutex::new(Vec::new()));
@@ -380,7 +414,7 @@ async fn an_ssh_node_without_the_engine_is_sent_it_over_the_login_and_asked_agai
 
   assert!(!answered.is_error, "{}", answered.text());
   assert_eq!(std::fs::read_to_string(control.join("current.txt")).unwrap(), VERSION);
-  assert_eq!(std::fs::read(control.join(VERSION).join("BMO-PC-Control.exe")).unwrap(), engine);
+  assert_eq!(std::fs::read(control.join(VERSION).join("BMO-Specter.exe")).unwrap(), engine);
   assert_eq!(asked.lock().unwrap().len(), 1);
   assert_eq!(asked.lock().unwrap()[0]["engine"], VERSION);
 
@@ -400,7 +434,10 @@ async fn lay_ps1_points_the_pc_at_a_version_only_once_every_file_holds_its_hash(
   std::fs::write(dir.path().join("hub.env"), format!("JAKE_CONTROL_TOKEN={HUB_TOKEN}\n")).unwrap();
   std::fs::create_dir_all(control.join("older")).unwrap();
   std::fs::write(control.join("current.txt"), "older").unwrap();
-  build(&stage.hub.engine, &[("BMO-PC-Control.exe", b"engine")]);
+  build(
+    &stage.hub.engine,
+    &[("BMO-Specter-Link.exe", b"relay"), ("BMO-Specter.exe", b"engine")],
+  );
 
   let road = Road::of(
     "pc-four",
@@ -421,7 +458,8 @@ async fn lay_ps1_points_the_pc_at_a_version_only_once_every_file_holds_its_hash(
     let prepared = run(Mode::Prepare);
 
     assert!(prepared.status.success(), "{prepared:?}");
-    std::fs::write(control.join("abc123.1.laying/BMO-PC-Control.exe"), bytes).unwrap();
+    std::fs::write(control.join("abc123.1.laying/BMO-Specter-Link.exe"), b"relay").unwrap();
+    std::fs::write(control.join("abc123.1.laying/BMO-Specter.exe"), bytes).unwrap();
     run(Mode::Commit)
   };
   let current = || std::fs::read_to_string(control.join("current.txt")).unwrap();
@@ -436,4 +474,17 @@ async fn lay_ps1_points_the_pc_at_a_version_only_once_every_file_holds_its_hash(
   assert!(laid.status.success(), "{laid:?}");
   assert_eq!(current(), VERSION);
   assert!(!control.join("older").exists());
+
+  let copied = run(Mode::Former);
+
+  assert!(copied.status.success(), "{copied:?}");
+
+  for name in ["BMO-PC-Control-Link.exe", "bmo-control-relay.exe"] {
+    assert_eq!(std::fs::read(control.join(VERSION).join(name)).unwrap(), b"relay");
+  }
+
+  let prepared = run(Mode::Prepare);
+
+  assert!(String::from_utf8_lossy(&prepared.stdout).contains("@@whole"), "{prepared:?}");
+  assert_eq!(current(), VERSION);
 }

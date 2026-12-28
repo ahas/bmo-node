@@ -26,8 +26,8 @@ if (-not $engine) {
   $relay = $null
   if (Test-Path -LiteralPath $current) {
     $build = Join-Path $root "$(Get-Content -LiteralPath $current)".Trim()
-    # A build laid before the relay's rename holds its old name alone.
-    $relay = 'BMO-PC-Control-Link.exe', 'bmo-control-relay.exe' |
+    # A build laid before the program became BMO Specter holds the relay's former name alone.
+    $relay = 'BMO-Specter-Link.exe', 'BMO-PC-Control-Link.exe' |
       ForEach-Object { Join-Path $build $_ } |
       Where-Object { Test-Path -LiteralPath $_ } |
       Select-Object -First 1

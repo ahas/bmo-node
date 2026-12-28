@@ -261,6 +261,26 @@ async fn sent(
       Err(why) => return Answer::refusal(why),
     };
 
+    // An agent not yet updated says so though the version is laid: it looks for the relay under a former name.
+    if answered.get("code").and_then(Value::as_str) == Some("engine-absent") {
+      let copied = tokio::time::timeout(LAY_WAIT, engine.copy_former(&ground.machine, &road, node))
+        .await
+        .unwrap_or_else(|_| Err("it was not done in time".to_owned()));
+
+      match copied {
+        Ok(true) => {
+          answered = match self::answered(&road, node, &request, asked.deadline(), ground).await {
+            Ok(answered) => answered,
+            Err(why) => return Answer::refusal(why),
+          };
+        }
+        Ok(false) => {}
+        Err(why) => {
+          return Answer::refusal(format!("The control engine could not be laid on the PC {node}: {why}."));
+        }
+      }
+    }
+
     if lacks_engine(&answered) {
       let said = answered.get("message").and_then(Value::as_str).unwrap_or_default();
 

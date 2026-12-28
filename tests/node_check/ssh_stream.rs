@@ -230,15 +230,15 @@ async fn a_token_that_is_not_the_call_s_sends_the_engine_nothing() {
 #[tokio::test]
 async fn the_relay_current_txt_names_is_started_and_the_request_follows_its_token() {
   asked_of_a_build_holding(
-    &["bmo-control-relay.exe", "BMO-PC-Control-Link.exe"],
-    "BMO-PC-Control-Link.exe",
+    &["BMO-PC-Control-Link.exe", "BMO-Specter-Link.exe"],
+    "BMO-Specter-Link.exe",
   )
   .await;
 }
 
 #[tokio::test]
 async fn a_build_with_the_relay_under_its_old_name_alone_has_that_one_started() {
-  asked_of_a_build_holding(&["bmo-control-relay.exe"], "bmo-control-relay.exe").await;
+  asked_of_a_build_holding(&["BMO-PC-Control-Link.exe"], "BMO-PC-Control-Link.exe").await;
 }
 
 #[tokio::test]

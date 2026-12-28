@@ -5,8 +5,8 @@ mouse and keyboard.
 
 The PC is reached by its node: over its ssh login, or through the Jake attached as the node, the BMO desktop app's
 or an installed one. Nothing has to be installed or started there: where the desktop app does not answer, the
-tool lays its own control engine on the PC at the first call, which may take a few minutes, and replaces it when a
-newer one is held.
+tool lays BMO Specter, its control program, on the PC at the first call, which may take a few minutes, and
+replaces it when a newer one is held.
 
 ## Work it as a person would
 
