@@ -127,7 +127,7 @@ async fn a_windows_run_s_beats_go_through_the_forward_once_the_script_runs_and_s
   let (socket, port) = handed[1].split_once(":127.0.0.1:").unwrap();
   let socket = PathBuf::from(socket);
 
-  assert!((20_000..45_000).contains(&port.parse::<u32>().unwrap()), "{port}");
+  assert!((20_000..32_768).contains(&port.parse::<u32>().unwrap()), "{port}");
   assert!(handed.last().unwrap().ends_with(&format!(" {port}\"")));
 
   let door = UnixListener::bind(&socket).unwrap();
