@@ -204,7 +204,7 @@ async fn keep(mut door: Box<Door>, mut calls: mpsc::UnboundedReceiver<Call>) {
           Ok(Some(call)) => call,
           Ok(None) => break,
           Err(_) => {
-            // Closed rather than left, so what was sent in this instant is still carried.
+            // Closed before the loop ends, so a call arriving now makes a new connection.
             if held().is_empty() {
               calls.close();
             }

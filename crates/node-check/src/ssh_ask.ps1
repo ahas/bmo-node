@@ -43,7 +43,8 @@ try {
   while ($true) {
     $read = $socket.ReadAsync($buffer, 0, $buffer.Length)
     [void][Threading.Tasks.Task]::WaitAny([Threading.Tasks.Task[]]@($read, $back))
-    if (-not $read.IsCompleted -or $read.Result -eq 0) { break }
+    # A read that failed has no result, which is not zero.
+    if ($read.Status -ne 'RanToCompletion' -or $read.Result -eq 0) { break }
     $into.Write($buffer, 0, $read.Result)
     $into.Flush()
   }
