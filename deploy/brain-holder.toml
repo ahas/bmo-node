@@ -22,6 +22,12 @@ text = "Asked about a file on a person's PC or their OneDrive, look before you a
 situations = ["a file on a person's own PC", "something kept in their OneDrive", "reading a document on someone's computer"]
 
 [[memory]]
+key = "node.pc-screen"
+type = "tip"
+text = "Work on a person's PC screen, screenshots and recordings included, is done with `bmo/pc` and the programs already on that PC, never with a script through `bmo/node_exec`."
+situations = ["capturing or recording the screen of a person's PC", "working a program or a window on a person's PC"]
+
+[[memory]]
 key = "node.install-line"
 type = "tip"
 text = "Asked to connect a person's PC, or for the command that installs Jake on it, call `bmo use bmo/node_install_command` and hand them its two lines exactly as it answers them, only to the person whose account it acts for; where it refuses, say why in their language."

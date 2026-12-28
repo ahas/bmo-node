@@ -8,6 +8,19 @@ or an installed one. Nothing has to be installed or started there: where the des
 tool lays its own control engine on the PC at the first call, which may take a few minutes, and replaces it when a
 newer one is held.
 
+## Work it as a person would
+
+- **Use what the PC already has:** Windows' own features and the programs on it. Take a screenshot or a
+  recording with its Snipping Tool and open files in File Explorer. Never write a script or install a program
+  for what the screen can do, through `bmo/node_exec` or any other road.
+- **Use a program's shortcuts,** such as ctrl+s or f2. Shortcuts of Windows itself are refused, the Windows
+  key's and alt+tab among them: `open` the program, or pick its window with `window`.
+- **Send what follows on in one call,** ending in `wait`. Look again only where the next step depends on what
+  the screen shows; the answer already carries the screen's state, so no `view` follows it.
+- **Leave the PC as you found it** and do not disturb what the person is doing. Go on in the windows and tabs
+  already open, and leave those open, minimised again where they were. Close only what you opened for this
+  task alone, with nothing unsaved in it, then give the window up with `done`.
+
 ## Calling it
 
 Name the PC by `node` or by `account`, and give `actions`, done in order in one call. A place is a control's id
@@ -83,11 +96,8 @@ does not report as a control, or in words the app does not know, is not recognis
 
 ## What the tool cannot enforce, so you do
 
-- **Go on in what is already open.** Use `open` and the listed windows and tabs, and leave them open after the
-  task: no new window for each search or install.
 - **Ask the person before anything that pays, sends, posts or deletes,** unless they already asked for exactly
   that.
-- **Work a screen with this tool alone,** never with a script run through `bmo/node_exec`.
 - **Remote debugging is the person's own switch.** It reaches the pages they are signed in to. Do not turn it
   on, and never start a second browser or another profile to get round it being off.
 - **A refusal is the answer.** A window another controller holds is waited for; a controller the person cut off
