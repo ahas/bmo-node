@@ -146,10 +146,7 @@ async fn stage(first: Value, then: Value) -> Stage {
   let stage = Stage::new(answering(then)).await;
 
   stage.hub.first.lock().unwrap().push_back(answering(first));
-  build(
-    &stage.hub.engine,
-    &[("BMO-Specter-Link.exe", b"relay"), ("BMO-Specter.exe", b"engine")],
-  );
+  build(&stage.hub.engine, &[("BMO-Specter-Link.exe", b"relay"), ("BMO-Specter.exe", b"engine")]);
   stage
 }
 
@@ -434,10 +431,7 @@ async fn lay_ps1_points_the_pc_at_a_version_only_once_every_file_holds_its_hash(
   std::fs::write(dir.path().join("hub.env"), format!("JAKE_CONTROL_TOKEN={HUB_TOKEN}\n")).unwrap();
   std::fs::create_dir_all(control.join("older")).unwrap();
   std::fs::write(control.join("current.txt"), "older").unwrap();
-  build(
-    &stage.hub.engine,
-    &[("BMO-Specter-Link.exe", b"relay"), ("BMO-Specter.exe", b"engine")],
-  );
+  build(&stage.hub.engine, &[("BMO-Specter-Link.exe", b"relay"), ("BMO-Specter.exe", b"engine")]);
 
   let road = Road::of(
     "pc-four",

@@ -229,11 +229,8 @@ async fn a_token_that_is_not_the_call_s_sends_the_engine_nothing() {
 
 #[tokio::test]
 async fn the_relay_current_txt_names_is_started_and_the_request_follows_its_token() {
-  asked_of_a_build_holding(
-    &["BMO-PC-Control-Link.exe", "BMO-Specter-Link.exe"],
-    "BMO-Specter-Link.exe",
-  )
-  .await;
+  asked_of_a_build_holding(&["BMO-PC-Control-Link.exe", "BMO-Specter-Link.exe"], "BMO-Specter-Link.exe")
+    .await;
 }
 
 #[tokio::test]
