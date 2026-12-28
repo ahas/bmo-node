@@ -287,10 +287,10 @@ async fn an_answer_in_many_pieces_is_read_whole_and_hands_its_pictures_to_a_call
 
   assert_eq!(pictures, [&json!("cGljdHVyZQ=="), &json!("YQ=="), &json!("Yg==")]);
   assert!(stage.vision.taken().uploads.is_empty());
-  assert_eq!(
-    answered.structured,
-    Some(json!({ "ok": true, "did": 1, "changes": [{ "rect": [0, 0, 4, 4] }] }))
-  );
+  let mut structured = answered.structured.clone().unwrap();
+
+  structured.as_object_mut().unwrap().remove("took");
+  assert_eq!(structured, json!({ "ok": true, "did": 1, "changes": [{ "rect": [0, 0, 4, 4] }] }));
   assert_eq!(
     *stage.hub.asked.lock().unwrap(),
     [("agent_w".to_owned(), PORT.to_string(), format!("Bearer {HUB_TOKEN}"))]
@@ -304,6 +304,16 @@ async fn an_answer_in_many_pieces_is_read_whole_and_hands_its_pictures_to_a_call
       "waitMs": 30000,
     })]
   );
+}
+
+#[tokio::test]
+async fn the_pcs_milliseconds_stand_beside_the_tools_own() {
+  let stage = Stage::new(answering(json!({ "ok": true, "took": { "windows": 7 } }))).await;
+  let said = stage.look().await.structured.unwrap();
+
+  assert_eq!(said["took"]["windows"], 7);
+  assert!(said["took"]["before"].is_u64() && said["took"]["pc"].is_u64(), "{said}");
+  assert!(said["took"].get("sight").is_none(), "{said}");
 }
 
 #[tokio::test]

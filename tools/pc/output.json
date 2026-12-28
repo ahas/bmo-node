@@ -23,6 +23,20 @@
       "description": "Where what question asked for stands, in the window picture's pixels.",
       "properties": { "x": { "type": "integer" }, "y": { "type": "integer" } }
     },
+    "took": {
+      "type": "object",
+      "description": "Milliseconds by segment. The PC's: each action (actions, with input virtual or real where it was one), windows, controls, settle and pictures. The tool's: before it asked the PC, pc until the PC answered (laying the engine among it, where it had to), and sight for reading pictures.",
+      "properties": {
+        "actions": { "type": "array" },
+        "windows": { "type": "integer" },
+        "controls": { "type": "integer" },
+        "settle": { "type": "integer" },
+        "pictures": { "type": "integer" },
+        "before": { "type": "integer" },
+        "pc": { "type": "integer" },
+        "sight": { "type": "integer" }
+      }
+    },
     "notes": { "type": "array", "items": { "type": "string" }, "description": "What of the screen's reading did not go as asked." }
   }
 }

@@ -286,7 +286,9 @@
 - **It takes one of two roads.** A hub node is asked over the hub's byte stream,
   `GET /connect?agent=&port=7575`, which the desktop app serves inside its own process and an installed Jake hands
   to the engine's relay. An ssh node is asked over one ssh login that forwards a socket of this machine to a
-  loopback port on the PC and starts the relay listening there; the request follows a token drawn for that login.
+  loopback port on the PC; the request follows a token drawn for that login. Where somebody of the same Windows
+  user holds the engine's pipe, PowerShell listens there and carries the bytes both ways, else it starts the
+  relay listening (`crates/node-check/src/ssh_ask.ps1`).
   An ssh node whose login answers in a POSIX shell is no Windows PC and is refused before ssh starts. An agent
   that offers no such port, one not attached, a login that sent nothing and a stream that ended after the request
   was sent are each answered apart.
@@ -304,10 +306,13 @@ One stream carries one request and one answer, each a line of JSON.
   something: the PC then sends `whole` for a window that reports no controls, and `engine`, the version of the
   engine the tool wants, where a hub told one (the desktop app ignores it). An `approve` action goes as
   `check`, `message` (`<room>/<message id>`) and `agoMs`, how long ago the person said it (「The person's yes」).
+  A place is `control`, an id of an earlier answer; `name`, with `role` where given, looked for when the action's
+  turn comes; or `x` and `y`. One request does not use both `control` and `name`.
 - **The answer:** `ok`, `code`, `message`, `did`, `opened` (`new` or `reused`, where the request opened
   something), `windows`, `window`, `controls`, `whole`, `changes`, each `rect` (`[x, y, width, height]` in the
   window picture's pixels), `before` and `after`, `check` (`id`, `state`: `waiting`, `pressed` or `person`, and
-  `rect`), `notes` (what did not go as asked though nothing was refused), and `holders`. Pictures are base64
+  `rect`), `notes` (what did not go as asked though nothing was refused), `holders`, and `took`, the milliseconds
+  by segment, to which the tool adds its own. Pictures are base64
   JPEG. `whole` is the window's picture, sent on a first look, on a full change, beside a `check` and where
   `wholeIfNoControls` asks for it.
 - **Refusal codes:** `window-busy`, `cut`, `person-active`, `borrow-busy`, `covered`, `minimized`,

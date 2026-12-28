@@ -162,6 +162,7 @@ async fn a_caller_that_reads_no_picture_is_told_what_changed_and_the_pictures_ar
   let taken = stage.vision.taken();
 
   assert_eq!(structured(&answered)["seen"], "A dialog opened.");
+  assert!(structured(&answered)["took"]["sight"].is_u64());
   assert!(holds_no_picture(&answered));
   assert_eq!(taken.uploads, ["a", "b"]);
   assert_eq!(taken.deleted, [1, 2]);

@@ -1,5 +1,5 @@
-//! One request and one answer over an ssh login: the handed command run by `pwsh` against a relay stood in for,
-//! and what a login that fails before or after the request is on its way answers.
+//! One request and one answer over an ssh login: the handed command run by `pwsh` against a relay or an engine's
+//! pipe stood in for, and what a login that fails before or after the request is on its way answers.
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -10,7 +10,8 @@ use node_check::hub_stream::Unanswered;
 use node_check::ssh_stream::ask;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::UnixListener;
+use tokio::net::{TcpStream, UnixListener, UnixStream};
+use tokio::task::JoinHandle;
 
 use crate::support::ssh::{PATIENCE, ssh_doing, windows_node};
 
@@ -99,6 +100,131 @@ async fn the_relay_current_txt_names_is_started_and_the_request_follows_its_toke
   let answered = tokio::time::timeout(PATIENCE, call).await.expect("answered").unwrap();
 
   assert_eq!(answered, Ok(r#"{"ok":true}"#.to_owned()));
+}
+
+/// A PC whose engine holds its pipe: the call under way, the engine's end of the pipe and the port the script
+/// listens on, reached over `caller` as the login's forwarding would. Windows' own opening of the pipe stands
+/// aside for one that opens the engine stood in for, since `pwsh` asks no Windows user and no pipe's owner here.
+struct Piped {
+  call: JoinHandle<Result<String, Unanswered>>,
+  pipe: UnixListener,
+  door: UnixStream,
+  caller: TcpStream,
+  _dir: tempfile::TempDir,
+}
+
+async fn piped() -> Piped {
+  let dir = tempfile::tempdir().unwrap();
+  let [args, go, prelude] = ["args", "go", "prelude.ps1"].map(|file| dir.path().join(file));
+
+  // An alias is found before the script's function of the same name.
+  std::fs::write(
+    &prelude,
+    "function Open-StandIn {\n  $pipe = New-Object IO.Pipes.NamedPipeClientStream('.', 'bmo-control-test', \
+     'InOut', 'Asynchronous')\n  $pipe.Connect(5000)\n  $pipe\n}\nSet-Alias Open-Engine Open-StandIn\n",
+  )
+  .unwrap();
+
+  let machine = ssh_doing(
+    dir.path(),
+    &format!(
+      "printf '%s\\n' \"$@\" > '{args}.new' && mv '{args}.new' '{args}'\nfor last; do :; done\n\
+       while [ -d '{dir}' ] && [ ! -e '{go}' ]; do sleep 0.05; done\n\
+       export TMPDIR='{dir}' XDG_DATA_HOME='{dir}'\n\
+       command=$(printf '%s' \"${{last#powershell }}\" | sed \"s|-Command \\\"|&. '{prelude}'; |\")\n\
+       eval \"exec pwsh $command\"",
+      args = args.display(),
+      go = go.display(),
+      prelude = prelude.display(),
+      dir = dir.path().display()
+    ),
+  );
+  // Where .NET looks for a named pipe on this system.
+  let pipe = UnixListener::bind(dir.path().join("CoreFxPipe_bmo-control-test")).unwrap();
+  let call =
+    tokio::spawn(async move { ask(&machine, &windows_node(), r#"{"version":1}"#, PATIENCE).await });
+
+  appeared(&args).await;
+
+  let (socket, port) = forwarded(dir.path());
+  let door = UnixListener::bind(socket).unwrap();
+
+  std::fs::write(&go, "").unwrap();
+
+  let (door, _) = tokio::time::timeout(PATIENCE, door.accept()).await.expect("connected").unwrap();
+  let caller = TcpStream::connect(("127.0.0.1", port.parse().unwrap())).await.unwrap();
+
+  Piped {
+    call,
+    pipe,
+    door,
+    caller,
+    _dir: dir,
+  }
+}
+
+async fn line(from: &mut (impl AsyncBufReadExt + Unpin)) -> String {
+  let mut line = String::new();
+
+  tokio::time::timeout(PATIENCE, from.read_line(&mut line))
+    .await
+    .expect("a line or the end")
+    .unwrap();
+
+  line
+}
+
+#[tokio::test]
+async fn an_engine_that_is_up_answers_through_its_pipe_with_no_relay_and_is_let_go_with_its_caller() {
+  let Piped {
+    call,
+    pipe,
+    mut door,
+    mut caller,
+    _dir,
+  } = piped().await;
+  let carried =
+    tokio::spawn(async move { tokio::io::copy_bidirectional(&mut door, &mut caller).await.map(drop) });
+  let (engine, _) = tokio::time::timeout(PATIENCE, pipe.accept()).await.expect("opened").unwrap();
+  let mut engine = BufReader::new(engine);
+
+  assert_eq!(line(&mut engine).await, "{\"version\":1}\n");
+
+  engine.write_all(b"{\"ok\":true}\n").await.unwrap();
+
+  let answered = tokio::time::timeout(PATIENCE, call).await.expect("answered").unwrap();
+
+  assert_eq!(answered, Ok(r#"{"ok":true}"#.to_owned()));
+  // The caller has left, so the pipe closes and the engine hears it.
+  assert_eq!(line(&mut engine).await, "");
+  carried.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn a_token_that_is_not_the_call_s_sends_the_engine_nothing() {
+  let Piped {
+    call,
+    pipe,
+    door,
+    mut caller,
+    _dir,
+  } = piped().await;
+  let mut door = BufReader::new(door);
+  let token = line(&mut door).await;
+  let request = line(&mut door).await;
+  let wrong = format!("{}\n{request}", "0".repeat(token.trim_end().len()));
+
+  caller.write_all(wrong.as_bytes()).await.unwrap();
+
+  let (engine, _) = tokio::time::timeout(PATIENCE, pipe.accept()).await.expect("opened").unwrap();
+
+  assert_eq!(line(&mut BufReader::new(engine)).await, "");
+
+  drop((door, caller));
+
+  let answered = tokio::time::timeout(PATIENCE, call).await.expect("answered").unwrap();
+
+  assert!(matches!(answered, Err(Unanswered::Ended(_))), "{answered:?}");
 }
 
 #[tokio::test]

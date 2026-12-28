@@ -2,12 +2,15 @@
 //! a caller whose model reads them, and read by sight for one that does not. A window that reports no controls
 //! is searched by sight for what the call asks to find.
 
+use std::time::Instant;
+
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use node_exec_tool::Answer;
 use serde_json::{Map, Value, json};
 
 use crate::look::{Eye, Pair};
+use crate::millis;
 
 /// The largest picture an answer carries: one whose base64 fits in the 5 MB a model's API takes for one.
 const PICTURE_CEILING: usize = 5 * 1024 * 1024;
@@ -66,6 +69,7 @@ pub async fn made(
     .unwrap_or_default();
   let bare = answered.get("controls").and_then(Value::as_array).is_none_or(Vec::is_empty);
   let mut searched = false;
+  let mut sighted = None;
 
   if let Some(question) = wanted.question {
     match whole.as_ref().and_then(Picture::bytes) {
@@ -79,7 +83,9 @@ pub async fn made(
 
         match eye {
           Ok(eye) => {
+            let reading = Instant::now();
             let sight = eye.found(&picture, question).await;
+            sighted = Some(reading.elapsed());
 
             if let Some((x, y)) = sight.read {
               answered.insert("found".to_owned(), json!({ "x": x, "y": y }));
@@ -119,7 +125,9 @@ pub async fn made(
     if !pairs.is_empty() || whole.is_some() {
       match eye {
         Ok(eye) => {
+          let reading = Instant::now();
           let sight = eye.described(whole.as_deref(), &pairs).await;
+          sighted = Some(sighted.unwrap_or_default() + reading.elapsed());
 
           if let Some(seen) = sight.read {
             answered.insert("seen".to_owned(), Value::String(seen));
@@ -130,6 +138,10 @@ pub async fn made(
         Err(why) => notes.push(format!("The pictures were not read: {why}.")),
       }
     }
+  }
+
+  if let (Some(spent), Some(took)) = (sighted, answered.get_mut("took")) {
+    took["sight"] = json!(millis(spent));
   }
 
   if !notes.is_empty() {

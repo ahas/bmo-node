@@ -1,5 +1,5 @@
 //! A script run on a Windows PC over one ssh login, listening on a loopback port the login forwards a socket here
-//! to, and one request asked of the PC's relay that way. What is sent travels that socket, since what a login's
+//! to, and one request asked of the PC's control engine that way. What is sent travels that socket, since what a login's
 //! standard input does differs by its shell, under a token drawn for the one login.
 
 use std::process::Stdio;
@@ -24,17 +24,8 @@ const START_WAIT: Duration = Duration::from_secs(60);
 /// How long an ssh that closed its output is waited on for its exit and its last words.
 const END_WAIT: Duration = Duration::from_secs(5);
 
-/// Where the relay stands on a PC: the version `current.txt` names, under the user's local application data.
-const RELAY: &str = r#"
-$ErrorActionPreference = 'Stop'
-$root = Join-Path (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'bmo') 'control'
-$current = Join-Path $root 'current.txt'
-$relay = $null
-if (Test-Path -LiteralPath $current) {
-  $relay = Join-Path (Join-Path $root "$(Get-Content -LiteralPath $current)".Trim()) 'bmo-control-relay.exe'
-}
-if (-not $relay -or -not (Test-Path -LiteralPath $relay)) { '@@absent'; exit }
-"#;
+/// What a call runs on the PC to take its request to the control engine.
+const ASK: &str = include_str!("ssh_ask.ps1");
 
 /// The socket to a script that listens on the PC. Dropping it ends the login.
 pub struct Door {
@@ -115,18 +106,18 @@ pub async fn open(
   }
 }
 
-/// Sends `request`, one line with no line end of its own, to the relay on the PC `target` logs in to, and answers
-/// the line that comes back within `wait`. A PC that holds no relay answers `engine-absent` itself. Dropping the
-/// call ends its ssh.
+/// Sends `request`, one line with no line end of its own, to the control engine of the PC `target` logs in to,
+/// through its relay where no engine is up, and answers the line that comes back within `wait`. A PC that then
+/// holds no relay answers `engine-absent` itself. Dropping the call ends its ssh.
 pub async fn ask(
   machine: &Machine,
   target: &SshTarget,
   request: &str,
   wait: Duration,
 ) -> Result<String, Unanswered> {
-  let relay = |port: u16, token: &str| format!("{RELAY}& $relay --listen {port} {token}");
+  let script = |port: u16, token: &str| format!("$port = {port}\n$token = '{token}'\n{ASK}");
 
-  match open(machine, target, relay).await? {
+  match open(machine, target, script).await? {
     Opened::Ready(door) => exchange(*door, request, wait).await,
     Opened::Said(word) if word == "absent" => Ok(absent()),
     Opened::Said(word) => Err(Unanswered::Unreached(format!("the PC answered the login with @@{word}"))),
@@ -157,7 +148,7 @@ async fn start(out: &mut (impl AsyncBufReadExt + Unpin)) -> Option<String> {
 
 async fn exchange(mut door: Door, request: &str, wait: Duration) -> Result<String, Unanswered> {
   let talk = async {
-    // The sending half stays open until the answer is read: the relay lets go once it closes.
+    // The sending half stays open until the answer is read: the other side lets go once it closes.
     door
       .stream
       .write_all(format!("{}\n{request}\n", door.token).as_bytes())

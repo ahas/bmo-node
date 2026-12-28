@@ -11,7 +11,7 @@ mod yes;
 
 use std::path::Path;
 use std::process::ExitCode;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bmo_node_client::NodeClient;
 use node_check::Machine;
@@ -145,6 +145,8 @@ pub async fn run_call() -> ExitCode {
 /// The entry asked for, answered over `ground`: the node named, the caller judged on it and named, then the
 /// node read and the request sent to its PC.
 pub async fn answer(handed: &Handed, ground: &Ground) -> Answer {
+  let started = Instant::now();
+
   if handed.entry != ENTRY {
     return Answer::refusal(format!("this executable holds no entry {}", handed.entry));
   }
@@ -188,7 +190,7 @@ pub async fn answer(handed: &Handed, ground: &Ground) -> Answer {
     question: asked.question.as_deref(),
   };
 
-  sent(&node, &asked, &controller, &wanted, ground).await
+  sent(&node, &asked, &controller, &wanted, ground, started).await
 }
 
 /// The request sent to the PC of `node`, and its answer. A PC that holds no engine, or an older one, has this one
@@ -199,6 +201,7 @@ async fn sent(
   controller: &Controller,
   wanted: &Wanted<'_>,
   ground: &Ground,
+  started: Instant,
 ) -> Answer {
   let nodes = match &ground.nodes {
     Ok(nodes) => nodes,
@@ -230,6 +233,7 @@ async fn sent(
   }
 
   let request = request.to_string();
+  let asking = Instant::now();
   let mut answered = match answered(&road, node, &request, asked.deadline(), ground).await {
     Ok(answered) => answered,
     Err(why) => return Answer::refusal(why),
@@ -267,7 +271,15 @@ async fn sent(
     }
   }
 
+  let took = answered.entry("took").or_insert_with(|| json!({}));
+  took["before"] = json!(millis(asking - started));
+  took["pc"] = json!(millis(asking.elapsed()));
+
   made(answered, wanted, ground.eye.as_ref()).await
+}
+
+pub(crate) fn millis(spent: Duration) -> u64 {
+  u64::try_from(spent.as_millis()).unwrap_or(u64::MAX)
 }
 
 /// The line the PC answered `request` with, read; or why there is none, as the caller reads it.

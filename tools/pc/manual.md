@@ -24,7 +24,8 @@ newer one is held.
 ## Calling it
 
 Name the PC by `node` or by `account`, and give `actions`, done in order in one call. A place is a control's id
-from an earlier answer (`control`), or `x` and `y` in the pixels of the window's picture.
+from an earlier answer (`control`), a control's name (`name`), or `x` and `y` in the pixels of the window's
+picture.
 
 | Kind | Takes | Does |
 |---|---|---|
@@ -44,6 +45,21 @@ from an earlier answer (`control`), or `x` and `y` in the pixels of the window's
 ```
 bmo use bmo/pc --json '{"account": 4, "actions": [{"kind": "open", "address": "example.com"}, {"kind": "wait"}]}'
 ```
+
+Send every step you can foresee in one call, naming the controls that are not on the screen yet:
+
+```
+bmo use bmo/pc --json '{"account": 4, "actions": [{"kind": "keys", "keys": ["ctrl", "e"]},
+  {"kind": "click", "name": "Width", "count": 2}, {"kind": "type", "text": "900"},
+  {"kind": "click", "name": "OK", "role": "Button"}]}'
+```
+
+`name` is what a control is called in `controls`, or a field's label without what it holds; a text the window only
+shows is matched where no control is. It is looked for in the chosen window when the action's turn comes, and
+waited for up to `waitMs`, five seconds at most. Where several controls match, nothing is pressed: add `role`, or
+use `control`. One call names its controls by `control` or by `name`, not both.
+
+The answer already holds the screen after the actions, so no `view` is needed after a click.
 
 `waitMs` is how long a window another controller holds, and a `wait`, are waited for.
 
@@ -65,6 +81,8 @@ is its middle, as `x` and `y` to click. A window that reports controls is not se
 - A caller that reads no picture is told in `seen` what changed. The pictures are read by the platform's vision
   unit and deleted after; its chain may reach a hosted model when the platform's own cannot answer. The
   unit keeps the question and the answer of each reading.
+- `took`: milliseconds by segment, the PC's (`actions`, `windows`, `controls`, `settle`, `pictures`) and the
+  tool's (`before` asking the PC, `pc` until it answered, `sight` reading pictures).
 - `notes`: what of the reading did not go as asked. The actions stand whether or not the screen was read.
 
 A call that ends without an answer says whether anything may have run. Look at the screen before doing it again.
