@@ -49,15 +49,17 @@ bmo use bmo/pc --json '{"account": 4, "actions": [{"kind": "open", "address": "e
 Send every step you can foresee in one call, naming the controls that are not on the screen yet:
 
 ```
-bmo use bmo/pc --json '{"account": 4, "actions": [{"kind": "keys", "keys": ["ctrl", "e"]},
-  {"kind": "click", "name": "Width", "count": 2}, {"kind": "type", "text": "900"},
-  {"kind": "click", "name": "OK", "role": "Button"}]}'
+bmo use bmo/pc --json '{"account": 4, "actions": [{"kind": "open", "address": "example.com/signup"},
+  {"kind": "click", "name": "Email"}, {"kind": "type", "text": "tester@example.com"},
+  {"kind": "click", "name": "Next", "role": "Button"}, {"kind": "click", "name": "Name"},
+  {"kind": "type", "text": "tester"}]}'
 ```
 
 `name` is what a control is called in `controls`, or a field's label without what it holds; a text the window only
 shows is matched where no control is. It is looked for in the chosen window when the action's turn comes, and
 waited for up to `waitMs`, five seconds at most. Where several controls match, nothing is pressed: add `role`, or
-use `control`. One call names its controls by `control` or by `name`, not both.
+use `control`. One call names its controls by `control` or by `name`, not both. A dialog listed as a window of its own is
+chosen with `window` before its controls are named.
 
 The answer already holds the screen after the actions, so no `view` is needed after a click.
 

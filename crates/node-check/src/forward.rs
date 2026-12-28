@@ -3,8 +3,9 @@
 
 use std::path::PathBuf;
 
-/// The ports a script may be told to listen on, drawn at random so one login seldom meets the port of another.
-const PORTS: std::ops::Range<u32> = 20_000..45_000;
+/// The ports a script may be told to listen on, drawn at random so one login seldom meets the port of another,
+/// and below those Linux hands to outgoing connections.
+const PORTS: std::ops::Range<u32> = 20_000..32_768;
 
 /// One forward, its socket removed once it is dropped.
 pub struct Forward {
