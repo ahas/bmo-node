@@ -92,9 +92,7 @@ async fn exec(State(held): State<Held>, axum::Json(body): axum::Json<Value>) -> 
   let script = if shell == "powershell" { unpacked(command) } else { command.to_owned() };
   let said = if shell == "linux" {
     "/mnt/c/laying\n"
-  } else if script.contains("$mode = 'commit'") {
-    "@@laid\r\n"
-  } else if script.contains("$mode = 'former'") {
+  } else if script.contains("$mode = 'commit'") || script.contains("$mode = 'former'") {
     "@@laid\r\n"
   } else if *held.whole.lock().unwrap() {
     "@@whole\r\n"
