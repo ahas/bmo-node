@@ -285,22 +285,38 @@
   the desktop app is read, so a PC that never ran the app is judged the same way.
 - **It takes one of two roads.** A hub node is asked over the hub's byte stream,
   `GET /connect?agent=&port=7575`, which the desktop app serves inside its own process and an installed Jake hands
-  to the engine's relay. An ssh node is asked over one ssh login that forwards a socket of this machine to a
-  loopback port on the PC; the request follows a token drawn for that login. Where somebody of the same Windows
-  user holds the engine's pipe, PowerShell listens there and carries the bytes both ways, else it starts the
-  relay listening (`crates/node-check/src/ssh_ask.ps1`): `BMO-Specter-Link.exe`, or in a build laid before the
-  program was named BMO Specter `BMO-PC-Control-Link.exe`.
+  to the engine's relay. An ssh node is asked through the node service, `POST /nodes/{nodeName}/control`
+  (`docs/api.md`), over the login the service keeps to it (「The login kept to an ssh node」).
   An ssh node whose login answers in a POSIX shell is no Windows PC and is refused before ssh starts. An agent
-  that offers no such port, one not attached, a login that sent nothing and a stream that ended after the request
-  was sent are each answered apart.
+  that offers no such port, one not attached, a login or a service call that sent nothing and a stream that ended
+  after the request was sent are each answered apart.
 - **The engine is laid by the tool** (「Laying the engine」), and a request whose action may have run is never sent
   again.
 - **It is placed and registered as `node-exec` is,** its own `.placed/` folder and its own `bmo pocket put …
   --placed --service bmo-node --allow room.tools --allow node.exec`, both in `testbed.toml`.
 
+### The login kept to an ssh node
+
+The tool is a process of one call, so the node service keeps the connection: one ssh login to each PC, which every
+call after the first goes over.
+
+- **The login forwards a socket of this machine to a loopback port on the PC,** where the script it runs listens
+  (`crates/node-check/src/ssh_ask.ps1`). The first line sent is a token drawn for that login. The script then
+  starts `BMO-Specter-Link.exe --serve` of the version `current.txt` names, which says `@@ready`, and carries the
+  socket and the relay's standard streams both ways until either ends. With no such relay it says `@@absent`, which
+  is answered `engine-absent`; a relay that ends without saying it serves is answered `engine-outdated`.
+- **Requests are numbered lines,** `<number> <request>`, answered `<number> <answer>` in any order, so calls that
+  arrive together share the login. A number sent alone stops its request, as it is once the caller stops waiting; a
+  number answered alone has no answer.
+- **A request that was on its way is never sent again.** A connection found ended before a request is put on it is
+  made anew; one that ends after answers that whether anything ran is not known.
+- **The connection is let go** on an `engine-absent` or `engine-outdated` answer, so the next call starts the relay
+  then laid, and after 30 minutes without a call, as long as an unused engine lasts.
+
 ### The wire
 
-One stream carries one request and one answer, each a line of JSON.
+One request is one line of JSON and its answer another, on a hub's stream of its own or numbered on the login
+kept to an ssh node.
 
 - **The request:** `version` 1, `controller` (`key`, `label`, `role`: `supervisor` or `worker`), `actions` as
   `tools/pc/input.json` shapes them, `waitMs`, and `wholeIfNoControls`, true where the call asks to find
@@ -310,15 +326,18 @@ One stream carries one request and one answer, each a line of JSON.
   A place is `control`, an id of an earlier answer; `name`, with `role` where given, looked for when the action's
   turn comes; or `x` and `y`. One request does not use both `control` and `name`.
 - **The answer:** `ok`, `code`, `message`, `did`, `opened` (`new` or `reused`, where the request opened
-  something), `windows`, `window`, `controls`, `whole`, `changes`, each `rect` (`[x, y, width, height]` in the
+  something), `windows` (each row's `overlay` true for a window that lies over a whole monitor and is no
+  program's ordinary one), `window`, `controls`, `whole`, `changes`, each `rect` (`[x, y, width, height]` in the
   window picture's pixels), `before` and `after`, `check` (`id`, `state`: `waiting`, `pressed` or `person`, and
   `rect`), `notes` (what did not go as asked though nothing was refused), `holders`, and `took`, the milliseconds
-  by segment, to which the tool adds its own. Pictures are base64
+  by segment, to which the tool adds its own, each of its `actions` carrying `effect`, whether the window
+  showed anything of the input, absent where it cannot tell or nothing was judged. Pictures are base64
   JPEG. `whole` is the window's picture, sent on a first look, on a full change, beside a `check` and where
   `wholeIfNoControls` asks for it.
 - **Refusal codes:** `window-busy`, `cut`, `person-active`, `borrow-busy`, `covered`, `minimized`,
   `blocked-by-dialog`, `elevated`, `stale`, `locked`, `secure-desktop`, `notice-not-shown`,
-  `unsupported-platform`, `human-check`; from a PC without the desktop app also `engine-absent`,
+  `unsupported-platform`, `human-check`, `no-effect` (an input was sent and the window showed nothing of it; the
+  actions after it were still carried out); from a PC without the desktop app also `engine-absent`,
   `engine-outdated`, `signed-out`, `other-person` and `engine-not-started`.
 
 ### Laying the engine

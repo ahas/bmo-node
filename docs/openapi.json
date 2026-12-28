@@ -285,6 +285,58 @@
         ],
         "type": "object"
       },
+      "ControlAnswer": {
+        "anyOf": [
+          {
+            "description": "The line the PC answered with.",
+            "properties": {
+              "answer": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "answer"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "unanswered": {
+                "$ref": "#/components/schemas/Unanswered"
+              },
+              "why": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "unanswered",
+              "why"
+            ],
+            "type": "object"
+          }
+        ],
+        "description": "What came of a request for a PC's control engine."
+      },
+      "ControlAsk": {
+        "description": "One request for the control engine of an ssh node's PC. It may hold what is to be typed there, so it is\nprinted nowhere.",
+        "properties": {
+          "request": {
+            "description": "One line, with no line end of its own.",
+            "type": "string"
+          },
+          "waitMs": {
+            "description": "How long the answer is waited for once the request is on its way.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "request",
+          "waitMs"
+        ],
+        "type": "object"
+      },
       "CoreView": {
         "properties": {
           "celsius": {
@@ -2587,6 +2639,21 @@
         ],
         "type": "string"
       },
+      "Unanswered": {
+        "description": "How far a request with no answer got.",
+        "oneOf": [
+          {
+            "const": "unreached",
+            "description": "Nothing was sent.",
+            "type": "string"
+          },
+          {
+            "const": "ended",
+            "description": "It was on its way, so whether it was carried out is not known.",
+            "type": "string"
+          }
+        ]
+      },
       "UnitMemory": {
         "description": "One unit's control group in a look at who holds a machine's memory, in binary megabytes.",
         "properties": {
@@ -3599,6 +3666,76 @@
           }
         },
         "summary": "Change a node: the fields sent, null clearing `keyPath` and `role`. Renaming a node is changing its `label`; its name never changes. A changed address, port, account, key or shell clears the last check; a hub node takes `label` and `role` alone.",
+        "tags": [
+          "nodes"
+        ]
+      }
+    },
+    "/nodes/{nodeName}/control": {
+      "post": {
+        "operationId": "createNodesControl",
+        "parameters": [
+          {
+            "description": "The node's name.",
+            "in": "path",
+            "name": "nodeName",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ControlAsk"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlAnswer"
+                }
+              }
+            },
+            "description": "Send one request, a single line, to the control engine of an ssh node's PC over the login kept to it, and answer the line the PC gives back within `waitMs`; or say that nothing reached the PC, or that whether it was carried out is not known. The request is never sent twice."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "- `incomplete`: the node's row lacks a field its connection type needs\n- `bad-field`: a field is out of range, of the other connection type, or names nothing listed; the error names it"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
+          }
+        },
+        "summary": "Send one request, a single line, to the control engine of an ssh node's PC over the login kept to it, and answer the line the PC gives back within `waitMs`; or say that nothing reached the PC, or that whether it was carried out is not known. The request is never sent twice.",
         "tags": [
           "nodes"
         ]

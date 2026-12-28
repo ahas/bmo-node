@@ -14,8 +14,8 @@ use crate::files::{DownloadQuery, Upload, UploadQuery};
 use crate::hardware::{MemorySamplePage, MemorySamplesQuery, ReadingPage, ReadingsQuery};
 use crate::machines::{Health, Machine, MachinePage};
 use crate::nodes::{
-  HubPage, NewNode, Node, NodeChanges, NodeCheck, NodeCheckAsk, NodePage, NodeRemoveQuery, NodesQuery,
-  Target,
+  ControlAnswer, ControlAsk, HubPage, NewNode, Node, NodeChanges, NodeCheck, NodeCheckAsk, NodePage,
+  NodeRemoveQuery, NodesQuery, Target,
 };
 use crate::runs::{Run, RunAsk};
 
@@ -108,6 +108,11 @@ impl NodeClient {
   /// `GET /nodes/{nodeName}/target`.
   pub async fn target(&self, node_name: &str) -> CallResult<Target> {
     self.calls.get(&["nodes", node_name, "target"]).await
+  }
+
+  /// `POST /nodes/{nodeName}/control`.
+  pub async fn control(&self, node_name: &str, ask: &ControlAsk) -> CallResult<ControlAnswer> {
+    self.calls.send(Method::POST, &["nodes", node_name, "control"], ask).await
   }
 
   /// `POST /nodes/{nodeName}/runs`, asked with a caller's own token or its unit's key.

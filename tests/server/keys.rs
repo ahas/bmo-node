@@ -564,6 +564,13 @@ async fn each_route_asks_the_object_of_its_kind() {
       "viewer",
       "node/node:pc-four",
     ),
+    (
+      Verb::POST,
+      "/nodes/{nodeName}/control",
+      "/nodes/pc-four/control",
+      "editor",
+      "node/node:pc-four",
+    ),
     (Verb::POST, "/node-checks", "/node-checks", "editor", "node/list:nodes"),
     (Verb::DELETE, "/hubs/{hubId}", "/hubs/3", "editor", "node/list:nodes"),
     (Verb::GET, "/machines", "/machines", "viewer", "node/machine:*"),
@@ -717,5 +724,30 @@ async fn a_screen_that_is_not_the_administrators_changes_no_node_and_removes_non
       .iter()
       .all(|machine| machine["standing"].is_null()),
     "{machines}"
+  );
+}
+
+#[tokio::test]
+async fn a_pc_is_worked_under_a_key_that_edits_its_node_and_no_viewer_s() {
+  let stage = stage().await;
+  let object = format!("node/node:{AGENT}");
+  let path = format!("/nodes/{AGENT}/control");
+  let body = || json!({ "request": "{}", "waitMs": 1000 });
+
+  knows(&stage, KEY, &[("viewer", &object, None)]);
+
+  let (status, answer) = stage.stood.ask_with(Some(KEY), Method::POST, &path, Some(body())).await;
+
+  assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+
+  knows(&stage, KEY, &[("editor", &object, None)]);
+
+  // Past the key, the hub node is refused for its kind: its PC is reached through its hub.
+  let (status, answer) = stage.stood.ask_with(Some(KEY), Method::POST, &path, Some(body())).await;
+
+  assert_eq!(
+    (status, &answer["code"]),
+    (StatusCode::UNPROCESSABLE_ENTITY, &json!("bad-field")),
+    "{answer}"
   );
 }

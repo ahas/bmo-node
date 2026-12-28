@@ -1,12 +1,11 @@
 //! A script run on a Windows PC over one ssh login, listening on a loopback port the login forwards a socket here
-//! to, and one request asked of the PC's control engine that way. What is sent travels that socket, since what a login's
-//! standard input does differs by its shell, under a token drawn for the one login.
+//! to. What is sent travels that socket, since what a login's standard input does differs by its shell, under a token
+//! drawn for the one login.
 
 use std::process::Stdio;
 use std::time::Duration;
 
-use policy::ssh::SSH;
-use serde_json::json;
+use policy::ssh::{Login, SSH};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 use tokio::process::{Child, ChildStderr, ChildStdout, Command};
@@ -19,13 +18,10 @@ use crate::ssh::{SshRun, login_args, read_run};
 use crate::{Machine, last_line};
 
 /// How long the login and the script's start may take before anything is sent.
-const START_WAIT: Duration = Duration::from_secs(60);
+pub(crate) const START_WAIT: Duration = Duration::from_secs(60);
 
 /// How long an ssh that closed its output is waited on for its exit and its last words.
 const END_WAIT: Duration = Duration::from_secs(5);
-
-/// What a call runs on the PC to take its request to the control engine.
-const ASK: &str = include_str!("ssh_ask.ps1");
 
 /// The socket to a script that listens on the PC. Dropping it ends the login.
 pub struct Door {
@@ -35,8 +31,16 @@ pub struct Door {
   // Held open, so a script that prints more never meets a closed pipe.
   _output: BufReader<ChildStdout>,
   _errors: ChildStderr,
-  _login: Child,
+  login: Child,
   _forward: Forward,
+}
+
+impl Door {
+  /// Closes the sending half and gives the script its time to end before the login is dropped.
+  pub(crate) async fn end(mut self) {
+    let _ = self.stream.shutdown().await;
+    let _ = tokio::time::timeout(END_WAIT, self.login.wait()).await;
+  }
 }
 
 /// How a script started on the PC.
@@ -54,11 +58,20 @@ pub async fn open(
   target: &SshTarget,
   script: impl FnOnce(u16, &str) -> String,
 ) -> Result<Opened, Unanswered> {
+  open_as(machine, &SSH.batch, target, script).await
+}
+
+pub(crate) async fn open_as(
+  machine: &Machine,
+  kind: &Login,
+  target: &SshTarget,
+  script: impl FnOnce(u16, &str) -> String,
+) -> Result<Opened, Unanswered> {
   let unmade = |why: String| Unanswered::Unreached(format!("the channel to the PC was not made: {why}"));
   let forward = Forward::new().map_err(unmade)?;
   let token = drawn_token().map_err(unmade)?;
   let command = powershell_command(&script(forward.port(), &token), None);
-  let login = login_args(machine, &SSH.batch, target, Some(&command)).map_err(Unanswered::Unreached)?;
+  let login = login_args(machine, kind, target, Some(&command)).map_err(Unanswered::Unreached)?;
   let mut child = Command::new(&machine.ssh)
     .args(forward.args())
     .args(login)
@@ -96,31 +109,13 @@ pub async fn open(
         token,
         _output: out,
         _errors: errors,
-        _login: child,
+        login: child,
         _forward: forward,
       })))
     }
     Ok(Some(word)) => Ok(Opened::Said(word)),
     Ok(None) => Err(Unanswered::Unreached(why_ended(&mut child, errors, said).await)),
     Err(_) => Err(Unanswered::Unreached("the PC did not answer the login in time".into())),
-  }
-}
-
-/// Sends `request`, one line with no line end of its own, to the control engine of the PC `target` logs in to,
-/// through its relay where no engine is up, and answers the line that comes back within `wait`. A PC that then
-/// holds no relay answers `engine-absent` itself. Dropping the call ends its ssh.
-pub async fn ask(
-  machine: &Machine,
-  target: &SshTarget,
-  request: &str,
-  wait: Duration,
-) -> Result<String, Unanswered> {
-  let script = |port: u16, token: &str| format!("$port = {port}\n$token = '{token}'\n{ASK}");
-
-  match open(machine, target, script).await? {
-    Opened::Ready(door) => exchange(*door, request, wait).await,
-    Opened::Said(word) if word == "absent" => Ok(absent()),
-    Opened::Said(word) => Err(Unanswered::Unreached(format!("the PC answered the login with @@{word}"))),
   }
 }
 
@@ -146,23 +141,6 @@ async fn start(out: &mut (impl AsyncBufReadExt + Unpin)) -> Option<String> {
   None
 }
 
-async fn exchange(mut door: Door, request: &str, wait: Duration) -> Result<String, Unanswered> {
-  let talk = async {
-    // The sending half stays open until the answer is read: the other side lets go once it closes.
-    door
-      .stream
-      .write_all(format!("{}\n{request}\n", door.token).as_bytes())
-      .await
-      .map_err(|why| Unanswered::Ended(format!("the request could not be sent whole: {why}")))?;
-
-    answer_line(&mut door.stream).await
-  };
-
-  tokio::time::timeout(wait, talk)
-    .await
-    .unwrap_or_else(|_| Err(Unanswered::Ended("no answer came in time".into())))
-}
-
 /// The one line a script answers with on its socket.
 pub async fn answer_line(stream: &mut UnixStream) -> Result<String, Unanswered> {
   let mut answer = AnswerLine::default();
@@ -182,17 +160,6 @@ pub async fn answer_line(stream: &mut UnixStream) -> Result<String, Unanswered> 
       return Ok(line);
     }
   }
-}
-
-/// The answer the relay would give, made here since there is none to give it.
-fn absent() -> String {
-  json!({
-    "ok": false,
-    "code": "engine-absent",
-    "message": "The PC holds no control engine.",
-    "did": 0,
-  })
-  .to_string()
 }
 
 /// Why a login ended before the relay was ready, in ssh's or PowerShell's own words where there are some.

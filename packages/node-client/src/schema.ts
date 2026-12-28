@@ -196,6 +196,23 @@ export interface paths {
         patch: operations["changeNode"];
         trace?: never;
     };
+    "/nodes/{nodeName}/control": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send one request, a single line, to the control engine of an ssh node's PC over the login kept to it, and answer the line the PC gives back within `waitMs`; or say that nothing reached the PC, or that whether it was carried out is not known. The request is never sent twice. */
+        post: operations["createNodesControl"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/nodes/{nodeName}/file": {
         parameters: {
             query?: never;
@@ -300,6 +317,26 @@ export interface components {
             label: string;
             /** @description The package's rows of dies, top to bottom; a null is a place on the package with no die in it. */
             rows: (components["schemas"]["DieView"] | null)[][];
+        };
+        /** @description What came of a request for a PC's control engine. */
+        ControlAnswer: {
+            answer: string;
+        } | {
+            unanswered: components["schemas"]["Unanswered"];
+            why: string;
+        };
+        /**
+         * @description One request for the control engine of an ssh node's PC. It may hold what is to be typed there, so it is
+         *     printed nowhere.
+         */
+        ControlAsk: {
+            /** @description One line, with no line end of its own. */
+            request: string;
+            /**
+             * Format: uint64
+             * @description How long the answer is waited for once the request is on its way.
+             */
+            waitMs: number;
         };
         CoreView: {
             /** Format: double */
@@ -1040,6 +1077,8 @@ export interface components {
          * @enum {string}
          */
         Tone: "good" | "bad" | "unknown";
+        /** @description How far a request with no answer got. */
+        Unanswered: "unreached" | "ended";
         /** @description One unit's control group in a look at who holds a machine's memory, in binary megabytes. */
         UnitMemory: {
             /** Format: int64 */
@@ -1735,6 +1774,51 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["LabelTaken"];
             422: components["responses"]["BadField"];
+            500: components["responses"]["Failed"];
+            502: components["responses"]["UpstreamFailed"];
+        };
+    };
+    createNodesControl: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The node's name. */
+                nodeName: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ControlAsk"];
+            };
+        };
+        responses: {
+            /** @description Send one request, a single line, to the control engine of an ssh node's PC over the login kept to it, and answer the line the PC gives back within `waitMs`; or say that nothing reached the PC, or that whether it was carried out is not known. The request is never sent twice. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlAnswer"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /**
+             * @description - `incomplete`: the node's row lacks a field its connection type needs
+             *     - `bad-field`: a field is out of range, of the other connection type, or names nothing listed; the error names it
+             */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             500: components["responses"]["Failed"];
             502: components["responses"]["UpstreamFailed"];
         };

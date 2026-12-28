@@ -3,13 +3,19 @@
 
 use std::time::Duration;
 
-use bmo_node_client::nodes::{LoginShell, NodeKind, Target};
+use bmo_node_client::nodes::{
+  ControlAnswer, ControlAsk, LoginShell, NodeKind, Target, Unanswered as Unsent,
+};
+use bmo_node_client::{CallError, NodeClient};
 use node_check::Machine;
 use node_check::hub_stream::{self, Unanswered};
 use node_check::rows::{DEFAULT_SSH_PORT, Hub, SshTarget};
-use node_check::ssh_stream;
 
-use crate::PORT;
+use crate::{PORT, millis};
+
+/// What the node service may take before a request is on its way, beside the wait for its answer: the login and the
+/// relay's start.
+const LOGIN_WAIT: Duration = Duration::from_secs(150);
 
 /// How a PC is reached.
 pub enum Road {
@@ -55,11 +61,19 @@ impl Road {
     }
   }
 
-  /// Sends `request` to the PC and answers the line that comes back within `wait`.
-  pub async fn ask(&self, machine: &Machine, request: &str, wait: Duration) -> Result<String, Unanswered> {
+  /// Sends `request` to the PC of `node` and answers the line that comes back within `wait`: a Jake node's over its
+  /// hub, an ssh node's over the login the node service keeps to it.
+  pub async fn ask(
+    &self,
+    machine: &Machine,
+    nodes: &NodeClient,
+    node: &str,
+    request: &str,
+    wait: Duration,
+  ) -> Result<String, Unanswered> {
     match self {
       Self::Jake { hub, agent, .. } => hub_stream::ask(machine, hub, agent, PORT, request, wait).await,
-      Self::Ssh(target) => ssh_stream::ask(machine, target, request, wait).await,
+      Self::Ssh(_) => kept(nodes, node, request, wait).await,
     }
   }
 
@@ -82,5 +96,31 @@ impl Road {
          screen before doing any of them again."
       ),
     }
+  }
+}
+
+async fn kept(nodes: &NodeClient, node: &str, request: &str, wait: Duration) -> Result<String, Unanswered> {
+  let ask = ControlAsk {
+    request: request.to_owned(),
+    wait_ms: millis(wait),
+  };
+  let answered = tokio::time::timeout(wait + LOGIN_WAIT, nodes.control(node, &ask))
+    .await
+    .map_err(|_| Unanswered::Ended("the node service did not answer in time".into()))?;
+
+  match answered {
+    Ok(ControlAnswer::Answered { answer }) => Ok(answer),
+    Ok(ControlAnswer::Unanswered {
+      unanswered: Unsent::Unreached,
+      why,
+    }) => Err(Unanswered::Unreached(why)),
+    Ok(ControlAnswer::Unanswered {
+      unanswered: Unsent::Ended,
+      why,
+    }) => Err(Unanswered::Ended(why)),
+    // A refusal, or a service never reached, sent the PC nothing; any other failure may follow the sending.
+    Err(why @ CallError::Answered { .. }) => Err(Unanswered::Unreached(why.to_string())),
+    Err(CallError::Transport(why)) if why.is_connect() => Err(Unanswered::Unreached(why.to_string())),
+    Err(why) => Err(Unanswered::Ended(why.to_string())),
   }
 }

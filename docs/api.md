@@ -115,6 +115,7 @@ its own.
 | `PATCH /nodes/{nodeName}` | any of `label`, `role`, `ownership`, `account`, `host`, `user`, `port`, `keyPath`, `shell`; null clears `keyPath`, `role` and `account` | the node; a changed address, port, login account, key or shell clears the last check; a node made `shared` loses its account; the answer carries `runningWork`, `run-to-end`: a run already on the node finishes on the login it went out on, and the change holds from the next run |
 | `DELETE /nodes/{nodeName}` | query `leave?`, `true` to send a hub node's agent a leave first | 204; a leave the hub refuses or cannot be sent is `conflict` with the hub's reason, and nothing is removed. A removed hub node records its agent beside its hub, and the record holds the agent out of the list until it is registered again (`docs/nodes.md`, 「What a node is」). The route takes the service token or a unit's key; the command and the hosted tool confirm a removal before they ask it (`docs/nodes.md`, 「Registering and changing a node」; `docs/tools.md`, 「The node tools」) |
 | `GET /nodes/{nodeName}/target` | | how to reach the node (below) |
+| `POST /nodes/{nodeName}/control` | `request`, one line with no line break, and `waitMs` | the line the control engine of an ssh node's PC answered as `answer`, or `unanswered`, `unreached` where nothing was sent and `ended` where whether it was carried out is not known, with `why`; an ssh node whose login answers in PowerShell alone, over the login kept to it (`docs/tools.md`, 「The PC tool」), any other `bad-field` |
 | `POST /nodes/{nodeName}/runs` | `account`, `command`, `shell?`, `cwd?`, `env?`, `distro?` | one command run on the node for the caller, answered with its end (「Runs」) |
 | `POST /nodes/{nodeName}/file` | query `account`, `path`, `total`, `checksum`; the body the file's raw bytes | the file written on the node through its hub (「File transfer」) |
 | `GET /nodes/{nodeName}/file` | query `account`, `path` | the file's raw bytes, streamed from the node through its hub (「File transfer」) |
@@ -522,7 +523,7 @@ The install writes `env/node.toml` only where it does not stand, so an install m
   a refusal once. With no account service configured it declares nothing and takes the tokens alone.
 - **A bearer that is no token is a key.** The account service says which unit it belongs to and whether the unit holds
   the relation the route asks, `viewer` for a read and `editor` for any other method, on the object of the route's
-  kind: `node/list:nodes` for the nodes, the checks and the hubs, `node/node:<name>` for a node's target,
+  kind: `node/list:nodes` for the nodes, the checks and the hubs, `node/node:<name>` for a node's target and its PC's control,
   `node/machine:<name>` for a machine, `node/stream:events` and `node/health:root`; `node/door:tunnel` is the
   tunnel door's (`docs/llm-bridge.md`). A key that holds nothing, or
   that no unit owns, is `forbidden`; an account service that does not answer is `upstream-failed`.

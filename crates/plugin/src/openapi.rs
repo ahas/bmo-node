@@ -13,8 +13,8 @@ use bmo_node_client::hardware::{
 };
 use bmo_node_client::machines::{Health, Machine, MachineChanges, MachinePage};
 use bmo_node_client::nodes::{
-  Hub, HubPage, NewHub, NewNode, Node, NodeChanges, NodeCheck, NodeCheckAsk, NodeKey, NodePage,
-  NodeRemoveQuery, NodesQuery, Target,
+  ControlAnswer, ControlAsk, Hub, HubPage, NewHub, NewNode, Node, NodeChanges, NodeCheck, NodeCheckAsk,
+  NodeKey, NodePage, NodeRemoveQuery, NodesQuery, Target,
 };
 use bmo_node_client::runs::{Run, RunAsk};
 use bmo_node_client::{ErrorCode, WireError};
@@ -392,6 +392,19 @@ fn routes(generator: &mut SchemaGenerator) -> Vec<Route> {
     )
     .at::<String>(generator, "nodeName", NODE)
     .refuses(&[NotFound, Incomplete]),
+    Route::new(
+      "post",
+      "/nodes/{nodeName}/control",
+      "nodes",
+      "createNodesControl",
+      "Send one request, a single line, to the control engine of an ssh node's PC over the login kept to it, and \
+       answer the line the PC gives back within `waitMs`; or say that nothing reached the PC, or that whether it \
+       was carried out is not known. The request is never sent twice.",
+      read::<ControlAnswer>(generator),
+    )
+    .at::<String>(generator, "nodeName", NODE)
+    .body::<ControlAsk>(generator)
+    .refuses(&[NotFound, Incomplete, BadField]),
     Route::new(
       "post",
       "/nodes/{nodeName}/runs",

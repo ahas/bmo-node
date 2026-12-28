@@ -7,7 +7,8 @@ use reqwest::{Method, StatusCode};
 use serde_json::json;
 use store::nodes::{Checked, SshLogin};
 
-use crate::server::support::Stand;
+use crate::server::support::{Stand, TOKEN};
+use crate::support::ssh::KeptPc;
 
 #[tokio::test]
 async fn every_route_needs_the_token_and_a_path_none_answers_is_no_route() {
@@ -398,4 +399,38 @@ async fn a_new_node_takes_one_connection_type_whole_and_no_label_another_node_re
       .await,
     "label-taken"
   );
+}
+
+#[tokio::test]
+async fn a_request_for_a_pc_is_one_line_and_is_stopped_on_the_pc_once_its_caller_leaves() {
+  let stood = Stand::default().up().await;
+  let (mut pc, _) = KeptPc::new(stood.dir.path());
+  let node = json!({ "name": "desk", "host": "h", "user": "u", "shell": "powershell" });
+  let (status, answer) = stood.ask(Method::POST, "/nodes", Some(node)).await;
+
+  assert_eq!(status, StatusCode::CREATED, "{answer}");
+
+  let two = json!({ "request": "one\n7", "waitMs": 1000 });
+  let (status, answer) = stood.ask(Method::POST, "/nodes/desk/control", Some(two)).await;
+
+  assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
+  assert_eq!(pc.started(), 0);
+
+  let call = tokio::spawn(
+    stood
+      .client
+      .post(format!("{}/nodes/desk/control", stood.base))
+      .bearer_auth(TOKEN)
+      .json(&json!({ "request": "drag", "waitMs": 600_000 }))
+      .send(),
+  );
+  let mut login = pc.login().await;
+
+  login.ready().await;
+
+  let (number, request) = login.heard().await;
+
+  assert_eq!(request.as_deref(), Some("drag"));
+  call.abort();
+  assert_eq!(login.heard().await, (number, None));
 }

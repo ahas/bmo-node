@@ -43,7 +43,7 @@ pub fn check_row(node: &Node) -> NodeRow {
 }
 
 /// An ssh node's login.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SshTarget {
   pub host: String,
   pub port: u16,

@@ -1,45 +1,19 @@
-# Takes one request to the control engine of this PC: straight into the pipe of this user's where somebody holds
-# it, else through the relay current.txt names. The lines put before this text set $port and $token.
+# Bridges one socket to the control engine of this PC: the relay current.txt names, serving every request the socket
+# carries. The lines put before this text set $port and $token.
 $ErrorActionPreference = 'Stop'
 
-# The pipe, open; nothing where nobody holds it, it stays busy or another user made it, each of which the relay
-# meets and words.
-function Open-Engine {
-  $pipe = $null
-  try {
-    $user = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-    # Identification: whoever took the name may learn who called, never act as them.
-    $pipe = New-Object IO.Pipes.NamedPipeClientStream('.', "bmo-control-$user", [IO.Pipes.PipeDirection]::InOut,
-      [IO.Pipes.PipeOptions]::Asynchronous, [Security.Principal.TokenImpersonationLevel]::Identification)
-    $pipe.Connect(200)
-    if ($pipe.GetAccessControl().GetOwner([Security.Principal.SecurityIdentifier]).Value -eq $user) {
-      return $pipe
-    }
-  } catch { }
-  if ($pipe) { $pipe.Dispose() }
+$root = Join-Path (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'bmo') 'control'
+$current = Join-Path $root 'current.txt'
+$relay = $null
+if (Test-Path -LiteralPath $current) {
+  $relay = Join-Path (Join-Path $root "$(Get-Content -LiteralPath $current)".Trim()) 'BMO-Specter-Link.exe'
 }
-
-$engine = Open-Engine
-if (-not $engine) {
-  $root = Join-Path (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'bmo') 'control'
-  $current = Join-Path $root 'current.txt'
-  $relay = $null
-  if (Test-Path -LiteralPath $current) {
-    $build = Join-Path $root "$(Get-Content -LiteralPath $current)".Trim()
-    # A build laid before the program became BMO Specter holds the relay's former name alone.
-    $relay = 'BMO-Specter-Link.exe', 'BMO-PC-Control-Link.exe' |
-      ForEach-Object { Join-Path $build $_ } |
-      Where-Object { Test-Path -LiteralPath $_ } |
-      Select-Object -First 1
-  }
-  if (-not $relay) { '@@absent'; return }
-  & $relay --listen $port $token
-  return
-}
+if (-not $relay -or -not (Test-Path -LiteralPath $relay)) { '@@absent'; return }
 
 $listener = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, $port)
 $listener.Start()
 $caller = $null
+$engine = $null
 try {
   '@@ready'
   $accepted = $listener.AcceptTcpClientAsync()
@@ -55,11 +29,30 @@ try {
     [void]$given.Append([char]$byte)
   }
   if ($given.ToString() -cne $token) { return }
-  # Either side ending ends both: a caller that leaves takes the pipe with it, so the engine stops.
-  $ways = [Threading.Tasks.Task[]]@($socket.CopyToAsync($engine), $engine.CopyToAsync($socket))
-  [void][Threading.Tasks.Task]::WaitAny($ways)
+  # Windows PowerShell would put a byte order mark before the first line where the console reads UTF-8 with one.
+  try { [Console]::InputEncoding = New-Object Text.UTF8Encoding $false } catch { }
+  $start = New-Object Diagnostics.ProcessStartInfo($relay, '--serve')
+  $start.UseShellExecute = $false
+  $start.CreateNoWindow = $true
+  $start.RedirectStandardInput = $true
+  $start.RedirectStandardOutput = $true
+  $engine = [Diagnostics.Process]::Start($start)
+  $into = $engine.StandardInput.BaseStream
+  $back = $engine.StandardOutput.BaseStream.CopyToAsync($socket)
+  $buffer = New-Object byte[] 65536
+  while ($true) {
+    $read = $socket.ReadAsync($buffer, 0, $buffer.Length)
+    [void][Threading.Tasks.Task]::WaitAny([Threading.Tasks.Task[]]@($read, $back))
+    if (-not $read.IsCompleted -or $read.Result -eq 0) { break }
+    $into.Write($buffer, 0, $read.Result)
+    $into.Flush()
+  }
 } finally {
   $listener.Stop()
-  $engine.Dispose()
   if ($caller) { $caller.Close() }
+  if ($engine) {
+    # The relay ends by itself once its input closes, clearing up a start it has under way.
+    try { $engine.StandardInput.BaseStream.Close() } catch { }
+    if (-not $engine.WaitForExit(60000)) { $engine.Kill() }
+  }
 }

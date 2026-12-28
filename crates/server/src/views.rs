@@ -79,7 +79,7 @@ pub fn moved(before: &NodeView, after: &NodeView) -> bool {
 }
 
 /// An ssh node's login target, or why the row has none.
-fn ssh_target(node: &Node) -> Result<SshTarget, Reply> {
+pub(crate) fn ssh_target(node: &Node) -> Result<SshTarget, Reply> {
   let (Some(host), Some(user)) = (&node.host, &node.user) else {
     return Err(Reply::incomplete(&node.name));
   };

@@ -43,7 +43,7 @@ pub struct Asked {
 }
 
 /// What the call at this method and route asks of the account service: a read asks `viewer`, any other method
-/// `editor`, on the node list for the nodes, the checks and the hubs, on the node itself for its login, on the machine
+/// `editor`, on the node list for the nodes, the checks and the hubs, on the node itself for its login and its PC, on the machine
 /// for the hardware, and on the one object each of health and events stands as.
 pub fn asked(method: &Method, route: &str, path: &str) -> Asked {
   let relation = if method == Method::GET || method == Method::HEAD { "viewer" } else { "editor" };
@@ -51,7 +51,9 @@ pub fn asked(method: &Method, route: &str, path: &str) -> Asked {
   let object = match route {
     "/health" => format!("{NAMESPACE}/health:root"),
     "/events" => format!("{NAMESPACE}/stream:events"),
-    "/nodes/{nodeName}/target" => own_node_object(name.as_deref().unwrap_or("*")),
+    "/nodes/{nodeName}/target" | "/nodes/{nodeName}/control" => {
+      own_node_object(name.as_deref().unwrap_or("*"))
+    }
     "/machines" => format!("{NAMESPACE}/machine:*"),
     route if route.starts_with("/machines/") => {
       format!("{NAMESPACE}/machine:{}", name.as_deref().unwrap_or("*"))

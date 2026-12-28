@@ -90,6 +90,10 @@ pub struct World {
   pub jobs: Arc<Mutex<Vec<Value>>>,
   /// The job service's questions as asked, by number from 1, and the replies each holds.
   pub questions: Arc<Mutex<Vec<Asked>>>,
+  /// What the node service's control route answers, one a request, the last one standing.
+  pub control_answers: Arc<Mutex<Vec<Value>>>,
+  /// Every request the control route was asked: its node and its body.
+  pub controls: Arc<Mutex<Vec<(String, Value)>>>,
 }
 
 async fn ask(State(world): State<World>, axum::Json(body): axum::Json<Value>) -> Response {
@@ -124,6 +128,22 @@ pub fn out(stream: &str, bytes: &[u8], seq: i64) -> String {
 
 async fn person_nodes(State(world): State<World>) -> Response {
   axum::Json(json!({ "items": world.person_nodes.lock().unwrap().clone(), "more": false })).into_response()
+}
+
+async fn control(
+  State(world): State<World>,
+  Path(name): Path<String>,
+  axum::Json(body): axum::Json<Value>,
+) -> Response {
+  world.controls.lock().unwrap().push((name, body));
+
+  let mut answers = world.control_answers.lock().unwrap();
+  let answer = if answers.len() > 1 { Some(answers.remove(0)) } else { answers.first().cloned() };
+
+  match answer {
+    Some(answer) => axum::Json(answer).into_response(),
+    None => StatusCode::NOT_FOUND.into_response(),
+  }
 }
 
 async fn hubs(State(world): State<World>) -> Response {
@@ -527,6 +547,7 @@ pub async fn serve_at(world: &World, addr: SocketAddr) -> (SocketAddr, JoinHandl
     .route("/relations/subjects", post(subjects))
     .route("/relations", put(write_relation).delete(remove_relation))
     .route("/nodes/{name}/target", get(target))
+    .route("/nodes/{name}/control", post(control))
     .route("/hubs", get(hubs))
     .route("/exec", post(exec))
     .route("/questions", post(ask))

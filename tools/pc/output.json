@@ -3,11 +3,11 @@
   "required": ["ok"],
   "properties": {
     "ok": { "type": "boolean" },
-    "code": { "type": "string", "description": "Why the PC refused, where it did." },
+    "code": { "type": "string", "description": "Why the PC refused, where it did; no-effect where an input was sent and the window showed nothing of it." },
     "message": { "type": "string" },
     "did": { "type": "integer", "description": "How many actions were carried out." },
     "opened": { "type": "string", "enum": ["new", "reused"], "description": "How the last open came by its window." },
-    "windows": { "type": "array" },
+    "windows": { "type": "array", "description": "The windows; overlay is true for one that lies over a whole monitor and is no program's ordinary window." },
     "window": {},
     "controls": { "type": "array" },
     "changes": { "type": "array", "description": "Where the screen changed, each with its rect." },
@@ -27,7 +27,7 @@
       "type": "object",
       "description": "Milliseconds by segment. The PC's: each action (actions, with input virtual or real where it was one), windows, controls, settle and pictures. The tool's: before it asked the PC, pc until the PC answered (laying the engine among it, where it had to), and sight for reading pictures.",
       "properties": {
-        "actions": { "type": "array" },
+        "actions": { "type": "array", "description": "Each action's time and road; effect says whether the window showed anything of the input, absent where that is not known or was not judged." },
         "windows": { "type": "integer" },
         "controls": { "type": "integer" },
         "settle": { "type": "integer" },

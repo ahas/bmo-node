@@ -23,7 +23,6 @@ use pc_tool::engine::{Mode, wanted};
 use pc_tool::road::Road;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpStream, UnixListener};
 
 use super::{Stage, Stream, answering};
@@ -335,9 +334,8 @@ async fn an_ssh_node_is_refused_to_another_account_before_ssh_starts_and_to_a_po
   assert!(!started.exists());
 }
 
-/// Stands for ssh's forward: each socket a login names in `dir/forwards` is bound and carried to the port there,
-/// or answered here where nothing listens, as the relay stood in for does not.
-async fn forwards(dir: PathBuf, asked: Arc<Mutex<Vec<Value>>>) {
+/// Stands for ssh's forward: each socket a login names in `dir/forwards` is bound and carried to the port there.
+async fn forwards(dir: PathBuf) {
   let mut bound = 0;
 
   loop {
@@ -347,26 +345,12 @@ async fn forwards(dir: PathBuf, asked: Arc<Mutex<Vec<Value>>>) {
       let (socket, port) = line.split_once(":127.0.0.1:").unwrap();
       let door = UnixListener::bind(socket).unwrap();
       let port: u16 = port.parse().unwrap();
-      let asked = asked.clone();
 
       bound += 1;
       tokio::spawn(async move {
         let (mut stream, _) = door.accept().await.unwrap();
-
-        match TcpStream::connect(("127.0.0.1", port)).await {
-          Ok(mut there) => {
-            let _ = tokio::io::copy_bidirectional(&mut stream, &mut there).await;
-          }
-          Err(_) => {
-            let mut stream = BufReader::new(stream);
-            let [mut token, mut request] = [String::new(), String::new()];
-
-            stream.read_line(&mut token).await.unwrap();
-            stream.read_line(&mut request).await.unwrap();
-            asked.lock().unwrap().push(serde_json::from_str(&request).unwrap());
-            stream.write_all(b"{\"ok\":true,\"did\":1}\n").await.unwrap();
-          }
-        }
+        let mut there = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        let _ = tokio::io::copy_bidirectional(&mut stream, &mut there).await;
       });
     }
 
@@ -374,13 +358,16 @@ async fn forwards(dir: PathBuf, asked: Arc<Mutex<Vec<Value>>>) {
   }
 }
 
+/// What the node service's control route answers where the PC answered `answer`.
+fn carried(answer: Value) -> Value {
+  json!({ "answer": answer.to_string() })
+}
+
 #[tokio::test]
-async fn an_ssh_node_without_the_engine_is_sent_it_over_the_login_and_asked_again() {
+async fn an_ssh_node_without_the_engine_is_sent_it_over_a_login_and_asked_again_through_the_node_service() {
   let mut stage = Stage::new(answering(json!({ "ok": true }))).await;
   let dir = tempfile::tempdir().unwrap();
   let at = dir.path().display().to_string();
-  // The relay stood in for says it listens and lasts as long as the test's folder.
-  let relay = format!("#!/bin/sh\necho @@ready\nwhile [ -d '{at}' ]; do sleep 0.1; done\n");
   // Larger than one read of the script's, and no text.
   let engine: Vec<u8> = (0..200_000u32).map(|byte| (byte % 251) as u8).collect();
 
@@ -390,17 +377,18 @@ async fn an_ssh_node_without_the_engine_is_sent_it_over_the_login_and_asked_agai
     &format!(
       "printf '%s\\n' \"$2\" >> '{at}/forwards'\nfor last; do :; done\nprintf '%s' \"$last\" | wc -c >> \
        '{at}/lengths'\nsocket=${{2%%:127.0.0.1:*}}\nwhile [ ! -S \"$socket\" ]; do sleep 0.02; done\n\
-       chmod +x '{at}'/bmo/control/*/*.exe 2>/dev/null\nexport XDG_DATA_HOME='{at}'\n\
-       eval \"exec pwsh ${{last#powershell }}\""
+       export XDG_DATA_HOME='{at}'\neval \"exec pwsh ${{last#powershell }}\""
     ),
   );
-  build(
-    &stage.hub.engine,
-    &[("BMO-Specter-Link.exe", relay.as_bytes()), ("BMO-Specter.exe", &engine)],
-  );
+  build(&stage.hub.engine, &[("BMO-Specter-Link.exe", b"relay"), ("BMO-Specter.exe", &engine)]);
+  stage
+    .world
+    .control_answers
+    .lock()
+    .unwrap()
+    .extend([carried(code("engine-absent")), carried(json!({ "ok": true, "did": 1 }))]);
 
-  let asked = Arc::new(Mutex::new(Vec::new()));
-  let forwarding = tokio::spawn(forwards(dir.path().to_owned(), asked.clone()));
+  let forwarding = tokio::spawn(forwards(dir.path().to_owned()));
   let answered = tokio::time::timeout(Duration::from_secs(90), stage.look()).await.expect("answered");
 
   forwarding.abort();
@@ -410,14 +398,45 @@ async fn an_ssh_node_without_the_engine_is_sent_it_over_the_login_and_asked_agai
   assert!(!answered.is_error, "{}", answered.text());
   assert_eq!(std::fs::read_to_string(control.join("current.txt")).unwrap(), VERSION);
   assert_eq!(std::fs::read(control.join(VERSION).join("BMO-Specter.exe")).unwrap(), engine);
-  assert_eq!(asked.lock().unwrap().len(), 1);
-  assert_eq!(asked.lock().unwrap()[0]["engine"], VERSION);
+
+  let controls = stage.world.controls.lock().unwrap();
+  let [(node, first), (_, second)] = controls.as_slice() else {
+    panic!("two requests, not {controls:?}");
+  };
+  let request: Value = serde_json::from_str(first["request"].as_str().unwrap()).unwrap();
+
+  assert_eq!((node.as_str(), first), ("pc-four", second));
+  assert_eq!(request["engine"], VERSION);
+  assert!(first["waitMs"].as_u64().unwrap() >= 30_000, "{first}");
 
   // A cmd login shell takes no longer a command than this.
   let lengths = std::fs::read_to_string(dir.path().join("lengths")).unwrap();
 
-  assert_eq!(lengths.lines().count(), 3);
+  assert_eq!(lengths.lines().count(), 1);
   assert!(lengths.lines().all(|length| length.trim().parse::<u32>().unwrap() < 8_000), "{lengths}");
+}
+
+#[tokio::test]
+async fn an_ssh_request_that_may_have_run_is_not_sent_again_and_one_never_sent_is_told_apart() {
+  for (unanswered, told) in
+    [("ended", "Whether any action ran is not known"), ("unreached", "nothing was sent")]
+  {
+    let mut stage = Stage::new(answering(json!({ "ok": true }))).await;
+    let dir = tempfile::tempdir().unwrap();
+
+    over_ssh(&mut stage, dir.path(), "exit 1");
+    stage
+      .world
+      .control_answers
+      .lock()
+      .unwrap()
+      .push(json!({ "unanswered": unanswered, "why": "the line was cut" }));
+
+    let answered = stage.look().await;
+
+    assert!(answered.is_error && answered.text().contains(told), "{}", answered.text());
+    assert_eq!(stage.world.controls.lock().unwrap().len(), 1);
+  }
 }
 
 #[tokio::test]

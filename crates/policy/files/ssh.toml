@@ -16,6 +16,18 @@ options = [
 # Where the row names a key, that key alone is offered.
 key_options = ["IdentitiesOnly=yes"]
 
+# A login kept to carry one request after another to a PC: as a batch one, and asking every five seconds, so a
+# connection gone is known before a request is put on it.
+[held]
+options = [
+  "BatchMode=yes",
+  "StrictHostKeyChecking=accept-new",
+  "LogLevel=ERROR",
+  "ServerAliveInterval=5",
+  "ServerAliveCountMax=2",
+]
+key_options = ["IdentitiesOnly=yes"]
+
 # A person's login from a node's pane: the same host key rule, and nothing held back from asking,
 # since somebody is there to answer.
 [person]

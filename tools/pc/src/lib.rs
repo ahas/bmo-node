@@ -234,7 +234,7 @@ async fn sent(
 
   let request = request.to_string();
   let asking = Instant::now();
-  let mut answered = match answered(&road, node, &request, asked.deadline(), ground).await {
+  let mut answered = match answered(&road, nodes, node, &request, asked.deadline(), ground).await {
     Ok(answered) => answered,
     Err(why) => return Answer::refusal(why),
   };
@@ -256,7 +256,7 @@ async fn sent(
       return Answer::refusal(format!("The control engine could not be laid on the PC {node}: {why}."));
     }
 
-    answered = match self::answered(&road, node, &request, asked.deadline(), ground).await {
+    answered = match self::answered(&road, nodes, node, &request, asked.deadline(), ground).await {
       Ok(answered) => answered,
       Err(why) => return Answer::refusal(why),
     };
@@ -269,7 +269,7 @@ async fn sent(
 
       match copied {
         Ok(true) => {
-          answered = match self::answered(&road, node, &request, asked.deadline(), ground).await {
+          answered = match self::answered(&road, nodes, node, &request, asked.deadline(), ground).await {
             Ok(answered) => answered,
             Err(why) => return Answer::refusal(why),
           };
@@ -305,13 +305,14 @@ pub(crate) fn millis(spent: Duration) -> u64 {
 /// The line the PC answered `request` with, read; or why there is none, as the caller reads it.
 async fn answered(
   road: &Road,
+  nodes: &NodeClient,
   node: &str,
   request: &str,
   wait: Duration,
   ground: &Ground,
 ) -> Result<Map<String, Value>, String> {
   let line = road
-    .ask(&ground.machine, request, wait)
+    .ask(&ground.machine, nodes, node, request, wait)
     .await
     .map_err(|why| road.unanswered(node, why))?;
 

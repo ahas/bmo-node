@@ -20,7 +20,7 @@ use crate::{Machine, last_line};
 const CHUNK_BYTES: usize = 64 * 1024;
 
 /// The most an answer's line may hold, pictures among it.
-const ANSWER_MOST: usize = 32 * 1024 * 1024;
+pub(crate) const ANSWER_MOST: usize = 32 * 1024 * 1024;
 
 const CONNECT_WAIT: Duration = Duration::from_secs(20);
 

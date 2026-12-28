@@ -31,6 +31,7 @@ use bmo_node_client::events::Change;
 use bmo_node_client::hardware::HardwareView;
 use bmo_node_client::nodes::{Node as NodeView, NodeKey};
 use hardware::live::{Hands, Road};
+use node_check::held::Held;
 use store::Store;
 use tokio::sync::OnceCell;
 use tokio_util::sync::CancellationToken;
@@ -75,6 +76,8 @@ pub struct Service {
   pub machine: node_check::Machine,
   /// The road a machine is read over.
   pub road: Road,
+  /// The logins kept to the PCs, one each.
+  pub held: Held,
   pub here: ThisMachine,
   pub events: Events,
   /// Cancelled once the service is told to stop, which ends every event stream (docs/api.md, 「Stopping」).
@@ -114,6 +117,7 @@ impl Service {
       console: None,
       machine: node_check::Machine::local(),
       road: Hands::default().stream,
+      held: Held::default(),
       store,
       token: token.into(),
       data_root,

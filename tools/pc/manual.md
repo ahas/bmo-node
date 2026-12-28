@@ -31,7 +31,7 @@ picture.
 |---|---|---|
 | `windows` | | lists the windows |
 | `view` | | looks at the chosen window |
-| `wait` | | waits for the screen to change and settle |
+| `wait` | | waits for the screen to change and settle, and ends at once on one that stands still |
 | `window` | `id` | chooses a window |
 | `open` | `program` or `address` | reuses an open window or tab, opening one only where none is open |
 | `move`, `click` | a place; `button`, `count` | the mouse |
@@ -63,7 +63,8 @@ chosen with `window` before its controls are named.
 
 The answer already holds the screen after the actions, so no `view` is needed after a click.
 
-`waitMs` is how long a window another controller holds, and a `wait`, are waited for.
+`waitMs` is how long a window another controller holds, and a `wait`, are waited for at most. A screen already
+still ends a `wait` within half a second; after an action in the same call, its change is waited for a second.
 
 `question` names something to find in a window whose controls Windows does not report: the answer's `found`
 is its middle, as `x` and `y` to click. A window that reports controls is not searched: pick from `controls`.
@@ -74,8 +75,14 @@ is its middle, as `x` and `y` to click. A window that reports controls is not se
   A PC that cannot be worked says why: `signed-out` (nobody is signed in), `locked`, `other-person` (the screen
   is another Windows account's than the connection's) or `engine-not-started`. Tell the person; asking again
   changes nothing until they act.
+- `no-effect`: an input was sent and the window showed nothing of it, `message` naming its place among the
+  actions; the actions after it were carried out all the same, and `did` counts them. Read the screen before doing
+  it again: a key such as ctrl+c changes nothing to be seen. `took.actions` marks each judged input `effect`
+  true or false.
 - `opened`: after an `open`, whether a window was started (`new`) or one already open was used (`reused`).
-- `windows`, `window`, `controls`, `holders`: the screen's state after the actions.
+- `windows`, `window`, `controls`, `holders`: the screen's state after the actions. A window marked `overlay`
+  lies over a whole monitor, as a capture tool's choice of region does: choose it and drag or click on it by point.
+  Once it has gone, the window worked before it is chosen again.
 - `check`: the window shows an "are you a person" check (「A check for a person」).
 - `changes`: the places that changed, each `rect` as `[x, y, width, height]`.
 - A caller whose model reads pictures is handed the cuts before and after each change, and the whole window on
@@ -92,10 +99,12 @@ A call that ends without an answer says whether anything may have run. Look at t
 ## How text and clicks go in
 
 In a browser behind other windows, text is first set into the empty field you clicked through Windows' UI
-Automation; `keys` with Enter is often dropped there, so click the page's submit button instead. A window that
-reports no controls, as a game's does, and shows nothing of an input sent from behind is worked with the real
-mouse and keyboard, which the tool decides; no action asks for it. A window that moves all over cannot be
-judged, and a note says so.
+Automation; `keys` with Enter is often dropped there, so click the page's submit button instead.
+
+Input goes in from behind. Where that shows nothing and sending it twice is safe, as for a click or drag on a
+canvas that takes no mouse from behind, the tool does it again with the real mouse or keyboard; no action asks for
+it. The window then comes to the front and stays there until you give it up with `done`, and a point of it takes
+the real mouse from the first from then on. A window that moves all over cannot be judged, and a note says so.
 
 ## A check for a person
 

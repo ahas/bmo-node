@@ -55,6 +55,7 @@ pub fn router(service: Arc<Service>) -> Router {
     .route("/nodes", get(nodes::list).post(nodes::create))
     .route("/nodes/{nodeName}", get(nodes::one).patch(nodes::change).delete(nodes::remove))
     .route("/nodes/{nodeName}/target", get(nodes::target))
+    .route("/nodes/{nodeName}/control", post(nodes::control))
     .route(RUNS, post(runs::run))
     .route(FILE, post(files::upload).get(files::download))
     .route("/node-checks", post(nodes::check))

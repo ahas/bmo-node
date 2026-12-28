@@ -278,6 +278,41 @@ pub struct Target {
   pub hub_variables: Option<HubVariables>,
 }
 
+/// One request for the control engine of an ssh node's PC. It may hold what is to be typed there, so it is
+/// printed nowhere.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ControlAsk {
+  /// One line, with no line end of its own.
+  pub request: String,
+  /// How long the answer is waited for once the request is on its way.
+  pub wait_ms: u64,
+}
+
+/// What came of a request for a PC's control engine.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum ControlAnswer {
+  /// The line the PC answered with.
+  Answered {
+    answer: String,
+  },
+  Unanswered {
+    unanswered: Unanswered,
+    why: String,
+  },
+}
+
+/// How far a request with no answer got.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Unanswered {
+  /// Nothing was sent.
+  Unreached,
+  /// It was on its way, so whether it was carried out is not known.
+  Ended,
+}
+
 /// The names of the variables a hub's settings file keeps what reaches the hub under, never their values.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]

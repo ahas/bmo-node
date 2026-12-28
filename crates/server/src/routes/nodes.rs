@@ -1,14 +1,17 @@
 //! The nodes and the node checks (docs/api.md, 「Nodes」 and 「Node checks」): the list and one node, its
 //! target, the registry's changes and the check, each publishing the node's own events.
 
+use std::time::Duration;
+
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::Path;
 use axum::http::{HeaderMap, StatusCode, Uri};
 use bmo_node_client::nodes::{
-  NewNode, Node, NodeChanges, NodeCheck, NodeCheckAsk, NodePage, NodeRemoveQuery, NodesQuery, RunningWork,
-  Target,
+  ControlAnswer, ControlAsk, LoginShell, NewNode, Node, NodeChanges, NodeCheck, NodeCheckAsk, NodeKind,
+  NodePage, NodeRemoveQuery, NodesQuery, RunningWork, Target, Unanswered as Unsent,
 };
+use node_check::hub_stream::Unanswered;
 use node_check::pass::check_nodes;
 use store::nodes::{DEFAULT_LOGIN_SHELL, DEFAULT_SSH_PORT, NodeChanges as StoreChanges, SshLogin};
 
@@ -90,6 +93,46 @@ pub async fn one(service: Shared, Path(name): Path<String>) -> Answer<Node> {
 
 pub async fn target(service: Shared, Path(name): Path<String>) -> Answer<Target> {
   Ok(Json(views::target(&node(&service, &name)?, &service.machine)?))
+}
+
+/// One request carried to the control engine of an ssh node's PC over the login kept to it. Every refusal comes
+/// before anything is sent; after that the answer says how far the request got.
+pub async fn control(service: Shared, Path(name): Path<String>, bytes: Bytes) -> Answer<ControlAnswer> {
+  let asked: ControlAsk = body(&bytes)?;
+
+  // A second line would be a request, or a stop, of its own on the connection every caller shares.
+  if asked.request.contains(['\n', '\r']) {
+    return Err(Reply::bad_field("request is one line, with no line break in it"));
+  }
+
+  let node = node(&service, &name)?;
+
+  if node.kind != NodeKind::Ssh || LoginShell::of_code(&node.shell) != Some(LoginShell::Powershell) {
+    return Err(Reply::bad_field(format!(
+      "the node {name} is no ssh node whose login answers in PowerShell, the one kind whose PC is reached here"
+    )));
+  }
+
+  let target = views::ssh_target(&node)?;
+  let wait = Duration::from_millis(asked.wait_ms);
+  let answered = match service.held.ask(&service.machine, &target, &asked.request, wait).await {
+    Ok(answer) => ControlAnswer::Answered { answer },
+    Err(Unanswered::Ended(why)) => ControlAnswer::Unanswered {
+      unanswered: Unsent::Ended,
+      why,
+    },
+    Err(Unanswered::Unreached(why)) => ControlAnswer::Unanswered {
+      unanswered: Unsent::Unreached,
+      why,
+    },
+    // Said of a hub's stream alone.
+    Err(Unanswered::NotOffered | Unanswered::Absent) => ControlAnswer::Unanswered {
+      unanswered: Unsent::Unreached,
+      why: "the PC could not be reached".to_owned(),
+    },
+  };
+
+  Ok(Json(answered))
 }
 
 pub async fn create(service: Shared, bytes: Bytes) -> Made<Node> {

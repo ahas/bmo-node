@@ -1,5 +1,6 @@
 //! How the node service logs in to an ssh node (docs/nodes.md, 「How a node's state is known」): the options
-//! of a login nobody is at and of a person's, the check's own command, and how a login's end is read.
+//! of a login nobody is at, of one kept to a PC
+//! and of a person's, the check's own command, and how a login's end is read.
 
 use serde::Deserialize;
 
@@ -34,6 +35,7 @@ pub struct Ended {
 pub struct SshPolicy {
   pub batch: Login,
   pub person: Login,
+  pub held: Login,
   pub check: Check,
   pub ended: Vec<Ended>,
 }
