@@ -50,29 +50,29 @@ async fn appeared(path: &Path) -> String {
   .expect("the file appears")
 }
 
-#[tokio::test]
-async fn the_relay_current_txt_names_is_started_and_the_request_follows_its_token() {
+/// Asks a PC whose build holds `relays`, and holds that `started` is the one run.
+async fn asked_of_a_build_holding(relays: &[&str], started: &str) {
   let dir = tempfile::tempdir().unwrap();
   let control = dir.path().join("bmo/control");
-  let relay = control.join("abc/bmo-control-relay.exe");
+  let build = control.join("abc");
   let [args, go] = ["relay-args", "go"].map(|file| dir.path().join(file));
 
-  std::fs::create_dir_all(relay.parent().unwrap()).unwrap();
+  std::fs::create_dir_all(&build).unwrap();
   std::fs::write(control.join("current.txt"), "abc\r\n").unwrap();
   // Says it listens once the test does, and ends once the test's folder is gone.
-  std::fs::write(
-    &relay,
-    format!(
-      "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{args}.new' && mv '{args}.new' '{args}'\n\
-       while [ -d '{dir}' ] && [ ! -e '{go}' ]; do sleep 0.05; done\necho @@ready\n\
-       while [ -d '{dir}' ]; do sleep 0.1; done\n",
-      args = args.display(),
-      go = go.display(),
-      dir = dir.path().display()
-    ),
-  )
-  .unwrap();
-  std::fs::set_permissions(&relay, std::fs::Permissions::from_mode(0o755)).unwrap();
+  let script = format!(
+    "#!/bin/sh\nprintf '%s\\n' \"${{0##*/}}\" \"$@\" > '{args}.new' && mv '{args}.new' '{args}'\n\
+     while [ -d '{dir}' ] && [ ! -e '{go}' ]; do sleep 0.05; done\necho @@ready\n\
+     while [ -d '{dir}' ]; do sleep 0.1; done\n",
+    args = args.display(),
+    go = go.display(),
+    dir = dir.path().display()
+  );
+
+  for relay in relays.iter().map(|name| build.join(name)) {
+    std::fs::write(&relay, &script).unwrap();
+    std::fs::set_permissions(&relay, std::fs::Permissions::from_mode(0o755)).unwrap();
+  }
 
   let machine = pc(dir.path());
   let call =
@@ -91,7 +91,7 @@ async fn the_relay_current_txt_names_is_started_and_the_request_follows_its_toke
     tokio::time::timeout(PATIENCE, stream.read_line(line)).await.expect("a line").unwrap();
   }
 
-  assert_eq!(handed.lines().collect::<Vec<_>>(), ["--listen", &port, token.trim_end()]);
+  assert_eq!(handed.lines().collect::<Vec<_>>(), [started, "--listen", &port, token.trim_end()]);
   assert_eq!(token.trim_end().len(), 32);
   assert_eq!(request, "{\"version\":1}\n");
 
@@ -225,6 +225,20 @@ async fn a_token_that_is_not_the_call_s_sends_the_engine_nothing() {
   let answered = tokio::time::timeout(PATIENCE, call).await.expect("answered").unwrap();
 
   assert!(matches!(answered, Err(Unanswered::Ended(_))), "{answered:?}");
+}
+
+#[tokio::test]
+async fn the_relay_current_txt_names_is_started_and_the_request_follows_its_token() {
+  asked_of_a_build_holding(
+    &["bmo-control-relay.exe", "BMO-PC-Control-Link.exe"],
+    "BMO-PC-Control-Link.exe",
+  )
+  .await;
+}
+
+#[tokio::test]
+async fn a_build_with_the_relay_under_its_old_name_alone_has_that_one_started() {
+  asked_of_a_build_holding(&["bmo-control-relay.exe"], "bmo-control-relay.exe").await;
 }
 
 #[tokio::test]

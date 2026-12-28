@@ -146,7 +146,7 @@ async fn stage(first: Value, then: Value) -> Stage {
   stage.hub.first.lock().unwrap().push_back(answering(first));
   build(
     &stage.hub.engine,
-    &[("bmo-control-relay.exe", b"relay"), ("bmo-control.exe", b"engine")],
+    &[("BMO-PC-Control-Link.exe", b"relay"), ("BMO-PC-Control.exe", b"engine")],
   );
   stage
 }
@@ -232,8 +232,8 @@ async fn an_agent_inside_wsl_has_the_files_uploaded_to_the_linux_path_and_then_c
   assert_eq!(
     *stage.hub.engine.uploads.lock().unwrap(),
     [
-      ("/mnt/c/laying/bmo-control-relay.exe".to_owned(), sha256(b"relay"), b"relay".to_vec()),
-      ("/mnt/c/laying/bmo-control.exe".to_owned(), sha256(b"engine"), b"engine".to_vec()),
+      ("/mnt/c/laying/BMO-PC-Control-Link.exe".to_owned(), sha256(b"relay"), b"relay".to_vec()),
+      ("/mnt/c/laying/BMO-PC-Control.exe".to_owned(), sha256(b"engine"), b"engine".to_vec()),
     ]
   );
 
@@ -367,7 +367,7 @@ async fn an_ssh_node_without_the_engine_is_sent_it_over_the_login_and_asked_agai
   );
   build(
     &stage.hub.engine,
-    &[("bmo-control-relay.exe", relay.as_bytes()), ("bmo-control.exe", &engine)],
+    &[("BMO-PC-Control-Link.exe", relay.as_bytes()), ("BMO-PC-Control.exe", &engine)],
   );
 
   let asked = Arc::new(Mutex::new(Vec::new()));
@@ -380,7 +380,7 @@ async fn an_ssh_node_without_the_engine_is_sent_it_over_the_login_and_asked_agai
 
   assert!(!answered.is_error, "{}", answered.text());
   assert_eq!(std::fs::read_to_string(control.join("current.txt")).unwrap(), VERSION);
-  assert_eq!(std::fs::read(control.join(VERSION).join("bmo-control.exe")).unwrap(), engine);
+  assert_eq!(std::fs::read(control.join(VERSION).join("BMO-PC-Control.exe")).unwrap(), engine);
   assert_eq!(asked.lock().unwrap().len(), 1);
   assert_eq!(asked.lock().unwrap()[0]["engine"], VERSION);
 
@@ -400,7 +400,7 @@ async fn lay_ps1_points_the_pc_at_a_version_only_once_every_file_holds_its_hash(
   std::fs::write(dir.path().join("hub.env"), format!("JAKE_CONTROL_TOKEN={HUB_TOKEN}\n")).unwrap();
   std::fs::create_dir_all(control.join("older")).unwrap();
   std::fs::write(control.join("current.txt"), "older").unwrap();
-  build(&stage.hub.engine, &[("bmo-control.exe", b"engine")]);
+  build(&stage.hub.engine, &[("BMO-PC-Control.exe", b"engine")]);
 
   let road = Road::of(
     "pc-four",
@@ -421,7 +421,7 @@ async fn lay_ps1_points_the_pc_at_a_version_only_once_every_file_holds_its_hash(
     let prepared = run(Mode::Prepare);
 
     assert!(prepared.status.success(), "{prepared:?}");
-    std::fs::write(control.join("abc123.1.laying/bmo-control.exe"), bytes).unwrap();
+    std::fs::write(control.join("abc123.1.laying/BMO-PC-Control.exe"), bytes).unwrap();
     run(Mode::Commit)
   };
   let current = || std::fs::read_to_string(control.join("current.txt")).unwrap();

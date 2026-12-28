@@ -25,9 +25,14 @@ if (-not $engine) {
   $current = Join-Path $root 'current.txt'
   $relay = $null
   if (Test-Path -LiteralPath $current) {
-    $relay = Join-Path (Join-Path $root "$(Get-Content -LiteralPath $current)".Trim()) 'bmo-control-relay.exe'
+    $build = Join-Path $root "$(Get-Content -LiteralPath $current)".Trim()
+    # A build laid before the relay's rename holds its old name alone.
+    $relay = 'BMO-PC-Control-Link.exe', 'bmo-control-relay.exe' |
+      ForEach-Object { Join-Path $build $_ } |
+      Where-Object { Test-Path -LiteralPath $_ } |
+      Select-Object -First 1
   }
-  if (-not $relay -or -not (Test-Path -LiteralPath $relay)) { '@@absent'; return }
+  if (-not $relay) { '@@absent'; return }
   & $relay --listen $port $token
   return
 }
