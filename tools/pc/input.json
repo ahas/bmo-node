@@ -79,8 +79,8 @@
               "role": { "type": "string" },
               "x": { "type": "integer" },
               "y": { "type": "integer" },
-              "dx": { "type": "integer", "description": "Notches to the right; negative to the left." },
-              "dy": { "type": "integer", "description": "Notches down; negative up." }
+              "dx": { "type": "integer", "description": "Notches to the right; negative to the left. At most 100 in one action." },
+              "dy": { "type": "integer", "description": "Notches down; negative up. At most 100 in one action." }
             }
           },
           {

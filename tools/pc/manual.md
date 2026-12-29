@@ -1,7 +1,8 @@
 # bmo/pc
 
 See the screen of a person's Windows PC and work it with a virtual mouse and keyboard. The person keeps their own
-mouse and keyboard, but where an input or a watching needs the real ones (「Watching the screen」).
+mouse and keyboard, but for the moment an input or a watching needs the real ones (「How text and clicks go in」,
+「Watching the screen」).
 
 The PC is reached by its node: over its ssh login, or through the Jake attached as the node, the BMO desktop app's
 or an installed one. Nothing has to be installed or started there: where the desktop app does not answer, the
@@ -15,7 +16,13 @@ replaces it when a newer one is held.
   for what the screen can do, through `bmo/node_exec` or any other road.
 - **Use a program's shortcuts,** such as ctrl+s or f2. Shortcuts of Windows itself are refused, the Windows
   key's and alt+tab among them: `open` the program, or pick its window with `window`.
+- **Scroll with `wheel`,** all the notches in one action, at most 100 an axis; never click a scroll arrow step by
+  step.
 - **Never ask the person to bring a window forward or to move one:** `front` brings it, `back` puts it away.
+  A window brought up with `front` covers the person's until you give it up with `done`, so use it only where the
+  window must be seen. `back` is refused on the window the person chose last.
+- **The person's window comes back in front** after an `open` or a real input. That is expected: yours is viewed
+  and worked from behind.
 - **Send what follows on in one call,** ending in `wait`. Look again only where the next step depends on what
   the screen shows; the answer already carries the screen's state, so no `view` follows it.
 - **Leave the PC as you found it** and do not disturb what the person is doing. Go on in the windows and tabs
@@ -84,8 +91,10 @@ always, and choose the window.
   are quicker and surer.
 - **Say the whole goal in English**, with what tells it is done, and the places or names it needs: the watching
   model knows nothing else of your task. `seconds` is 120 where none is named, 600 at most.
-- **It holds the person's real mouse and keyboard**, under a notice on the PC. It starts only once they have been
-  still for three seconds, and their first touch ends it.
+- **The person goes on using the PC,** under a notice that the screen is watched. Their mouse and keyboard are
+  held only while an order moves the real ones or a stroke holds its button. Esc during such a hold ends the
+  watching; after 10 seconds of one hold the button is let go and the watching goes on.
+- **The watched window stays in front** until the watching ends, and the person's own comes back then.
 - **The model sees the whole monitor** of the chosen window, other windows on it among them. Nothing of it is
   stored. Do not watch over something the person would not show.
 - **Slow looks cannot steer a hand.** An answer from a picture more than 4 seconds old moves nothing and lets a held
@@ -111,7 +120,11 @@ bmo use bmo/pc --json '{"account": 4, "actions": [{"kind": "open", "program": "m
 - `no-effect`: an input was sent and the window showed nothing of it, `message` naming its place among the
   actions; the actions after it were carried out all the same, and `did` counts them. Read the screen before doing
   it again: a key such as ctrl+c changes nothing to be seen. `took.actions` marks each judged input `effect`
-  true or false.
+  true or false. A wheel is answered so where the place is already at its end or nothing there scrolls from behind.
+- `person-active`: `message` says why. Where the person took their input back with Esc, or the 10 seconds ran out,
+  part of the action may have been done: look at the screen before doing it again. Where they held a key or button
+  down for 5 seconds, their input could not be held, or `back` named the window they chose, the action was not
+  made.
 - `opened`: after an `open`, whether a window was started (`new`) or one already open was used (`reused`).
 - `windows`, `window`, `controls`, `holders`: the screen's state after the actions. A window marked `overlay`
   lies over a whole monitor, as a capture tool's choice of region does: choose it and drag or click on it by point.
@@ -134,10 +147,17 @@ A call that ends without an answer says whether anything may have run. Look at t
 In a browser behind other windows, text is first set into the empty field you clicked through Windows' UI
 Automation; `keys` with Enter is often dropped there, so click the page's submit button instead.
 
-Input goes in from behind. Where that shows nothing and sending it twice is safe, as for a click or drag on a
-canvas that takes no mouse from behind, the tool does it again with the real mouse or keyboard; no action asks for
-it. The window then comes to the front and stays there until you give it up with `done`, and a point of it takes
-the real mouse from the first from then on. A window that moves all over cannot be judged, and a note says so.
+Input goes in from behind. Where the window takes it no other way, or it showed nothing and sending it twice is
+safe, as for a click or drag on a canvas that takes no mouse from behind, the tool uses the real mouse or keyboard;
+no action asks for it. A window that moves all over cannot be judged, and a note says so.
+
+- **The person's input is held for that one action,** under a notice, and Esc gives it back at once. The window
+  comes to the front and the person's own comes back after the action. A point of a window where a press or drag
+  from behind showed nothing and the real mouse then worked takes the real mouse from the first from then on.
+- **A menu or popup the action opened** is left up to 30 seconds, or until the person presses or types, so choose
+  from it at once.
+- **A hold lasts 10 seconds at most:** send long text or a long stroke in parts.
+- **A wheel never takes the real mouse.**
 
 ## A check for a person
 

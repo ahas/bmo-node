@@ -362,7 +362,9 @@ start `{"live":`, and dropping the call cuts it.
   showed anything of the input, absent where it cannot tell or nothing was judged. Pictures are base64
   JPEG. `whole` is the window's picture, sent on a first look, on a full change, beside a `check` and where
   `wholeIfNoControls` asks for it.
-- **Refusal codes:** `window-busy`, `cut`, `person-active`, `borrow-busy`, `covered`, `minimized`,
+- **Refusal codes:** `window-busy`, `cut`, `person-active` (the person took their held input back with Esc or
+  its 10 seconds ran out, part of the action perhaps done; or they held a key or button down too long, their input
+  could not be held, or `back` named the window they chose), `borrow-busy`, `covered`, `minimized`,
   `blocked-by-dialog`, `elevated`, `stale`, `locked`, `secure-desktop`, `notice-not-shown`,
   `unsupported-platform`, `human-check`, `no-effect` (an input was sent and the window showed nothing of it; the
   actions after it were still carried out); from a PC without the desktop app also `engine-absent`,
