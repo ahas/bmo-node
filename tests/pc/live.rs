@@ -36,6 +36,8 @@ pub struct Screen {
   always: Option<&'static str>,
   /// The PC never says what came of an act.
   mute: bool,
+  /// The answer to the first look, where the model goes on with `always`.
+  first: Option<&'static str>,
   /// When the one late answer was sent.
   late_sent: Mutex<Option<Instant>>,
 }
@@ -130,7 +132,7 @@ async fn completions(
   }
 
   if let Some(always) = screen.always {
-    return said(&[always]);
+    return said(&[screen.first.filter(|_| number == 1).unwrap_or(always)]);
   }
 
   let pieces: &[&str] = match number {
@@ -355,8 +357,13 @@ async fn a_screen_that_cannot_be_watched_leaves_the_actions_sent_once_and_answer
 
 /// Watches with a model that answers `always` to every look: the kinds of what the PC was told to do, and the
 /// answer's notes.
-async fn answered_always(always: &'static str, mute: bool) -> (Vec<String>, String) {
+async fn answered_always(
+  first: Option<&'static str>,
+  always: &'static str,
+  mute: bool,
+) -> (Vec<String>, String) {
   let screen = Arc::new(Screen {
+    first,
     always: Some(always),
     mute,
     ..Screen::default()
@@ -378,17 +385,24 @@ async fn answered_always(always: &'static str, mute: bool) -> (Vec<String>, Stri
 
 #[tokio::test]
 async fn a_goal_that_orders_nothing_or_too_much_goes_back_to_the_caller() {
-  let (sent, notes) = answered_always("wait", false).await;
+  let (sent, notes) = answered_always(None, "wait", false).await;
 
   assert!(
     sent.is_empty() && notes.contains("20 looks running ordered nothing"),
     "{sent:?} {notes}"
   );
 
-  let (sent, notes) = answered_always("click 10 10", false).await;
+  let (sent, notes) = answered_always(None, "click 10 10", false).await;
 
   assert_eq!(sent.len(), 8, "{notes}");
   assert!(notes.contains("not reached in 8 orders"), "{notes}");
+
+  // A PC that says nothing of what came of an order holds neither end back.
+  for (first, always) in [(None, "click 10 10"), (Some("click 10 10"), "done")] {
+    let (_, notes) = answered_always(first, always, true).await;
+
+    assert!(notes.contains("20 looks running ordered nothing"), "{always}: {notes}");
+  }
 }
 
 /// Watches with a `slow` model, an answer older than 500 ms being late: what was sent to the PC to act on, and the

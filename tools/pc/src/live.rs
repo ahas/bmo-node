@@ -23,8 +23,8 @@ use watching::watcher::Watcher;
 
 /// How many orders a goal is given: past them it goes back to the caller, who sees what the orders did not.
 const ACTS_MOST: u32 = 8;
-/// How many looks running may order nothing while nothing is under way: the caller's turn waits for the call, and
-/// waiting for a screen to change is the standing watching's work.
+/// How many looks running may send no order, whether or not one is under way: the caller's turn waits for the call,
+/// and waiting for a screen to change is the standing watching's work.
 const QUIET_MOST: u32 = 20;
 /// How many orders the model is reminded of.
 const REMEMBERED: usize = 6;
@@ -121,8 +121,10 @@ struct Watching<'a> {
   looks: u64,
   /// The orders sent that the PC has not answered.
   running: HashSet<u64>,
-  /// How many orders were sent, and how many looks running ordered nothing.
+  /// How many orders were sent, whether one was since the last look ended, and how many looks running ended with
+  /// none.
   sent: u32,
+  ordered: bool,
   quiet: u32,
   /// The stroke the PC draws: its order's id and its look.
   drawing: Option<(u64, u64)>,
@@ -168,7 +170,7 @@ impl Watching<'_> {
 
     let id = self.remember(&act.line, None, act.holds);
 
-    (self.sent, self.quiet) = (self.sent + 1, 0);
+    (self.sent, self.ordered) = (self.sent + 1, true);
     self.running.insert(id);
 
     if act.action["kind"] == "stroke" {
@@ -323,7 +325,7 @@ impl Watching<'_> {
 
     match order {
       Some(Order::Act { action, holds }) => {
-        if self.sent >= ACTS_MOST {
+        if self.sent as usize + self.queued.len() >= ACTS_MOST as usize {
           return self.settled().then(|| format!("the goal was not reached in {ACTS_MOST} orders"));
         }
 
@@ -455,6 +457,7 @@ pub(crate) async fn watch(
     looks: 1,
     running: HashSet::new(),
     sent: 0,
+    ordered: false,
     quiet: 0,
     drawing: None,
     queued: VecDeque::new(),
@@ -519,12 +522,13 @@ pub(crate) async fn watch(
               (late, timely) = (0, Instant::now());
             }
 
-            if watching.settled() {
-              watching.quiet += 1;
+            watching.quiet = match std::mem::take(&mut watching.ordered) {
+              true => 0,
+              false => watching.quiet + 1,
+            };
 
-              if watching.quiet >= QUIET_MOST {
-                break Ok(format!("{QUIET_MOST} looks running ordered nothing"));
-              }
+            if watching.quiet >= QUIET_MOST {
+              break Ok(format!("{QUIET_MOST} looks running ordered nothing"));
             }
           }
           Err(why) => break Ok(why),

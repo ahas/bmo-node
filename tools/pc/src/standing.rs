@@ -9,7 +9,7 @@ use bmo_node_client::watchings::{
 };
 use futures_util::StreamExt;
 use futures_util::stream::FuturesUnordered;
-use node_exec_tool::caller::judge;
+use node_exec_tool::caller::{Judged, judgement};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -108,9 +108,13 @@ async fn told(handed: &Handed, ground: &Ground) -> Result<(bool, Option<String>)
 
   // News is what stands on the person's screen, so the caller is judged on the node at each reading.
   for on in standing.items {
-    match judge(&handed.session, &on.node, agency, ground.owners.as_ref()).await {
-      Ok(_) => watched.push(on.node),
-      Err(_) => {
+    let judged = judgement(&handed.session, &on.node, agency, ground.owners.as_ref())
+      .await
+      .map_err(|why| format!("whether the caller still reaches {} could not be read: {why}", on.node))?;
+
+    match judged {
+      Judged::Reached(_) => watched.push(on.node),
+      Judged::Refused(_) => {
         let _ = close(nodes, &on.node, &controller.key).await;
       }
     }

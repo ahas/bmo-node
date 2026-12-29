@@ -333,8 +333,8 @@ the call ends, however it ends.
   is down; at `stuck`; at 3 refusals of one kind running; at 3 late answers running; at 15 seconds with no answer
   in time; and whatever ends it on the PC. Two limits keep the caller's turn from being held for ever:
   - 8 orders that did not reach the goal hand it back, the caller seeing what the orders did not;
-  - 20 looks running that order nothing while nothing is under way do, since waiting for a screen to change is the
-    standing watching's work.
+  - 20 looks running that order nothing do, whether or not an order is still unanswered, since waiting for a
+    screen to change is the standing watching's work.
 - **The answer** is the PC's last one, `did` and `opened` of the actions, `notes` saying why it ended and what was
   ordered last, and `took.live`. Where no first picture and first answer came, the actions' answer stands with the
   reason among its `notes`; the actions are never sent twice.

@@ -1,4 +1,4 @@
-# The node service's PC tool (docs/tools.md): one entry, `bmo/pc`, which hands actions to a person's PC over its
+# The node service's PC tool (docs/tools.md): `bmo/pc` hands actions to a person's PC over its
 # ssh login or the Jake attached as the node, for a caller whose account owns the node. A hub's control token is
 # read by the executable alone.
 

@@ -1,5 +1,6 @@
-//! The hosted tool `pc` (docs/tools.md): one entry, `bmo/pc`, which hands a list of actions to a person's PC, for a
-//! caller whose account owns the node, and answers what the PC answers, its pictures handed over or read by sight.
+//! The hosted tool `pc` (docs/tools.md): `bmo/pc` hands a list of actions to a person's PC, for a caller whose
+//! account owns the node, and answers what the PC answers, its pictures handed over or read by sight; `bmo/pc_news`
+//! hands what changed on the screen watched meanwhile.
 //! The desktop app answers where it runs; elsewhere the control engine, which the tool lays on the PC itself.
 
 mod answer;

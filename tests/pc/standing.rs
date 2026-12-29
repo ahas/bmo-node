@@ -10,6 +10,8 @@ use axum::extract::{Path, Query, State};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use futures_util::{StreamExt, stream};
+use node_exec_tool::caller::Owners;
+use node_server::relations::Relations;
 use pc_tool::{Answer, Handed, NEWS_ENTRY, answer};
 use serde_json::{Value, json};
 
@@ -164,7 +166,7 @@ async fn a_chosen_window_opens_the_watching_and_done_closes_it_with_the_news_lef
 
 #[tokio::test]
 async fn news_is_handed_to_its_own_controller_alone_and_to_none_who_lost_the_node() {
-  let stage = Stage::new(answering(json!({ "ok": true, "window": { "id": "w1" } }))).await;
+  let mut stage = Stage::new(answering(json!({ "ok": true, "window": { "id": "w1" } }))).await;
 
   stage.call("pc-agent", "chat", view()).await;
   stage.world.watchings.lay("pc-agent", "a dialog opened");
@@ -178,6 +180,19 @@ async fn news_is_handed_to_its_own_controller_alone_and_to_none_who_lost_the_nod
   assert_eq!(own.structured.unwrap(), json!({ "watching": true, "text": "a dialog opened" }));
 
   stage.world.watchings.lay("pc-agent", "a mail came");
+
+  let unread = tempfile::tempdir().unwrap();
+  let relations = Relations {
+    url: "http://127.0.0.1:1".to_owned(),
+    token_file: unread.path().join("none"),
+    key: None,
+  };
+  let owners = std::mem::replace(&mut stage.ground.owners, Ok(Owners::new(relations)));
+
+  assert!(told(&stage, "pc-agent", json!({})).await.is_error);
+  assert!(!stage.world.watchings.asked().contains(&"close pc-four pc-agent".to_owned()));
+
+  stage.ground.owners = owners;
   stage.world.person_nodes.lock().unwrap().clear();
 
   let lost = told(&stage, "pc-agent", json!({})).await;
