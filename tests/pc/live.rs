@@ -94,7 +94,7 @@ async fn completions(
       &["stroke 100,100 500,500"]
     }
     _ if screen.twice => &["done"],
-    1 if screen.two => &["stroke 100,100 500,500\nstroke 500,500 900,100\n"],
+    1 if screen.two => &["stroke 100,100 500,500\nstroke 500 500 900 100\n"],
     _ if screen.two => &["done"],
     1 => &["hold 100,100 ", "500,500\n"],
     2 => {

@@ -59,7 +59,15 @@ pub(crate) fn read(line: &str, size: [u32; 2]) -> Option<Order> {
     Some((part * length / 1000).min(length.saturating_sub(1)))
   };
   let place = |x: &str, y: &str| Some(json!({ "x": pixel(x, size[0])?, "y": pixel(y, size[1])? }));
-  let pair = |word: &str| word.split_once(',').and_then(|(x, y)| place(x, y));
+  // Places come as `x,y x,y`, and the model writes them with spaces alone as often.
+  let places = || {
+    let parts: Vec<&str> = rest.split([',', ' ']).filter(|part| !part.is_empty()).collect();
+    let (pairs, odd) = parts.as_chunks::<2>();
+
+    odd
+      .is_empty()
+      .then(|| pairs.iter().map(|[x, y]| place(x, y)).collect::<Option<Vec<_>>>())?
+  };
   let at = |mut action: Value, x: &str, y: &str| {
     let place = place(x, y)?;
 
@@ -83,9 +91,12 @@ pub(crate) fn read(line: &str, size: [u32; 2]) -> Option<Order> {
 
       act(action, true)
     }
-    ("drag", [from, to]) => act(json!({ "kind": "drag", "from": pair(from)?, "to": pair(to)? }), true),
+    ("drag", _) => match places()?.as_slice() {
+      [from, to] => act(json!({ "kind": "drag", "from": from, "to": to }), true),
+      _ => None,
+    },
     ("stroke" | "hold", [_, ..]) => {
-      let mut points = words.iter().map(|word| pair(word)).collect::<Option<Vec<_>>>()?;
+      let mut points = places()?;
 
       // A stroke going on from a held button may name the one place it goes to.
       if points.len() == 1 {
