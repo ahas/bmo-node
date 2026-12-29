@@ -35,7 +35,7 @@ fn login(service: &Service, name: &str, line: &str, field: &str) -> Result<SshTa
     )));
   }
 
-  Ok(views::ssh_target(&node)?)
+  views::ssh_target(&node)
 }
 
 // A second line would be a request, or a stop, of its own on the connection every caller shares.
