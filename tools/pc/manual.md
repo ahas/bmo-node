@@ -1,7 +1,7 @@
 # bmo/pc
 
 See the screen of a person's Windows PC and work it with a virtual mouse and keyboard. The person keeps their own
-mouse and keyboard.
+mouse and keyboard, but where an input or a watching needs the real ones (「Watching the screen」).
 
 The PC is reached by its node: over its ssh login, or through the Jake attached as the node, the BMO desktop app's
 or an installed one. Nothing has to be installed or started there: where the desktop app does not answer, the
@@ -15,6 +15,7 @@ replaces it when a newer one is held.
   for what the screen can do, through `bmo/node_exec` or any other road.
 - **Use a program's shortcuts,** such as ctrl+s or f2. Shortcuts of Windows itself are refused, the Windows
   key's and alt+tab among them: `open` the program, or pick its window with `window`.
+- **Never ask the person to bring a window forward or to move one:** `front` brings it, `back` puts it away.
 - **Send what follows on in one call,** ending in `wait`. Look again only where the next step depends on what
   the screen shows; the answer already carries the screen's state, so no `view` follows it.
 - **Leave the PC as you found it** and do not disturb what the person is doing. Go on in the windows and tabs
@@ -37,6 +38,8 @@ picture.
 | `move`, `click` | a place; `button`, `count` | the mouse |
 | `wheel` | a place; `dx`, `dy` | scrolls |
 | `drag` | `from`, `to` | drags |
+| `stroke` | `points` | holds the main button along 2 to 200 places, as for drawing |
+| `front`, `back` | `id` | brings a window to the front and chooses it, or sends it behind the others |
 | `type` | `text` | enters text, Korean among it |
 | `keys` | `keys` | presses a shortcut |
 | `approve` | `check`, `room`, `message` | presses a check's box on the person's yes |
@@ -68,6 +71,32 @@ still ends a `wait` within half a second; after an action in the same call, its 
 
 `question` names something to find in a window whose controls Windows does not report: the answer's `found`
 is its middle, as `x` and `y` to click. A window that reports controls is not searched: pick from `controls`.
+
+## Watching the screen
+
+Add `live: {"goal": …, "seconds": …}` to have the screen watched and worked without you between the looks: a model
+of the platform sees the screen about once a second and moves the mouse and keyboard toward `goal`, while you wait
+for one answer. `actions` are done first, as always, and choose the window.
+
+- **Use it** for drawing, for dragging and for a run of inputs where each follows what the screen then shows.
+  **Do not use it** to read a screen, for one or two clicks, or where you can name the controls: the actions alone
+  are quicker and surer.
+- **Say the whole goal in English**, with what tells it is done, and the places or names it needs: the watching
+  model knows nothing else of your task. `seconds` is 120 where none is named, 600 at most.
+- **It holds the person's real mouse and keyboard**, under a notice on the PC. It starts only once they have been
+  still for three seconds, and their first touch ends it.
+- **The model sees the whole monitor** of the chosen window, other windows on it among them. Nothing of it is
+  stored. Do not watch over something the person would not show.
+- **It can be wrong.** `notes` says why it ended (`done`, `stuck: …`, a refusal, the time) and what was ordered
+  last; `took.live` counts it. Look at the answer's picture before saying the goal is reached.
+- Where this platform names no watching model, or the PC's program is an older one, the actions are done and
+  `notes` says the screen was not watched.
+
+```
+bmo use bmo/pc --json '{"account": 4, "actions": [{"kind": "open", "program": "mspaint.exe"}, {"kind": "wait"}],
+  "live": {"goal": "Draw one circle about 300 pixels wide in the middle of the white canvas with the brush.",
+    "seconds": 90}}'
+```
 
 ## The answer
 

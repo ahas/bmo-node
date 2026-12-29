@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio::sync::Notify;
 
+use super::desk::{self, Measured, Task};
 use super::{Hub, Stage, Stream, answering};
 
 /// What the stand-in model and the stand-in PC tell each other.
@@ -31,6 +32,8 @@ pub struct Screen {
   /// Two looks under way at once that answer the same stroke.
   twice: bool,
   first_asked: Notify,
+  /// One answer of two strokes.
+  two: bool,
 }
 
 fn picture(shade: u8) -> String {
@@ -91,6 +94,8 @@ async fn completions(
       &["stroke 100,100 500,500"]
     }
     _ if screen.twice => &["done"],
+    1 if screen.two => &["stroke 100,100 500,500\nstroke 500,500 900,100\n"],
+    _ if screen.two => &["done"],
     1 => &["hold 100,100 ", "500,500\n"],
     2 => {
       screen.slow_asked.notify_one();
@@ -129,7 +134,10 @@ pub async fn watched(hub: Hub, mut socket: WebSocket, screen: Arc<Screen>) {
           screen.released.notify_one();
         }
 
-        Some(line("did", json!({ "id": heard["id"], "ms": 3 })))
+        match screen.two && heard["id"] == 1 {
+          true => Some(frame(2)),
+          false => Some(line("did", json!({ "id": heard["id"], "ms": 3 }))),
+        }
       }
       Some("end") => Some(
         json!({
@@ -149,6 +157,11 @@ pub async fn watched(hub: Hub, mut socket: WebSocket, screen: Arc<Screen>) {
       screen.first_asked.notified().await;
 
       let _ = socket.send(send(frame(2))).await;
+    }
+
+    // The first stroke ends only once the tool has seen the next picture, so what it sent meanwhile is read first.
+    if screen.two && heard["live"] == "seen" && heard["frame"] == 2 {
+      let _ = socket.send(send(line("did", json!({ "id": 1, "ms": 3 })))).await;
     }
 
     if heard["action"]["hold"] == true {
@@ -185,6 +198,7 @@ fn watcher(home: &std::path::Path, address: &str, keyed: bool) -> Watcher {
     idle: long,
     silent: long,
     seen: long,
+    settle: Duration::from_millis(20),
     last: long,
   };
   watcher
@@ -267,6 +281,31 @@ async fn a_stroke_two_looks_under_way_both_answer_is_drawn_once() {
 }
 
 #[tokio::test]
+async fn the_second_stroke_of_one_answer_is_sent_once_the_first_is_drawn() {
+  let screen = Arc::new(Screen {
+    two: true,
+    ..Screen::default()
+  });
+  let home = tempfile::tempdir().unwrap();
+  let address = model(screen.clone()).await;
+  let mut stage = Stage::new(Stream::Watching(screen.clone())).await;
+
+  stage.ground.watcher = Ok(Some(watcher(home.path(), &address, true)));
+  stage.hub.first.lock().unwrap().push_back(answering(first_answer()));
+
+  let answered = stage.call("pc-agent", "chat", asked()).await;
+  let requests = stage.hub.requests.lock().unwrap();
+  let order: Vec<String> = requests
+    .iter()
+    .filter(|line| line["live"] == "act" || line["live"] == "seen" && line["frame"] == 2)
+    .map(|line| line["live"].as_str().unwrap().to_owned())
+    .collect();
+
+  assert!(!answered.is_error, "{}", answered.text());
+  assert_eq!(order[..3], ["act", "seen", "act"], "{requests:?}");
+}
+
+#[tokio::test]
 async fn a_screen_that_cannot_be_watched_leaves_the_actions_sent_once_and_answered_as_before() {
   // The first line a PC that cannot go on answers the kept call with.
   let old_engine = answering(first_answer());
@@ -301,4 +340,99 @@ async fn a_screen_that_cannot_be_watched_leaves_the_actions_sent_once_and_answer
       assert!(screen.asked.lock().unwrap().is_empty(), "{name}");
     }
   }
+}
+
+/// How often each task of the measurement runs, and the longest one run watches.
+const RUNS: usize = 5;
+const RUN_SECONDS: u64 = 60;
+
+fn median(mut values: Vec<u64>) -> u64 {
+  values.sort_unstable();
+  values.get(values.len() / 2).copied().unwrap_or_default()
+}
+
+/// The deployment's own watching model on the drawn desk. `BMO_PC_LIVE_SETTINGS` names a settings file whose
+/// `key_file` is an absolute path; `BMO_PC_LIVE_TASKS`, `BMO_PC_LIVE_RUNS`, `BMO_PC_LIVE_GAP_MS` and
+/// `BMO_PC_LIVE_DUMP` narrow the tasks and runs, change the gap between looks and keep a picture of each desk.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "measures a real model for many minutes; run with BMO_PC_LIVE_SETTINGS"]
+async fn measure_the_watching_model_on_a_drawn_desk() {
+  let settings = std::env::var("BMO_PC_LIVE_SETTINGS").expect("BMO_PC_LIVE_SETTINGS names a settings file");
+  let wanted = std::env::var("BMO_PC_LIVE_TASKS").ok();
+  let home = tempfile::tempdir().unwrap();
+
+  std::fs::create_dir(home.path().join("env")).unwrap();
+  std::fs::copy(settings, home.path().join("env/pc-live.toml")).unwrap();
+
+  let mut watcher = Watcher::read(home.path()).unwrap().expect("the settings name a model");
+
+  if let Ok(gap) = std::env::var("BMO_PC_LIVE_GAP_MS") {
+    watcher.pace.gap = Duration::from_millis(gap.parse().unwrap());
+  }
+
+  let runs = std::env::var("BMO_PC_LIVE_RUNS").map_or(RUNS, |runs| runs.parse().unwrap());
+  let mut summary = Vec::new();
+
+  for task in Task::ALL {
+    if wanted.as_deref().is_some_and(|wanted| !wanted.contains(task.name())) {
+      continue;
+    }
+
+    let (mut done, mut took, mut looks) = (0, Vec::new(), Vec::new());
+
+    for number in 1..=runs {
+      let run = Arc::new(Measured {
+        task,
+        number,
+        outcome: Mutex::default(),
+        dump: std::env::var_os("BMO_PC_LIVE_DUMP").map(Into::into),
+      });
+      let mut stage = Stage::new(Stream::Measured(run.clone())).await;
+
+      stage.ground.watcher = Ok(Some(watcher.clone()));
+      stage.hub.first.lock().unwrap().push_back(answering(first_answer()));
+
+      let arguments = json!({
+        "node": "pc-four",
+        "actions": [{ "kind": "view" }],
+        "live": { "goal": task.goal(), "seconds": RUN_SECONDS },
+      });
+      let said = stage.call("pc-agent", "chat", arguments).await.structured.unwrap_or_default();
+      let passed = desk::drawn(task, &run.outcome.lock().unwrap());
+      let live = &said["took"]["live"];
+      // A run the model never looked at is the harness's failure, not the model's.
+      let looked = live["looks"].as_u64().is_some_and(|looks| looks > 0);
+
+      println!(
+        "run {} {number}: {} ms={} lookMs={} looks={} actions={} notes={}",
+        task.name(),
+        match (looked, passed) {
+          (false, _) => "unwatched",
+          (true, true) => "passed",
+          (true, false) => "failed",
+        },
+        live["ms"],
+        live["lookMs"],
+        live["looks"],
+        live["actions"],
+        said["notes"],
+      );
+
+      if passed {
+        done += 1;
+        took.extend(live["ms"].as_u64());
+      }
+
+      looks.extend(live["lookMs"].as_u64());
+    }
+
+    summary.push(format!(
+      "summary {}: {done}/{runs} passed, median {} ms of the passed, median look {} ms",
+      task.name(),
+      if took.is_empty() { "none".to_owned() } else { median(took).to_string() },
+      median(looks),
+    ));
+  }
+
+  println!("{}", summary.join("\n"));
 }

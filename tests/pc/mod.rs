@@ -1,6 +1,7 @@
 //! The hosted tool `pc` (docs/tools.md): who reaches a PC, who the PC is told is calling, and the one request
 //! carried over the hub's byte stream, against the stand-ins `node_exec` uses and a hub's `GET /connect`.
 
+mod desk;
 mod engine;
 mod live;
 mod sight;
@@ -39,6 +40,8 @@ enum Stream {
   Talking,
   /// Opened and kept as a watched screen is.
   Watching(Arc<live::Screen>),
+  /// Opened and kept as the drawn desk of a measurement.
+  Measured(Arc<desk::Measured>),
 }
 
 #[derive(Clone)]
@@ -78,6 +81,7 @@ async fn connect(
     Stream::Answering(pieces) => upgrade.on_upgrade(move |socket| carry(hub, socket, pieces)),
     Stream::Talking => upgrade.on_upgrade(move |socket| converse(hub, socket)),
     Stream::Watching(screen) => upgrade.on_upgrade(move |socket| live::watched(hub, socket, screen)),
+    Stream::Measured(run) => upgrade.on_upgrade(move |socket| desk::served(socket, run)),
   }
 }
 
