@@ -322,7 +322,10 @@ the call ends, however it ends.
 
 - **The model is named by `env/pc-live.toml`:** `address` (an OpenAI-shaped API), `model`, `key_file` under `env/`
   with `{account}` standing for the caller's account, and `body`, sent with every request. With no file or no
-  model nothing is watched. The pictures are kept in the tool's memory alone.
+  model nothing is watched. The pictures are kept in the tool's memory alone. Before a deployment switches
+  watching on, `bmo-node watch-ready` times the named model on drawn screens (`docs/api.md`, 「The command」), and
+  two measurements that are run by hand hold the model to its work on drawn screens, `tests/pc/live.rs` for the
+  goals and `tests/pc/news.rs` for the news.
 - **A look** is one at a time, in one conversation: the orders' grammar, the goal and the windows stand first and
   never change, and each look adds the screen with the mouse, the window in front and what came of the last 6
   orders. One is made when the screen changes, an order ends or 3 seconds pass quietly, 0.4 seconds apart at least.

@@ -1,0 +1,141 @@
+//! The measurement of the standing watching's news (docs/tools.md, 「Watching the screen」): the deployment's own
+//! model on a drawn screen that changes at known times, once almost still and once under swaying light.
+
+use std::io::Cursor;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use image::codecs::jpeg::JpegEncoder;
+use image::{Rgb, RgbImage};
+use node_check::talk::{Carrier, Talk};
+use serde_json::{Value, json};
+use tokio::time::{Instant, sleep};
+use tokio_util::sync::CancellationToken;
+use watching::drawn::{CHANGES, SIZE, filled, screen, swayed};
+use watching::ready::TOTAL_MS_MOST;
+use watching::screen::{Timing, Watched};
+use watching::watcher::Watcher;
+
+use super::live::real_watcher;
+
+const APART: Duration = Duration::from_secs(6);
+const QUIET: Duration = Duration::from_secs(120);
+const TOLD_LEAST: usize = 18;
+
+/// The PC: a picture ten times a second at most, sent where the screen is not the one sent last and no more than
+/// two are unacknowledged.
+async fn pictured(mut carrier: Carrier, changes: Arc<AtomicUsize>, sways: bool) {
+  let began = Instant::now();
+  let mut sent: Option<RgbImage> = None;
+  let (mut frames, mut seen) = (0, 0);
+
+  loop {
+    while let Ok(line) = carrier.said.try_recv() {
+      let line: Value = serde_json::from_str(&line).unwrap();
+
+      seen = line["frame"].as_u64().unwrap_or(seen);
+    }
+
+    let mut picture = screen(changes.load(Ordering::Relaxed));
+
+    // A caret that blinks, as an almost still screen has.
+    if (began.elapsed().as_millis() / 530).is_multiple_of(2) {
+      filled(&mut picture, [300, 62, 302, 80], Rgb([20, 20, 20]));
+    }
+
+    if sways {
+      picture = swayed(picture, u32::try_from(began.elapsed().as_millis() / 100).unwrap_or(u32::MAX));
+    }
+
+    if frames - seen < 2 && sent.as_ref() != Some(&picture) {
+      let mut bytes = Cursor::new(Vec::new());
+
+      JpegEncoder::new_with_quality(&mut bytes, 85).encode_image(&picture).unwrap();
+      frames += 1;
+
+      let whole = json!(STANDARD.encode(bytes.into_inner()));
+      let line =
+        format!("{{\"live\":\"frame\",\"n\":{frames},\"size\":{},\"whole\":{whole}}}", json!(SIZE));
+
+      if carrier.heard.send(Ok(line)).is_err() {
+        return;
+      }
+
+      sent = Some(picture);
+    }
+
+    sleep(Duration::from_millis(100)).await;
+  }
+}
+
+/// How many pieces of news with changes came within `span`.
+async fn told_within(watched: &Watched, span: Duration) -> usize {
+  let until = Instant::now() + span;
+  let mut pieces = 0;
+
+  while Instant::now() < until {
+    sleep(Duration::from_millis(100)).await;
+    assert_eq!(watched.ended(), None);
+    pieces += usize::from(watched.take("desk").0.is_some_and(|text| text.contains("\nChanges:")));
+  }
+
+  pieces
+}
+
+/// What one screen came to: the changes told, the pieces of news while nothing changed, the median look.
+async fn run(watcher: Watcher, sways: bool) -> (usize, usize, u64) {
+  let key = watcher.key("4").unwrap();
+  let (talk, carrier) = Talk::pair();
+  let talk = std::sync::Mutex::new(Some(talk));
+  let watched = Watched::new(CancellationToken::new());
+  let open = Box::new(move || {
+    let talk = talk.lock().unwrap().take().ok_or_else(|| "opened already".to_owned());
+
+    Box::pin(async move { talk }) as _
+  });
+  let changes = Arc::new(AtomicUsize::new(0));
+  let pc = tokio::spawn(pictured(carrier, changes.clone(), sways));
+
+  tokio::spawn(watched.clone().run(open, watcher, key, Timing::default()));
+  // The first answer says how the screen stands and is no change.
+  told_within(&watched, APART).await;
+
+  let mut told = 0;
+
+  for number in 1..=CHANGES {
+    changes.store(number, Ordering::Relaxed);
+    told += usize::from(told_within(&watched, APART).await > 0);
+  }
+
+  let quiet = told_within(&watched, QUIET).await;
+  let total = watched.figures().total_ms.unwrap();
+
+  watched.end("measured");
+  pc.abort();
+
+  (told, quiet, total)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "measures a real model for many minutes; run with BMO_PC_LIVE_SETTINGS"]
+async fn measure_the_news_of_a_still_and_a_swaying_screen() {
+  let mut missed = Vec::new();
+
+  for (name, sways) in [("still", false), ("swaying", true)] {
+    let (told, quiet, total) = run(real_watcher(), sways).await;
+    let minutes = QUIET.as_secs() / 60;
+
+    println!(
+      "{name}: {told}/{CHANGES} changes told, {quiet} false news in {minutes} min, median look {total} ms"
+    );
+
+    if told < TOLD_LEAST || quiet as u64 > minutes || total > TOTAL_MS_MOST {
+      missed.push(name);
+    }
+  }
+
+  assert!(missed.is_empty(), "not met on: {missed:?}");
+}

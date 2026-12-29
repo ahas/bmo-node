@@ -485,20 +485,29 @@ fn median(mut values: Vec<u64>) -> u64 {
   values.get(values.len() / 2).copied().unwrap_or_default()
 }
 
-/// The deployment's own watching model on the drawn desk. `BMO_PC_LIVE_SETTINGS` names a settings file whose
-/// `key_file` is an absolute path; `BMO_PC_LIVE_TASKS`, `BMO_PC_LIVE_RUNS`, `BMO_PC_LIVE_GAP_MS` and
-/// `BMO_PC_LIVE_DUMP` narrow the tasks and runs, change the gap between looks and keep a picture of each desk.
-#[tokio::test(flavor = "multi_thread")]
-#[ignore = "measures a real model for many minutes; run with BMO_PC_LIVE_SETTINGS"]
-async fn measure_the_watching_model_on_a_drawn_desk() {
+/// The least of the four tasks' 20 runs that must pass.
+const PASSED_LEAST: usize = 18;
+
+/// The deployment's own watching model, as the settings file `BMO_PC_LIVE_SETTINGS` names it, its `key_file` an
+/// absolute path.
+pub fn real_watcher() -> Watcher {
   let settings = std::env::var("BMO_PC_LIVE_SETTINGS").expect("BMO_PC_LIVE_SETTINGS names a settings file");
-  let wanted = std::env::var("BMO_PC_LIVE_TASKS").ok();
   let home = tempfile::tempdir().unwrap();
 
   std::fs::create_dir(home.path().join("env")).unwrap();
   std::fs::copy(settings, home.path().join("env/pc-live.toml")).unwrap();
 
-  let mut watcher = Watcher::read(home.path()).unwrap().expect("the settings name a model");
+  Watcher::read(home.path()).unwrap().expect("the settings name a model")
+}
+
+/// The deployment's own watching model on the drawn desk. `BMO_PC_LIVE_TASKS`, `BMO_PC_LIVE_RUNS`,
+/// `BMO_PC_LIVE_GAP_MS` and `BMO_PC_LIVE_DUMP` narrow the tasks and runs, change the gap between looks and keep a
+/// picture of each desk; `BMO_PC_LIVE_SWAYS` puts the desk under swaying light.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "measures a real model for many minutes; run with BMO_PC_LIVE_SETTINGS"]
+async fn measure_the_watching_model_on_a_drawn_desk() {
+  let wanted = std::env::var("BMO_PC_LIVE_TASKS").ok();
+  let mut watcher = real_watcher();
 
   if let Ok(gap) = std::env::var("BMO_PC_LIVE_GAP_MS") {
     watcher.pace.gap = Duration::from_millis(gap.parse().unwrap());
@@ -506,6 +515,7 @@ async fn measure_the_watching_model_on_a_drawn_desk() {
 
   let runs = std::env::var("BMO_PC_LIVE_RUNS").map_or(RUNS, |runs| runs.parse().unwrap());
   let mut summary = Vec::new();
+  let mut passed_all = 0;
 
   for task in Task::ALL {
     if wanted.as_deref().is_some_and(|wanted| !wanted.contains(task.name())) {
@@ -518,6 +528,7 @@ async fn measure_the_watching_model_on_a_drawn_desk() {
       let run = Arc::new(Measured {
         task,
         number,
+        sways: std::env::var_os("BMO_PC_LIVE_SWAYS").is_some(),
         outcome: Mutex::default(),
         dump: std::env::var_os("BMO_PC_LIVE_DUMP").map(Into::into),
       });
@@ -560,6 +571,7 @@ async fn measure_the_watching_model_on_a_drawn_desk() {
       looks.extend(live["lookMs"].as_u64());
     }
 
+    passed_all += done;
     summary.push(format!(
       "summary {}: {done}/{runs} passed, median {} ms of the passed, median look {} ms",
       task.name(),
@@ -569,4 +581,8 @@ async fn measure_the_watching_model_on_a_drawn_desk() {
   }
 
   println!("{}", summary.join("\n"));
+
+  if wanted.is_none() && runs == RUNS {
+    assert!(passed_all >= PASSED_LEAST, "{passed_all} of {} runs passed", RUNS * Task::ALL.len());
+  }
 }

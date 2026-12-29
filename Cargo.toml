@@ -31,7 +31,7 @@ bmo-console-face = { path = "../../base/chat/console-face" }
 axum = { version = "0.8.9", features = ["macros", "multipart", "ws"] }
 base64 = "0.22.1"
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
-# Lettering on the drawn desk the watching model is measured on.
+# Lettering on the drawn screens the watching model is measured on.
 font8x8 = "0.3.1"
 # The client the service states its attachment through.
 bmo-app-attach = { path = "../../base/app-sdk/crates/attach" }

@@ -3,12 +3,17 @@
 //! tool, the platform's own owner written on a node and taken back, each node's service users listed, assigned
 //! and taken off against the account service's relations. No line holds a credential, only where one is kept.
 
+use std::path::Path;
+
 use clap::{Args, Parser, Subcommand};
 use node_check::Machine;
 use node_check::pass::check_nodes;
 use policy::nodes::{NodeKind, Ownership};
 use store::Store;
 use store::nodes::{DEFAULT_LOGIN_SHELL, LOGIN_SHELLS, Node, NodeChanges, SshLogin};
+use watching::ready::{measure, verdict};
+use watching::screen::{Figures, Timing};
+use watching::watcher::Watcher;
 
 use crate::hub_nodes::{self, HubNode};
 use crate::node_list::{format_hub_list, format_node_list};
@@ -738,4 +743,38 @@ fn known(store: &Store, name: &str) -> Result<Node, String> {
     .node(name)
     .map_err(store_refusal)?
     .ok_or_else(|| format!("no node named {name}: node list shows the nodes there are"))
+}
+
+/// `bmo-node watch-ready`: the figures of the model `settings` names on drawn screens, asked under the key of
+/// `account`, and why watching is not switched on with them, where it is not. A `key_file` of the settings stands
+/// beside the file, as the data root's own does under `env/`.
+pub async fn watch_ready(
+  settings: &Path,
+  account: &str,
+) -> Result<(Vec<String>, Result<(), String>), String> {
+  if relations::user(account).is_none() {
+    return Err("--account is an account's id, a decimal number".to_owned());
+  }
+
+  let secrets = settings.parent().unwrap_or(Path::new("."));
+  let watcher = Watcher::read_file(settings, secrets.to_path_buf())?
+    .ok_or_else(|| format!("{} names no model", settings.display()))?;
+  let key = watcher.key(account)?;
+  let figures = measure(watcher, key, Timing::default()).await?;
+
+  Ok((said(&figures), verdict(&figures)))
+}
+
+fn said(figures: &Figures) -> Vec<String> {
+  let value = |value: Option<u64>| value.map_or_else(|| "not told".to_owned(), |value| value.to_string());
+
+  vec![
+    format!("looks: {}", figures.looks),
+    format!("waited in the model's line, ms: {}", value(figures.waited_ms)),
+    format!("requests beside it on its node: {}", value(figures.beside)),
+    format!("to the first words, ms: {}", value(figures.first_ms)),
+    format!("whole look, ms: {}", value(figures.total_ms)),
+    format!("prompt tokens read already: {}", value(figures.cached_tokens)),
+    format!("from a change to its news, ms: {}", value(figures.change_to_news_ms)),
+  ]
 }

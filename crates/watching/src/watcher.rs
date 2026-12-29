@@ -108,20 +108,28 @@ impl Watcher {
   /// The model `env/pc-live.toml` of the data root names; none where there is no file or it names no model.
   pub fn read(data_root: &Path) -> Result<Option<Self>, String> {
     let secrets = data_root.join("env");
-    let text = match std::fs::read_to_string(secrets.join("pc-live.toml")) {
+
+    Self::read_file(&secrets.join("pc-live.toml"), secrets)
+  }
+
+  /// The model the settings `file` names, its `key_file` under `secrets`; none where there is no file or it names
+  /// no model.
+  pub fn read_file(file: &Path, secrets: PathBuf) -> Result<Option<Self>, String> {
+    let shown = file.display();
+    let text = match std::fs::read_to_string(file) {
       Ok(text) => text,
       Err(why) if why.kind() == ErrorKind::NotFound => return Ok(None),
-      Err(why) => return Err(format!("env/pc-live.toml could not be read: {why}")),
+      Err(why) => return Err(format!("{shown} could not be read: {why}")),
     };
     let settings: Settings =
-      toml::from_str(&text).map_err(|why| format!("env/pc-live.toml does not read: {why}"))?;
+      toml::from_str(&text).map_err(|why| format!("{shown} does not read: {why}"))?;
 
     if settings.model.is_empty() {
       return Ok(None);
     }
 
     if settings.address.is_empty() || settings.key_file.is_empty() {
-      return Err("env/pc-live.toml names a model and no address or key_file".to_owned());
+      return Err(format!("{shown} names a model and no address or key_file"));
     }
 
     let address = settings.address.trim_end_matches('/').to_owned();

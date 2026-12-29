@@ -3,7 +3,9 @@
 
 pub mod canvas;
 pub mod conversation;
+pub mod drawn;
 pub mod news;
+pub mod ready;
 pub mod screen;
 pub mod watcher;
 

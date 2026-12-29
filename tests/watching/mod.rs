@@ -8,7 +8,8 @@ use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 use watching::conversation::{Conversation, PICTURES, turn};
 use watching::news::{News, Taken};
-use watching::screen::{Timing, Watched};
+use watching::ready::{self, TOTAL_MS_MOST};
+use watching::screen::{Figures, Timing, Watched};
 use watching::watcher::Watcher;
 
 use node_check::talk::{Carrier, Talk};
@@ -223,4 +224,37 @@ async fn a_pc_changing_its_engine_is_opened_again_and_watched_on() {
   until("a look on the new call", || model.asked() == 1).await;
 
   assert!(watched.ended().is_none());
+}
+
+#[tokio::test]
+async fn the_ready_check_times_twenty_looks_and_fails_a_model_too_slow() {
+  let model = Model::default();
+  let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+  let base = format!("http://{}", listener.local_addr().unwrap());
+  let routes = model.routes();
+
+  tokio::spawn(async move { axum::serve(listener, routes).await.unwrap() });
+
+  let home = tempfile::tempdir().unwrap();
+
+  Model::settings(home.path(), &base);
+
+  // The stand-in's key file is named from the folder the settings stand in.
+  let settings = home.path().join("env/pc-live.toml");
+  let (lines, verdict) = node_server::cli::watch_ready(&settings, "4").await.unwrap();
+
+  assert_eq!(verdict, Ok(()), "{lines:?}");
+  assert_eq!(model.asked(), 20);
+  assert!(
+    lines.contains(&"looks: 20".to_owned())
+      && lines.contains(&"requests beside it on its node: 3".to_owned())
+  );
+  assert!(node_server::cli::watch_ready(&settings, "../4").await.is_err());
+
+  let slow = Figures {
+    total_ms: Some(TOTAL_MS_MOST + 1),
+    ..Figures::default()
+  };
+
+  assert!(ready::verdict(&slow).is_err());
 }

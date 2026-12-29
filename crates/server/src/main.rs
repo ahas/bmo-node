@@ -7,7 +7,7 @@ use std::sync::Arc;
 use bmo_node_client::NodeClient;
 use clap::{Parser, Subcommand};
 use node_check::Machine;
-use node_server::cli::{NodesArgs, nodes};
+use node_server::cli::{NodesArgs, nodes, watch_ready};
 use node_server::config::Config;
 use node_server::stop::{self, Drained, told_to_stop};
 use node_server::windows_setup::hardware_setup;
@@ -51,6 +51,16 @@ enum Step {
   },
   /// Lists and changes the nodes against the store (docs/nodes.md, 「Registering and changing a node」).
   Node(Box<NodesArgs>),
+  /// Asks the model the settings name about drawn screens and prints what the looks cost, ending 1 where their
+  /// median is too long to switch watching on (docs/api.md, 「The command」).
+  WatchReady {
+    /// The settings file naming the watching model, as env/pc-live.toml does.
+    #[arg(long, value_name = "file")]
+    settings: PathBuf,
+    /// The account whose key the model is asked under.
+    #[arg(long, value_name = "id")]
+    account: String,
+  },
   /// Puts the Windows sensor library and its driver in place on the nodes named, or on every node.
   HardwareSetup {
     /// The nodes to set up; every node where none is named.
@@ -85,6 +95,10 @@ async fn main() -> ExitCode {
       return ExitCode::SUCCESS;
     }
     Step::Mcp { url, token } => return mcp(config.as_ref(), url, token).await,
+    Step::WatchReady {
+      ref settings,
+      ref account,
+    } => return ready(settings, account).await,
     _ => {}
   }
 
@@ -124,9 +138,26 @@ async fn main() -> ExitCode {
     }
     Step::Nouns => unreachable!("the nouns are printed above"),
     Step::Mcp { .. } => unreachable!("the MCP server is served above"),
+    Step::WatchReady { .. } => unreachable!("the watching is checked above"),
   };
 
   match ended {
+    Ok(()) => ExitCode::SUCCESS,
+    Err(why) => {
+      eprintln!("bmo-node: {why}");
+      ExitCode::FAILURE
+    }
+  }
+}
+
+/// The figures of the watching model printed, and the exit 1 where watching is not switched on with them.
+async fn ready(settings: &Path, account: &str) -> ExitCode {
+  let checked = watch_ready(settings, account).await.and_then(|(lines, verdict)| {
+    lines.iter().for_each(|line| println!("{line}"));
+    verdict
+  });
+
+  match checked {
     Ok(()) => ExitCode::SUCCESS,
     Err(why) => {
       eprintln!("bmo-node: {why}");

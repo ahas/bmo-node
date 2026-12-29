@@ -646,6 +646,10 @@ token each callee is configured with (`docs/tools.md`, 「Who may run a command 
 - `drop-callers <name>…`: callers with a token of their own taken out of the configuration and the callers'
   folder (「Settings an earlier install wrote」);
 - `hardware-setup [<node>…]`: the Windows sensor setup (`docs/hardware.md`, 「The Windows side」);
+- `watch-ready --settings <file> --account <id>`: the check made before watching is switched on, which needs no
+  configuration. The model the settings name, as `env/pc-live.toml` does, is asked about 20 drawn screens under
+  the account's key, a `key_file` standing beside the settings file, and the medians of the looks are printed as
+  the `figures` of 「Watchings」. It ends 1 where the whole look's median is over 1,200 ms, or no look was made;
 - `mcp`: the harness plugin's MCP server on standard input and output, calling the service at `--url`
   with the token `--token` or the `BMO_NODE_TOKEN` environment variable gives; with `--config <file>` and
   neither, the address and the token that configuration names.

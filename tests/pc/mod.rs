@@ -4,6 +4,7 @@
 mod desk;
 mod engine;
 mod live;
+mod news;
 mod sight;
 pub mod standing;
 

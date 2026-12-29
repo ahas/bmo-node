@@ -8,11 +8,11 @@ use std::time::Duration;
 use axum::extract::ws::{Message, WebSocket};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use font8x8::UnicodeFonts;
 use image::codecs::jpeg::JpegEncoder;
 use image::{Rgb, RgbImage, imageops};
 use serde_json::{Value, json};
 use tokio::time::{Instant, MissedTickBehavior, interval};
+use watching::drawn::{filled, swayed, written};
 
 const SIZE: [u32; 2] = [1280, 720];
 const PAPER: [i32; 4] = [100, 140, 1180, 640];
@@ -122,6 +122,8 @@ pub struct Outcome {
 pub struct Measured {
   pub task: Task,
   pub number: usize,
+  /// Whether the light sways over the whole screen all the while.
+  pub sways: bool,
   pub outcome: Mutex<Outcome>,
   /// Where the desk's picture at the start and the end is written, to be looked at.
   pub dump: Option<std::path::PathBuf>,
@@ -131,14 +133,6 @@ fn inside(at: [i32; 2], [left, top, right, bottom]: [i32; 4]) -> bool {
   (left..right).contains(&at[0]) && (top..bottom).contains(&at[1])
 }
 
-fn filled(picture: &mut RgbImage, [left, top, right, bottom]: [i32; 4], color: Rgb<u8>) {
-  for y in top.max(0)..bottom.min(SIZE[1] as i32) {
-    for x in left.max(0)..right.min(SIZE[0] as i32) {
-      picture.put_pixel(x as u32, y as u32, color);
-    }
-  }
-}
-
 fn framed(picture: &mut RgbImage, rect: [i32; 4], color: Rgb<u8>, wide: i32) {
   let [left, top, right, bottom] = rect;
 
@@ -146,25 +140,6 @@ fn framed(picture: &mut RgbImage, rect: [i32; 4], color: Rgb<u8>, wide: i32) {
   filled(picture, [left, bottom - wide, right, bottom], color);
   filled(picture, [left, top, left + wide, bottom], color);
   filled(picture, [right - wide, top, right, bottom], color);
-}
-
-fn written(picture: &mut RgbImage, [x, y]: [i32; 2], text: &str, color: Rgb<u8>) {
-  for (at, letter) in text.chars().enumerate() {
-    let Some(glyph) = font8x8::BASIC_FONTS.get(letter) else {
-      continue;
-    };
-
-    for (row, bits) in glyph.iter().enumerate() {
-      for column in 0..8 {
-        if bits & (1 << column) != 0 {
-          let left = x + at as i32 * 16 + column * 2;
-          let top = y + row as i32 * 2;
-
-          filled(picture, [left, top, left + 2, top + 2], color);
-        }
-      }
-    }
-  }
 }
 
 impl Desk {
@@ -271,6 +246,13 @@ impl Desk {
     }
 
     picture
+  }
+
+  /// The screen at `tick`, under swaying light where the run has it.
+  fn shown(&self, run: &Measured, tick: u32) -> RgbImage {
+    let picture = self.render();
+
+    if run.sways { swayed(picture, tick) } else { picture }
   }
 
   fn dot(&mut self, [x, y]: [i32; 2], outcome: &mut Outcome) {
@@ -624,7 +606,7 @@ pub async fn served(mut socket: WebSocket, run: std::sync::Arc<Measured>) {
             };
             let pressed = pressed.map(|at| at.map(|part| part as i32));
 
-            if pressed.is_some_and(|at| sent.stale(&desk.render(), at, judged)) {
+            if pressed.is_some_and(|at| sent.stale(&desk.shown(&run, ticks / 5), at, judged)) {
               let why = "The screen changed there since that picture.";
 
               lines.push(did(id, 0, Some((Some("stale"), why))));
@@ -688,7 +670,7 @@ pub async fn served(mut socket: WebSocket, run: std::sync::Arc<Measured>) {
 
         // Ten pictures a second at most.
         if ticks % 5 == 1
-          && let Some(frame) = sent.next(desk.render(), &desk)
+          && let Some(frame) = sent.next(desk.shown(&run, ticks / 5), &desk)
         {
           lines.push(frame);
         }
