@@ -154,7 +154,6 @@ store = { path = "crates/store", optional = true }
 tokio = { workspace = true, optional = true }
 
 [dev-dependencies]
-font8x8.workspace = true
 image.workspace = true
 bmo-app-attach.workspace = true
 bmo-app-testing.workspace = true

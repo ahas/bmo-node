@@ -632,7 +632,7 @@ token each callee is configured with (`docs/tools.md`, 「Who may run a command 
 
 `bmo-node` followed by:
 
-- `--config <file>`: the configuration every step but `nouns` and `mcp` needs. It may stand before or
+- `--config <file>`: the configuration every step but `nouns`, `mcp` and `watch-ready` needs. It may stand before or
   after the step's words, since `bmo` hands a noun's words on after the noun.
 - `nouns`: prints the nouns the command carries for `bmo` to dispatch, one a line, each marked `home`
   after a tab since both act on the node list the service keeps. It is asked with no configuration and

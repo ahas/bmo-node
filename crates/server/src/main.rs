@@ -21,7 +21,7 @@ use store::Store;
   about = "The node service: the node list, the node checks, the hardware monitor and this machine's standing"
 )]
 struct Cli {
-  /// The configuration file; every step but `nouns` and `mcp` needs one. It may stand before or after the
+  /// The configuration file; every step but `nouns`, `mcp` and `watch-ready` needs one. It may stand before or after the
   /// step's words, since `bmo` hands a noun's words on after the noun.
   #[arg(long, global = true)]
   config: Option<PathBuf>,

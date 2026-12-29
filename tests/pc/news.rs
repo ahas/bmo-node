@@ -14,9 +14,9 @@ use node_check::talk::{Carrier, Talk};
 use serde_json::{Value, json};
 use tokio::time::{Instant, sleep};
 use tokio_util::sync::CancellationToken;
-use watching::drawn::{CHANGES, SIZE, filled, screen, swayed};
+use watching::drawn::{CHANGES, SIZE, filled, label, screen, swayed};
 use watching::ready::TOTAL_MS_MOST;
-use watching::screen::{Timing, Watched};
+use watching::screen::{Figures, Timing, Watched};
 use watching::watcher::Watcher;
 
 use super::live::real_watcher;
@@ -71,22 +71,22 @@ async fn pictured(mut carrier: Carrier, changes: Arc<AtomicUsize>, sways: bool) 
   }
 }
 
-/// How many pieces of news with changes came within `span`.
-async fn told_within(watched: &Watched, span: Duration) -> usize {
+/// The pieces of news with changes that came within `span`.
+async fn told_within(watched: &Watched, span: Duration) -> Vec<String> {
   let until = Instant::now() + span;
-  let mut pieces = 0;
+  let mut pieces = Vec::new();
 
   while Instant::now() < until {
     sleep(Duration::from_millis(100)).await;
     assert_eq!(watched.ended(), None);
-    pieces += usize::from(watched.take("desk").0.is_some_and(|text| text.contains("\nChanges:")));
+    pieces.extend(watched.take("desk").0.filter(|text| text.contains("\nChanges:")));
   }
 
   pieces
 }
 
-/// What one screen came to: the changes told, the pieces of news while nothing changed, the median look.
-async fn run(watcher: Watcher, sways: bool) -> (usize, usize, u64) {
+/// What one screen came to: the changes told, the pieces of news while nothing changed, what the looks cost.
+async fn run(watcher: Watcher, sways: bool) -> (usize, usize, Figures) {
   let key = watcher.key("4").unwrap();
   let (talk, carrier) = Talk::pair();
   let talk = std::sync::Mutex::new(Some(talk));
@@ -107,16 +107,24 @@ async fn run(watcher: Watcher, sways: bool) -> (usize, usize, u64) {
 
   for number in 1..=CHANGES {
     changes.store(number, Ordering::Relaxed);
-    told += usize::from(told_within(&watched, APART).await > 0);
+
+    let news = told_within(&watched, APART).await;
+    // Told only where the news names the box that appeared.
+    let named = label(number).to_lowercase();
+
+    match news.iter().any(|text| text.to_lowercase().contains(&named)) {
+      true => told += 1,
+      false => println!("missed {named}: {news:?}"),
+    }
   }
 
-  let quiet = told_within(&watched, QUIET).await;
-  let total = watched.figures().total_ms.unwrap();
+  let quiet = told_within(&watched, QUIET).await.len();
+  let figures = watched.figures();
 
   watched.end("measured");
   pc.abort();
 
-  (told, quiet, total)
+  (told, quiet, figures)
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -125,7 +133,8 @@ async fn measure_the_news_of_a_still_and_a_swaying_screen() {
   let mut missed = Vec::new();
 
   for (name, sways) in [("still", false), ("swaying", true)] {
-    let (told, quiet, total) = run(real_watcher(), sways).await;
+    let (told, quiet, figures) = run(real_watcher(), sways).await;
+    let total = figures.total_ms.unwrap();
     let minutes = QUIET.as_secs() / 60;
 
     println!(

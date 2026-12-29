@@ -41,6 +41,11 @@ pub fn written(picture: &mut RgbImage, [x, y]: [i32; 2], text: &str, color: Rgb<
   }
 }
 
+/// The words on the box the change `number`, counted from 1, adds.
+pub fn label(number: usize) -> String {
+  format!("{} {number}", WORDS[(number - 1) % WORDS.len()])
+}
+
 /// The screen after `changes` changes: each adds a labelled box, coloured and lettered by its number.
 pub fn screen(changes: usize) -> RgbImage {
   let mut picture = RgbImage::from_pixel(SIZE[0], SIZE[1], Rgb([40, 90, 150]));
@@ -51,10 +56,8 @@ pub fn screen(changes: usize) -> RgbImage {
   for number in 0..changes.min(CHANGES) {
     let [column, row] = [number % COLUMNS, number / COLUMNS].map(|part| part as i32);
     let [left, top] = [120 + column * 212, 120 + row * 132];
-    let label = format!("{} {}", WORDS[number % WORDS.len()], number + 1);
-
     filled(&mut picture, [left, top, left + 180, top + 100], COLORS[number % COLORS.len()]);
-    written(&mut picture, [left + 16, top + 42], &label, Rgb([255, 255, 255]));
+    written(&mut picture, [left + 16, top + 42], &label(number + 1), Rgb([255, 255, 255]));
   }
 
   picture
