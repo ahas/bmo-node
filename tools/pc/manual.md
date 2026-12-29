@@ -74,9 +74,10 @@ is its middle, as `x` and `y` to click. A window that reports controls is not se
 
 ## Watching the screen
 
-Add `live: {"goal": …, "seconds": …}` to have the screen watched and worked without you between the looks: a model
-of the platform sees the screen about once a second and moves the mouse and keyboard toward `goal`, while you wait
-for one answer. `actions` are done first, as always, and choose the window.
+Add `live: {"goal": …, "seconds": …}` to have the screen watched and worked without you between the looks: a model of
+the platform sees the screen, about once a second where its cards are free and many seconds apart where they are
+busy, and moves the mouse and keyboard toward `goal`, while you wait for one answer. `actions` are done first, as
+always, and choose the window.
 
 - **Use it** for drawing, for dragging and for a run of inputs where each follows what the screen then shows.
   **Do not use it** to read a screen, for one or two clicks, or where you can name the controls: the actions alone
@@ -87,6 +88,8 @@ for one answer. `actions` are done first, as always, and choose the window.
   still for three seconds, and their first touch ends it.
 - **The model sees the whole monitor** of the chosen window, other windows on it among them. Nothing of it is
   stored. Do not watch over something the person would not show.
+- **Slow looks cannot steer a hand.** `took.live.lookMs` says how long one took; past a few seconds, use the actions
+  alone.
 - **It can be wrong.** `notes` says why it ended (`done`, `stuck: …`, a refusal, the time) and what was ordered
   last; `took.live` counts it. Look at the answer's picture before saying the goal is reached.
 - Where this platform names no watching model, or the PC's program is an older one, the actions are done and
