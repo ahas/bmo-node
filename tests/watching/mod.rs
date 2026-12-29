@@ -1,0 +1,179 @@
+//! A watched screen (docs/api.md, 「Watchings」): the conversation the model is asked in, the news kept of its
+//! answers, and the loop between a stand-in PC and a stand-in model.
+
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use tokio::net::TcpListener;
+use tokio_util::sync::CancellationToken;
+use watching::conversation::{Conversation, PICTURES};
+use watching::news::{News, Taken};
+use watching::screen::{Timing, Watched};
+use watching::watcher::Watcher;
+
+use node_check::talk::{Carrier, Talk};
+
+use crate::support::watch::{Model, frame, until};
+
+fn pictured(message: &Value) -> Option<&str> {
+  message["content"][0]["image_url"]["url"]
+    .as_str()?
+    .strip_prefix("data:image/jpeg;base64,")
+}
+
+#[test]
+fn each_request_keeps_what_the_last_one_sent_until_the_conversation_starts_over_from_its_last_picture() {
+  let mut conversation = Conversation::default();
+  let mut before = conversation.asking("p1", "");
+
+  conversation.answered("p1".to_owned(), "a room\nwith a door");
+
+  for number in 2..=PICTURES {
+    let asked = conversation.asking(&format!("p{number}"), "a room");
+
+    assert_eq!(asked[..before.len()], before[..], "{number}");
+    conversation.answered(format!("p{number}"), "same");
+    before = asked;
+  }
+
+  let over = conversation.asking("new", "the door is open");
+
+  assert_eq!(over[0], before[0]);
+  assert_eq!(over.len(), 4);
+  assert_eq!(pictured(&over[1]), Some(format!("p{PICTURES}").as_str()));
+  assert_eq!(over[2], json!({ "role": "assistant", "content": "the door is open" }));
+  assert_eq!(pictured(&over[3]), Some("new"));
+}
+
+#[test]
+fn the_first_answer_is_the_state_and_each_change_is_told_once() {
+  let mut news = News::default();
+
+  news.heard("a chat window\nan empty box", Taken::now());
+
+  let first = news.take("desk", true, None).unwrap();
+
+  assert!(first.text.contains("\nNow: a chat window; an empty box") && !first.text.contains("Changes:"));
+  assert!(first.changed.is_empty());
+
+  for answer in [
+    "same",
+    "a line said hello\nnow: the box holds hello",
+    "a line said hello\nnow: other words",
+  ] {
+    news.heard(answer, Taken::now());
+  }
+
+  let second = news.take("desk", true, None).unwrap();
+
+  assert_eq!(second.changed.len(), 1, "{}", second.text);
+  assert!(second.text.contains("\nNow: the box holds hello\nChanges:\n- "), "{}", second.text);
+  assert!(news.take("desk", true, None).is_none());
+
+  news.heard("same", Taken::now());
+
+  assert!(news.take("desk", true, None).is_none());
+}
+
+fn timing() -> Timing {
+  Timing {
+    seen: Duration::from_millis(20),
+    look: Duration::from_secs(10),
+    pause: Duration::from_millis(10),
+    lapse: Duration::from_secs(600),
+    hold: Duration::from_millis(100),
+    last: Duration::from_millis(100),
+  }
+}
+
+/// A watching run against `model`, and the PC's end of its call.
+async fn watching(model: &Model, timing: Timing) -> (std::sync::Arc<Watched>, Carrier, tempfile::TempDir) {
+  let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+  let base = format!("http://{}", listener.local_addr().unwrap());
+  let routes = model.routes();
+
+  tokio::spawn(async move { axum::serve(listener, routes).await.unwrap() });
+
+  let home = tempfile::tempdir().unwrap();
+
+  Model::settings(home.path(), &base);
+
+  let watcher = Watcher::read(home.path()).unwrap().unwrap();
+  let key = watcher.key("4").unwrap();
+  let (talk, carrier) = Talk::pair();
+  let talk = std::sync::Mutex::new(Some(talk));
+  let watched = Watched::new(CancellationToken::new());
+  let open = Box::new(move || {
+    let talk = talk.lock().unwrap().take().ok_or_else(|| "opened already".to_owned());
+
+    Box::pin(async move { talk }) as _
+  });
+
+  tokio::spawn(watched.clone().run(open, watcher, key, timing));
+
+  (watched, carrier, home)
+}
+
+async fn said(carrier: &mut Carrier) -> Value {
+  let line = tokio::time::timeout(crate::support::ssh::PATIENCE, carrier.said.recv())
+    .await
+    .unwrap()
+    .unwrap();
+
+  serde_json::from_str(&line).unwrap()
+}
+
+#[tokio::test]
+async fn the_pc_is_told_the_watching_goes_on_while_the_model_has_not_answered() {
+  let model = Model::default();
+  model.answers.lock().unwrap().push_back(None);
+
+  let (_watched, mut carrier, _home) = watching(&model, timing()).await;
+
+  carrier.heard.send(Ok(frame(1))).unwrap();
+
+  for _ in 0..3 {
+    assert_eq!(said(&mut carrier).await, json!({ "live": "seen", "frame": 1 }));
+  }
+
+  carrier.heard.send(Ok(frame(2))).unwrap();
+  until("the second picture acknowledged", || {
+    carrier.said.try_recv().is_ok_and(|line| line.contains("\"frame\":2"))
+  })
+  .await;
+
+  // One look at a time: the second picture waits for the first's answer.
+  assert_eq!(model.asked(), 1);
+}
+
+#[tokio::test]
+async fn a_failed_look_is_made_again_and_three_running_end_the_watching_with_why() {
+  let model = Model::default();
+
+  for _ in 0..3 {
+    model.lay("");
+  }
+
+  let (watched, carrier, _home) = watching(&model, timing()).await;
+
+  carrier.heard.send(Ok(frame(1))).unwrap();
+  until("the watching ended", || watched.ended().is_some()).await;
+
+  assert!(watched.ended().unwrap().contains("failed 3 times running"));
+  assert_eq!(model.asked(), 3);
+}
+
+#[tokio::test]
+async fn the_pcs_own_word_of_an_end_ends_the_watching_with_it() {
+  let model = Model::default();
+  let (watched, carrier, _home) = watching(&model, timing()).await;
+
+  carrier
+    .heard
+    .send(Ok(r#"{"ok":false,"code":"locked","message":"the screen is locked"}"#.to_owned()))
+    .unwrap();
+  until("the watching ended", || watched.ended().is_some()).await;
+
+  assert_eq!(watched.ended().as_deref(), Some("the screen is locked"));
+  assert!(!watched.pictured());
+}

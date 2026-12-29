@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 use store::nodes::SshLogin;
 
 use super::support::{
-  HUB_TOKEN, RELATIONS_TOKEN, Read, Stood, TOKEN, bearer, holds_to_contract, stand_with_hub_node,
+  HUB_TOKEN, RELATIONS_TOKEN, Read, Stand, Stood, TOKEN, bearer, holds_to_contract, stand_with_hub_node,
 };
 use crate::support::sse::frame;
 
@@ -190,7 +190,8 @@ async fn stand() -> Moved {
     .route("/upload", post(upload))
     .route("/download", post(download))
     .with_state(asked.clone());
-  let (stood, keys) = stand_with_hub_node(hub, asked.reads.clone(), [TESTER, OTHER], NODE).await;
+  let (stood, keys) =
+    stand_with_hub_node(Stand::default(), hub, asked.reads.clone(), [TESTER, OTHER], NODE).await;
 
   Moved {
     stood,

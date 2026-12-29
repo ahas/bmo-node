@@ -13,7 +13,9 @@ use node_check::hub_stream::{self, AnswerLine, Unanswered};
 use node_check::rows::{DEFAULT_SSH_PORT, Hub, SshTarget};
 use node_check::talk::{Carrier, Talk, is_last};
 
-use crate::{PORT, millis};
+use watching::PORT;
+
+use crate::millis;
 
 /// What the node service may take before a request is on its way, beside the wait for its answer: the login and the
 /// relay's start.

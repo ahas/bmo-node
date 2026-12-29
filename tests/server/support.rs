@@ -30,6 +30,7 @@ use serde_json::{Value, json};
 use store::Store;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
+use watching::screen::Timing;
 
 use crate::support::proc::fake_proc;
 
@@ -123,6 +124,8 @@ pub struct Stand {
   pub callers: Vec<Caller>,
   /// The account service asked whether an account owns a node, for a run or a file transfer.
   pub relations: Option<Relations>,
+  /// How the service's watchings are timed.
+  pub watching: Timing,
 }
 
 impl Default for Stand {
@@ -135,6 +138,7 @@ impl Default for Stand {
       drain: DRAIN,
       callers: Vec::new(),
       relations: None,
+      watching: Timing::default(),
     }
   }
 }
@@ -163,6 +167,7 @@ impl Stand {
     std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755)).unwrap();
     service.machine = node_check::Machine::new(&ssh, dir.path());
     service.road = self.road;
+    service.watchings.timing = self.watching;
     service.here = ThisMachine::new(Some("host-a".into()), vec!["192.0.2.84".parse().unwrap()]);
     service.proc_root = dir.path().join("proc");
     fake_proc(&service.proc_root, 74.0, 24, 2_097_152, 25.0, 0);
@@ -424,6 +429,7 @@ async fn subjects(body: axum::Json<Value>) -> Response {
 /// hub node `node` letting the first caller on. Each relation check is kept in `reads`. The folder holds the
 /// relation check's token file, read for each call, so it is held as long as the service is.
 pub async fn stand_with_hub_node(
+  stand: Stand,
   hub: Router,
   reads: Arc<Mutex<Vec<Read>>>,
   callers: [(&str, &str); 2],
@@ -459,7 +465,7 @@ pub async fn stand_with_hub_node(
       token_file: relations_token,
       key: None,
     }),
-    ..Stand::default()
+    ..stand
   }
   .up()
   .await;

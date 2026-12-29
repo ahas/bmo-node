@@ -9,6 +9,7 @@ mod machines;
 mod nodes;
 mod runs;
 mod stream;
+mod watchings;
 
 use std::sync::Arc;
 
@@ -59,6 +60,10 @@ pub fn router(service: Arc<Service>) -> Router {
     .route("/nodes/{nodeName}/control", post(control::request))
     .route("/nodes/{nodeName}/control/live", post(control::live))
     .route("/nodes/{nodeName}/control/live/{talk}", post(control::say))
+    .route("/nodes/{nodeName}/watchings", post(watchings::open))
+    .route("/nodes/{nodeName}/watchings/{controller}", delete(watchings::close))
+    .route("/nodes/{nodeName}/watchings/{controller}/news", get(watchings::news))
+    .route("/watchings", get(watchings::list))
     .route(RUNS, post(runs::run))
     .route(FILE, post(files::upload).get(files::download))
     .route("/node-checks", post(nodes::check))

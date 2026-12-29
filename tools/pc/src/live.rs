@@ -13,10 +13,10 @@ use serde_json::{Map, Value, json};
 use tokio::sync::mpsc;
 use tokio::time::{Instant, MissedTickBehavior, interval};
 
-use crate::canvas::{Canvas, Patch};
 use crate::millis;
 use crate::orders::{self, Order, TOLD};
-use crate::watcher::{Look, Watcher};
+use watching::canvas::{Canvas, Patch};
+use watching::watcher::{Look, Watcher};
 
 /// The most looks under way at once.
 const LOOKS_MOST: usize = 2;

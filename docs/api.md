@@ -279,6 +279,49 @@ hub's own transfer relayed: the service holds no file, no part of one, and no re
 - **A transfer that breaks after its first byte cannot change its answer.** The caller sees the body end
   short of the length it declared, and the service holds nothing of what came.
 
+## Watchings
+
+A watching keeps the screen of a node's PC coming to the service, asks this deployment's model what changed and
+hands each piece of news over once. It is held in the service's memory, one for each controller on each node.
+
+| Route | Takes | Answers |
+|---|---|---|
+| `POST /nodes/{nodeName}/watchings` | `controller` (`key`, `label`, `role`: `supervisor` or `worker`), `account`, an account's id, and `engine?` | `watching`, and `why` where the watching is set up and could not begin. It begins a watching or goes on with the standing one, and is said at each use of the PC |
+| `GET /nodes/{nodeName}/watchings/{controller}/news` | query `next?` | `watching`, `text`, null where nothing is new, and `figures?`. With `next` it answers once news has waited ten seconds to be taken, or the watching has ended |
+| `DELETE /nodes/{nodeName}/watchings/{controller}` | | the watching ended, and the news it left untold |
+| `GET /watchings` | query `controller` | `items`, the `node` of each watching of that controller |
+
+- **The PC is reached over the node's own road:** the hub's stream for a hub node, the login kept to it for an ssh
+  node whose login answers in PowerShell. The first line is a request of no actions with
+  `live: {width: 1280, picturesOnly: true}` and no `seconds`, so a PC too old to send pictures alone refuses it and
+  lends its mouse to nobody. Each picture is acknowledged as it comes and every three seconds after. A PC whose
+  control engine is being replaced is opened again, three times running at most.
+- **The model** is the one `env/pc-live.toml` of the data root names (`docs/tools.md`, 「Watching the screen」), asked
+  under the account's key, one request at a time and only once a new picture has come. With no file or no model
+  nothing is watched. Each request carries `x-bmo-watch`.
+- **It is asked in one conversation,** an instruction that stays as it is, then each picture and its answer, so the
+  model server reads only the new picture. After ten pictures it starts over from the last picture and the screen
+  as it stands.
+- **The news** is `PC:`, `Last seen:` with the seconds since, `Now:` where how the screen stands is new, and
+  `Changes:`, one line each with the time of the picture that showed it, the oldest first. The first answer is how
+  the screen stands and no change; an answer that says the same words as the last change says nothing. At most 40
+  changes are held untold, the oldest left out.
+- **`figures`** are the medians of the latest looks: `waitedMs` and `beside`, the model gateway's line and the
+  requests on the model node beside it, `firstMs`, `totalMs`, `cachedTokens`, the prompt the model server had
+  read already, and `changeToNewsMs`, from a changed picture to its news handed over.
+
+No length of time ends a watching. It ends, and its news says why, at:
+
+- `DELETE`, when the PC work is done;
+- the PC's person cutting it off, the screen locking, or the PC closing the call;
+- a stop of the service, which holds watchings in memory alone;
+- 30 minutes with no `POST`: a watching forgotten would go on taking pictures of a person's screen and keep one of
+  the model's nodes to itself;
+- the third `next` answer with news running with no `POST` between: a caller woken again and again that never
+  touches the PC has stopped working it;
+- three looks running that fail or come cut off, each given 30 seconds: a watching whose model does not answer
+  would tell nothing while the screen is taken.
+
 ## Node checks
 
 | Method and path | Sends | Answers |
@@ -525,7 +568,8 @@ The install writes `env/node.toml` only where it does not stand, so an install m
   a refusal once. With no account service configured it declares nothing and takes the tokens alone.
 - **A bearer that is no token is a key.** The account service says which unit it belongs to and whether the unit holds
   the relation the route asks, `viewer` for a read and `editor` for any other method, on the object of the route's
-  kind: `node/list:nodes` for the nodes, the checks and the hubs, `node/node:<name>` for a node's target and its PC's control, the kept calls among it,
+  kind: `node/list:nodes` for the nodes, the checks and the hubs, `node/node:<name>` for a node's target, its PC's control, the kept calls among it, and its watchings, whose news
+  asks `editor` though it is read with `GET`, since it is what stands on a person's screen and is told once,
   `node/machine:<name>` for a machine, `node/stream:events` and `node/health:root`; `node/door:tunnel` is the
   tunnel door's (`docs/llm-bridge.md`). A key that holds nothing, or
   that no unit owns, is `forbidden`; an account service that does not answer is `upstream-failed`.
@@ -542,7 +586,7 @@ The install writes `env/node.toml` only where it does not stand, so an install m
 
 ## Calls the node service makes
 
-The node service names no other unit. It reaches the machines themselves, and one address its configuration
+The node service names no other unit. It reaches the machines themselves, and the addresses its configuration
 gives:
 
 - **an ssh node** through OpenSSH, with the policy's options (`docs/nodes.md`);
@@ -551,6 +595,8 @@ gives:
   `POST /exec?agent=<agent>` to run a command on an agent's machine, a run's among them, and
   `POST /upload?agent=<agent>` and `POST /download?agent=<agent>` to move one file's bytes on it, a file
   transfer's among them;
+- **the model gateway,** the address `env/pc-live.toml` names, for a watching: `POST /chat/completions` under the
+  account's key (「Watchings」);
 - **the account service,** for a run or a file transfer: a `POST /relations/subjects` of `owner` on the node's
   object, read first so a node nobody owns is refused, then a `POST /relations/checks` at the base address
   `[relations]` names, with its token and, where the data root holds `env/identity/node.token`, this service's key

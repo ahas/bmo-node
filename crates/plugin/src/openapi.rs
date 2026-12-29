@@ -17,6 +17,9 @@ use bmo_node_client::nodes::{
   NodeCheck, NodeCheckAsk, NodeKey, NodePage, NodeRemoveQuery, NodesQuery, Target,
 };
 use bmo_node_client::runs::{Run, RunAsk};
+use bmo_node_client::watchings::{
+  WatchingAsk, WatchingNews, WatchingNewsQuery, WatchingState, Watchings, WatchingsQuery,
+};
 use bmo_node_client::{ErrorCode, WireError};
 use schemars::generate::{Contract, SchemaGenerator};
 use schemars::{JsonSchema, Schema};
@@ -95,6 +98,7 @@ pub fn openapi() -> Value {
       { "name": "events", "description": "The one event stream: nodes, machines and hardware readings." },
       { "name": "nodes", "description": "The machines reachable from here, and how to reach each." },
       { "name": "node-checks", "description": "Checking whether nodes answer, now." },
+      { "name": "watchings", "description": "The screens of PCs watched, and what changed on them." },
       { "name": "hubs", "description": "The hubs hub nodes are reached through." },
       { "name": "machines", "description": "Every machine's hardware, read live and kept for a month." },
     ],
@@ -334,6 +338,7 @@ fn routes(generator: &mut SchemaGenerator) -> Vec<Route> {
 
   const NODE: &str = "The node's name.";
   const HUB: &str = "The hub's id.";
+  const CONTROLLER: &str = "The controller's key, as the PC is told of it.";
   const MACHINE: &str = "`local` for the service's own machine, a node's name for a node.";
 
   vec![
@@ -440,6 +445,51 @@ fn routes(generator: &mut SchemaGenerator) -> Vec<Route> {
     .at::<String>(generator, "talk", "The call's number, from the `x-control-talk` header.")
     .body::<ControlLine>(generator)
     .refuses(&[NotFound, BadField]),
+    Route::new(
+      "post",
+      "/nodes/{nodeName}/watchings",
+      "watchings",
+      "createNodesWatchings",
+      "Begin watching the screen of this node's PC for a controller, or go on with the standing watching, which \
+       each use of the PC does. `watching` is false where no model is set up to watch with, or `why` it could not \
+       begin.",
+      read::<WatchingState>(generator),
+    )
+    .at::<String>(generator, "nodeName", NODE)
+    .body::<WatchingAsk>(generator)
+    .refuses(&[NotFound, Incomplete, BadField]),
+    Route::new(
+      "get",
+      "/nodes/{nodeName}/watchings/{controller}/news",
+      "watchings",
+      "getNodesWatchingsNews",
+      "What is new on a watched screen, each piece handed over once; with `next`, answered once news has waited \
+       to be taken or the watching has ended.",
+      read::<WatchingNews>(generator),
+    )
+    .at::<String>(generator, "nodeName", NODE)
+    .at::<String>(generator, "controller", CONTROLLER)
+    .query::<WatchingNewsQuery>(generator)
+    .refuses(&[NotFound]),
+    Route::new(
+      "delete",
+      "/nodes/{nodeName}/watchings/{controller}",
+      "watchings",
+      "deleteNodesWatching",
+      "End a watching, answered with the news it left untold.",
+      read::<WatchingNews>(generator),
+    )
+    .at::<String>(generator, "nodeName", NODE)
+    .at::<String>(generator, "controller", CONTROLLER),
+    Route::new(
+      "get",
+      "/watchings",
+      "watchings",
+      "listWatchings",
+      "The nodes a controller has a watching on.",
+      read::<Watchings>(generator),
+    )
+    .query::<WatchingsQuery>(generator),
     Route::new(
       "post",
       "/nodes/{nodeName}/runs",

@@ -45,6 +45,7 @@ subtle.workspace = true
 sysinfo.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
+watching = { path = "../watching" }
 # The `[relations]` table a settle adds is written by the parser's own writer.
 toml = { workspace = true, features = ["display"] }
 toml_edit.workspace = true

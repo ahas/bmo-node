@@ -1637,6 +1637,7 @@ dependencies = [
  "tokio-tungstenite",
  "tokio-util",
  "toml 0.8.23",
+ "watching",
 ]
 
 [[package]]
@@ -1691,6 +1692,7 @@ dependencies = [
  "tokio-util",
  "toml 0.8.23",
  "toml_edit",
+ "watching",
 ]
 
 [[package]]
@@ -1875,7 +1877,6 @@ dependencies = [
  "bmo-node-client",
  "futures-util",
  "getrandom 0.3.4",
- "image",
  "node-check",
  "node-exec-tool",
  "node-server",
@@ -1884,9 +1885,8 @@ dependencies = [
  "serde_json",
  "sha2",
  "shlex",
- "sse-stream",
  "tokio",
- "toml 0.8.23",
+ "watching",
 ]
 
 [[package]]
@@ -3261,6 +3261,25 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
+]
+
+[[package]]
+name = "watching"
+version = "0.0.0"
+dependencies = [
+ "base64 0.22.1",
+ "bmo-app-transport",
+ "chrono",
+ "futures-util",
+ "image",
+ "node-check",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sse-stream",
+ "tokio",
+ "tokio-util",
+ "toml 0.8.23",
 ]
 
 [[package]]

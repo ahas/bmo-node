@@ -299,6 +299,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/nodes/{nodeName}/watchings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Begin watching the screen of this node's PC for a controller, or go on with the standing watching, which each use of the PC does. `watching` is false where no model is set up to watch with, or `why` it could not begin. */
+        post: operations["createNodesWatchings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/nodes/{nodeName}/watchings/{controller}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** End a watching, answered with the news it left untold. */
+        delete: operations["deleteNodesWatching"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/nodes/{nodeName}/watchings/{controller}/news": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What is new on a watched screen, each piece handed over once; with `next`, answered once news has waited to be taken or the watching has ended. */
+        get: operations["getNodesWatchingsNews"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/watchings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The nodes a controller has a watching on. */
+        get: operations["listWatchings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -380,6 +448,11 @@ export interface components {
             /** @description One line, with no line end of its own. */
             line: string;
         };
+        /**
+         * @description Whether a controller of a PC is a supervisor or a job.
+         * @enum {string}
+         */
+        ControllerRole: "supervisor" | "worker";
         CoreView: {
             /** Format: double */
             celsius: number | null;
@@ -1167,6 +1240,83 @@ export interface components {
             totalKb: number;
             /** Format: double */
             usedKb: number;
+        };
+        /** @description A watching to open, or the standing one to go on with, said at each use of the PC. */
+        WatchingAsk: {
+            /** @description The account the PC is worked for, under whose key the model is asked. */
+            account: string;
+            controller: components["schemas"]["WatchingController"];
+            /** @description The version of the control engine wanted on the PC, where a hub told one. */
+            engine?: string | null;
+        };
+        /** @description Who works a PC, as the PC is told of it. */
+        WatchingController: {
+            key: string;
+            label: string;
+            role: components["schemas"]["ControllerRole"];
+        };
+        /**
+         * @description The medians of what the looks of a watching cost, in milliseconds but for `beside` and `cachedTokens`; a part
+         *     never told is absent.
+         */
+        WatchingFigures: {
+            /**
+             * Format: uint64
+             * @description How many requests its model node ran beside it.
+             */
+            beside: number | null;
+            /**
+             * Format: uint64
+             * @description The prompt's tokens the model server had read already.
+             */
+            cachedTokens: number | null;
+            /**
+             * Format: uint64
+             * @description From the picture that showed a change to the news of it being handed over.
+             */
+            changeToNewsMs: number | null;
+            /**
+             * Format: uint64
+             * @description From asking to the first words of the answer.
+             */
+            firstMs: number | null;
+            /**
+             * Format: uint64
+             * @description How many looks had a whole answer.
+             */
+            looks: number;
+            /**
+             * Format: uint64
+             * @description From asking to the whole answer.
+             */
+            totalMs: number | null;
+            /**
+             * Format: uint64
+             * @description How long a look waited in the model gateway's line.
+             */
+            waitedMs: number | null;
+        };
+        /** @description News of a watched screen, each piece handed over once. */
+        WatchingNews: {
+            figures?: components["schemas"]["WatchingFigures"] | null;
+            /** @description What is new, none where nothing is. */
+            text: string | null;
+            /** @description Whether the watching goes on. */
+            watching: boolean;
+        };
+        /** @description One node a controller has a watching on. */
+        WatchingOn: {
+            node: string;
+        };
+        /** @description Whether the screen is watched now. */
+        WatchingState: {
+            watching: boolean;
+            /** @description Why it is not, where watching is set up and could not begin. */
+            why?: string | null;
+        };
+        /** @description The watchings of one controller. */
+        Watchings: {
+            items: components["schemas"]["WatchingOn"][];
         };
         /** @description Package power over the sample in watts, or `denied` where the account may not read the counter. */
         Watts: number | "denied";
@@ -2115,6 +2265,142 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             422: components["responses"]["Incomplete"];
+            500: components["responses"]["Failed"];
+            502: components["responses"]["UpstreamFailed"];
+        };
+    };
+    createNodesWatchings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The node's name. */
+                nodeName: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WatchingAsk"];
+            };
+        };
+        responses: {
+            /** @description Begin watching the screen of this node's PC for a controller, or go on with the standing watching, which each use of the PC does. `watching` is false where no model is set up to watch with, or `why` it could not begin. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchingState"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /**
+             * @description - `incomplete`: the node's row lacks a field its connection type needs
+             *     - `bad-field`: a field is out of range, of the other connection type, or names nothing listed; the error names it
+             */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            500: components["responses"]["Failed"];
+            502: components["responses"]["UpstreamFailed"];
+        };
+    };
+    deleteNodesWatching: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The node's name. */
+                nodeName: string;
+                /** @description The controller's key, as the PC is told of it. */
+                controller: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description End a watching, answered with the news it left untold. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchingNews"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["Failed"];
+            502: components["responses"]["UpstreamFailed"];
+        };
+    };
+    getNodesWatchingsNews: {
+        parameters: {
+            query: {
+                /** @description Answer once news has waited long enough or the watching ends, not at once. */
+                next: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description The node's name. */
+                nodeName: string;
+                /** @description The controller's key, as the PC is told of it. */
+                controller: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What is new on a watched screen, each piece handed over once; with `next`, answered once news has waited to be taken or the watching has ended. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchingNews"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["Failed"];
+            502: components["responses"]["UpstreamFailed"];
+        };
+    };
+    listWatchings: {
+        parameters: {
+            query: {
+                /** @description The controller's key. */
+                controller: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The nodes a controller has a watching on. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Watchings"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             500: components["responses"]["Failed"];
             502: components["responses"]["UpstreamFailed"];
         };

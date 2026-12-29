@@ -46,7 +46,9 @@ pub struct Asked {
 /// `editor`, on the node list for the nodes, the checks and the hubs, on the node itself for its login and its PC, on the machine
 /// for the hardware, and on the one object each of health and events stands as.
 pub fn asked(method: &Method, route: &str, path: &str) -> Asked {
-  let relation = if method == Method::GET || method == Method::HEAD { "viewer" } else { "editor" };
+  // A watching's news is what stands on a person's screen and is told once, so reading it is no viewing.
+  let read = (method == Method::GET || method == Method::HEAD) && !route.ends_with("/news");
+  let relation = if read { "viewer" } else { "editor" };
   let name = path.trim_matches('/').split('/').nth(1).map(decoded);
   let object = match route {
     "/health" => format!("{NAMESPACE}/health:root"),
@@ -54,7 +56,10 @@ pub fn asked(method: &Method, route: &str, path: &str) -> Asked {
     "/nodes/{nodeName}/target"
     | "/nodes/{nodeName}/control"
     | "/nodes/{nodeName}/control/live"
-    | "/nodes/{nodeName}/control/live/{talk}" => own_node_object(name.as_deref().unwrap_or("*")),
+    | "/nodes/{nodeName}/control/live/{talk}"
+    | "/nodes/{nodeName}/watchings"
+    | "/nodes/{nodeName}/watchings/{controller}"
+    | "/nodes/{nodeName}/watchings/{controller}/news" => own_node_object(name.as_deref().unwrap_or("*")),
     "/machines" => format!("{NAMESPACE}/machine:*"),
     route if route.starts_with("/machines/") => {
       format!("{NAMESPACE}/machine:{}", name.as_deref().unwrap_or("*"))

@@ -20,7 +20,7 @@ use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 use store::nodes::SshLogin;
 
-use super::support::{HUB_TOKEN, RELATIONS_TOKEN, Read, Stood, TOKEN, bearer, stand_with_hub_node};
+use super::support::{HUB_TOKEN, RELATIONS_TOKEN, Read, Stand, Stood, TOKEN, bearer, stand_with_hub_node};
 use crate::support::sse::frame;
 
 const GRANTED: (&str, &str) = ("desk-driver", "desk-driver-token");
@@ -72,7 +72,8 @@ struct Ran {
 async fn stand() -> Ran {
   let asked = Asked::default();
   let hub = Router::new().route("/exec", post(exec)).with_state(asked.clone());
-  let (stood, keys) = stand_with_hub_node(hub, asked.reads.clone(), [GRANTED, OTHER], AGENT).await;
+  let (stood, keys) =
+    stand_with_hub_node(Stand::default(), hub, asked.reads.clone(), [GRANTED, OTHER], AGENT).await;
 
   Ran {
     stood,

@@ -19,6 +19,7 @@ pub mod settle;
 pub mod stop;
 pub mod this_machine;
 pub mod views;
+pub mod watchings;
 pub mod windows_setup;
 
 use std::collections::{BTreeMap, HashMap};
@@ -44,6 +45,7 @@ use crate::events::Events;
 use crate::keys::Keys;
 use crate::relations::Relations;
 use crate::this_machine::ThisMachine;
+use crate::watchings::Watchings;
 
 /// A reading taken once, with when it was taken in milliseconds, kept for one period and joined while it
 /// is under way.
@@ -81,6 +83,8 @@ pub struct Service {
   pub held: Held,
   /// The calls kept open to PCs, each by its node and its number.
   talks: Mutex<HashMap<(String, String), Voice>>,
+  /// The screens of PCs watched now.
+  pub watchings: Watchings,
   pub here: ThisMachine,
   pub events: Events,
   /// Cancelled once the service is told to stop, which ends every event stream (docs/api.md, 「Stopping」).
@@ -122,6 +126,7 @@ impl Service {
       road: Hands::default().stream,
       held: Held::default(),
       talks: Mutex::default(),
+      watchings: Watchings::default(),
       store,
       token: token.into(),
       data_root,

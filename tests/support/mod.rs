@@ -5,3 +5,4 @@ pub mod proc;
 pub mod refusal;
 pub mod sse;
 pub mod ssh;
+pub mod watch;

@@ -20,3 +20,4 @@ mod server;
 mod store;
 mod tool_fallback;
 mod tool_keys;
+mod watching;

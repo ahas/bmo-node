@@ -350,6 +350,14 @@
         ],
         "type": "object"
       },
+      "ControllerRole": {
+        "description": "Whether a controller of a PC is a supervisor or a job.",
+        "enum": [
+          "supervisor",
+          "worker"
+        ],
+        "type": "string"
+      },
       "CoreView": {
         "properties": {
           "celsius": {
@@ -2774,6 +2782,202 @@
         ],
         "type": "object"
       },
+      "WatchingAsk": {
+        "description": "A watching to open, or the standing one to go on with, said at each use of the PC.",
+        "properties": {
+          "account": {
+            "description": "The account the PC is worked for, under whose key the model is asked.",
+            "type": "string"
+          },
+          "controller": {
+            "$ref": "#/components/schemas/WatchingController"
+          },
+          "engine": {
+            "description": "The version of the control engine wanted on the PC, where a hub told one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "controller",
+          "account"
+        ],
+        "type": "object"
+      },
+      "WatchingController": {
+        "description": "Who works a PC, as the PC is told of it.",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/ControllerRole"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "role"
+        ],
+        "type": "object"
+      },
+      "WatchingFigures": {
+        "description": "The medians of what the looks of a watching cost, in milliseconds but for `beside` and `cachedTokens`; a part\nnever told is absent.",
+        "properties": {
+          "beside": {
+            "description": "How many requests its model node ran beside it.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "cachedTokens": {
+            "description": "The prompt's tokens the model server had read already.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "changeToNewsMs": {
+            "description": "From the picture that showed a change to the news of it being handed over.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "firstMs": {
+            "description": "From asking to the first words of the answer.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "looks": {
+            "description": "How many looks had a whole answer.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "totalMs": {
+            "description": "From asking to the whole answer.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "waitedMs": {
+            "description": "How long a look waited in the model gateway's line.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "looks",
+          "waitedMs",
+          "beside",
+          "firstMs",
+          "totalMs",
+          "cachedTokens",
+          "changeToNewsMs"
+        ],
+        "type": "object"
+      },
+      "WatchingNews": {
+        "description": "News of a watched screen, each piece handed over once.",
+        "properties": {
+          "figures": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WatchingFigures"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "text": {
+            "description": "What is new, none where nothing is.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "watching": {
+            "description": "Whether the watching goes on.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "watching",
+          "text"
+        ],
+        "type": "object"
+      },
+      "WatchingOn": {
+        "description": "One node a controller has a watching on.",
+        "properties": {
+          "node": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "node"
+        ],
+        "type": "object"
+      },
+      "WatchingState": {
+        "description": "Whether the screen is watched now.",
+        "properties": {
+          "watching": {
+            "type": "boolean"
+          },
+          "why": {
+            "description": "Why it is not, where watching is set up and could not begin.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "watching"
+        ],
+        "type": "object"
+      },
+      "Watchings": {
+        "description": "The watchings of one controller.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/WatchingOn"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "Watts": {
         "description": "Package power over the sample in watts, or `denied` where the account may not read the counter.",
         "oneOf": [
@@ -4201,6 +4405,245 @@
           "nodes"
         ]
       }
+    },
+    "/nodes/{nodeName}/watchings": {
+      "post": {
+        "operationId": "createNodesWatchings",
+        "parameters": [
+          {
+            "description": "The node's name.",
+            "in": "path",
+            "name": "nodeName",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WatchingAsk"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchingState"
+                }
+              }
+            },
+            "description": "Begin watching the screen of this node's PC for a controller, or go on with the standing watching, which each use of the PC does. `watching` is false where no model is set up to watch with, or `why` it could not begin."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "- `incomplete`: the node's row lacks a field its connection type needs\n- `bad-field`: a field is out of range, of the other connection type, or names nothing listed; the error names it"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
+          }
+        },
+        "summary": "Begin watching the screen of this node's PC for a controller, or go on with the standing watching, which each use of the PC does. `watching` is false where no model is set up to watch with, or `why` it could not begin.",
+        "tags": [
+          "watchings"
+        ]
+      }
+    },
+    "/nodes/{nodeName}/watchings/{controller}": {
+      "delete": {
+        "operationId": "deleteNodesWatching",
+        "parameters": [
+          {
+            "description": "The node's name.",
+            "in": "path",
+            "name": "nodeName",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The controller's key, as the PC is told of it.",
+            "in": "path",
+            "name": "controller",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchingNews"
+                }
+              }
+            },
+            "description": "End a watching, answered with the news it left untold."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
+          }
+        },
+        "summary": "End a watching, answered with the news it left untold.",
+        "tags": [
+          "watchings"
+        ]
+      }
+    },
+    "/nodes/{nodeName}/watchings/{controller}/news": {
+      "get": {
+        "operationId": "getNodesWatchingsNews",
+        "parameters": [
+          {
+            "description": "The node's name.",
+            "in": "path",
+            "name": "nodeName",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The controller's key, as the PC is told of it.",
+            "in": "path",
+            "name": "controller",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Answer once news has waited long enough or the watching ends, not at once.",
+            "in": "query",
+            "name": "next",
+            "required": true,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchingNews"
+                }
+              }
+            },
+            "description": "What is new on a watched screen, each piece handed over once; with `next`, answered once news has waited to be taken or the watching has ended."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
+          }
+        },
+        "summary": "What is new on a watched screen, each piece handed over once; with `next`, answered once news has waited to be taken or the watching has ended.",
+        "tags": [
+          "watchings"
+        ]
+      }
+    },
+    "/watchings": {
+      "get": {
+        "operationId": "listWatchings",
+        "parameters": [
+          {
+            "description": "The controller's key.",
+            "in": "query",
+            "name": "controller",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Watchings"
+                }
+              }
+            },
+            "description": "The nodes a controller has a watching on."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
+          }
+        },
+        "summary": "The nodes a controller has a watching on.",
+        "tags": [
+          "watchings"
+        ]
+      }
     }
   },
   "security": [
@@ -4230,6 +4673,10 @@
     {
       "description": "Checking whether nodes answer, now.",
       "name": "node-checks"
+    },
+    {
+      "description": "The screens of PCs watched, and what changed on them.",
+      "name": "watchings"
     },
     {
       "description": "The hubs hub nodes are reached through.",

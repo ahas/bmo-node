@@ -3,14 +3,12 @@
 //! The desktop app answers where it runs; elsewhere the control engine, which the tool lays on the PC itself.
 
 mod answer;
-mod canvas;
 pub mod controller;
 pub mod engine;
 mod live;
 pub mod look;
 mod orders;
 pub mod road;
-pub mod watcher;
 mod yes;
 
 use std::path::Path;
@@ -27,19 +25,16 @@ use node_exec_tool::key::unit_key;
 use node_exec_tool::receiver::Receiver;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
+use watching::watcher::Watcher;
 
 use crate::answer::{Wanted, made};
 use crate::controller::{Controller, named};
 use crate::look::Eye;
 use crate::road::Road;
-use crate::watcher::Watcher;
 use crate::yes::Said;
 
 /// The entry this executable answers, as its manifest declares it.
 pub const ENTRY: &str = "bmo/pc";
-
-/// The port of the PC a Jake serves this tool's requests on.
-pub const PORT: u16 = 7575;
 
 /// The version of the request the app reads.
 const VERSION: u32 = 1;

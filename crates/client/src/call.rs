@@ -18,6 +18,9 @@ use crate::nodes::{
   NodeCheckAsk, NodePage, NodeRemoveQuery, NodesQuery, Target,
 };
 use crate::runs::{Run, RunAsk};
+use crate::watchings::{
+  WatchingAsk, WatchingNews, WatchingNewsQuery, WatchingState, Watchings, WatchingsQuery,
+};
 
 /// Why a call did not come back with its route's answer.
 pub type CallError = bmo_app_client::CallError<ErrorCode>;
@@ -149,6 +152,35 @@ impl NodeClient {
     let segments = ["nodes", node_name, "control", "live", talk];
 
     self.calls.done(self.calls.request(Method::POST, &segments).json(line)).await
+  }
+
+  /// `POST /nodes/{nodeName}/watchings`.
+  pub async fn open_watching(&self, node_name: &str, ask: &WatchingAsk) -> CallResult<WatchingState> {
+    self.calls.send(Method::POST, &["nodes", node_name, "watchings"], ask).await
+  }
+
+  /// `GET /nodes/{nodeName}/watchings/{controller}/news`.
+  pub async fn watching_news(
+    &self,
+    node_name: &str,
+    controller: &str,
+    query: &WatchingNewsQuery,
+  ) -> CallResult<WatchingNews> {
+    let segments = ["nodes", node_name, "watchings", controller, "news"];
+
+    self.calls.answer(self.calls.request(Method::GET, &segments).query(query)).await
+  }
+
+  /// `DELETE /nodes/{nodeName}/watchings/{controller}`: the news left untold.
+  pub async fn close_watching(&self, node_name: &str, controller: &str) -> CallResult<WatchingNews> {
+    let segments = ["nodes", node_name, "watchings", controller];
+
+    self.calls.answer(self.calls.request(Method::DELETE, &segments)).await
+  }
+
+  /// `GET /watchings`.
+  pub async fn watchings(&self, query: &WatchingsQuery) -> CallResult<Watchings> {
+    self.calls.answer(self.calls.request(Method::GET, &["watchings"]).query(query)).await
   }
 
   /// `POST /nodes/{nodeName}/runs`, asked with a caller's own token or its unit's key.
