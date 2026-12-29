@@ -297,6 +297,27 @@
 - **It is placed and registered as `node-exec` is,** its own `.placed/` folder and its own `bmo pocket put …
   --placed --service bmo-node --allow room.tools --allow node.exec`, both in `testbed.toml`.
 
+### Watching the screen
+
+A call with `live: {goal, seconds}` has its actions done as any other call's, and then, where the answer is `ok` and
+a window is chosen, a second call is kept open over the same road, its first line a request of no actions with
+`live: {seconds, width: 1280}`. The PC sends pictures of the monitor and the tool sends inputs chosen by a model of
+this deployment, not by the caller's.
+
+- **The model is named by `env/pc-live.toml`:** `address` (an OpenAI-shaped API), `model`, `key_file` under `env/`
+  with `{account}` standing for the caller's account, and `body`, sent with every request. With no file or no
+  model nothing is watched. The pictures are kept in the tool's memory alone.
+- **A look** is the goal, the last 6 orders with what came of them, the mouse, the window in front, the windows
+  the actions' answer listed and the newest screen alone. One is made when the screen changes, an order ends or
+  3 seconds pass quietly, 0.4 seconds apart at least and 2 at once at most.
+- **The answer is an order a line,** followed as each ends, places in thousandths of the picture. An answer that
+  saw an older screen than one already followed is dropped, as is a press from a look begun before the last one.
+- **It ends** at `done` seen again by a later look, `stuck`, 3 refusals of one kind running, 20 seconds without an
+  answer of the model, the seconds asked, or whatever ends it on the PC.
+- **The answer** is the PC's last one, `did` and `opened` of the actions, `notes` saying why the watching ended
+  and what was ordered last, and `took.live`. Where no first picture and first answer came, the actions' answer
+  stands with the reason among its `notes`; the actions are never sent twice.
+
 ### The login kept to an ssh node
 
 The tool is a process of one call, so the node service keeps the connection: one ssh login to each PC, which every

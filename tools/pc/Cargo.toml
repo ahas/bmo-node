@@ -24,6 +24,8 @@ bmo-chain.workspace = true
 base64.workspace = true
 futures-util.workspace = true
 getrandom.workspace = true
+# The watched screen, laid together from the PC's pictures.
+image.workspace = true
 bmo-node-client = { path = "../../crates/client" }
 node-check = { path = "../../crates/node-check" }
 node-exec-tool = { path = "../node-exec" }
@@ -33,4 +35,7 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 shlex.workspace = true
+# The watching model's answer, which streams as events.
+sse-stream.workspace = true
 tokio.workspace = true
+toml.workspace = true

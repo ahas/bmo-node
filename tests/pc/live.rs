@@ -1,0 +1,264 @@
+//! A call that asks to watch the screen (docs/tools.md, 「The PC tool」): a stand-in model that answers by a
+//! script, and a stand-in PC behind the hub.
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::Router;
+use axum::extract::State;
+use axum::extract::ws::{Message, WebSocket};
+use axum::http::{HeaderMap, header};
+use axum::response::IntoResponse;
+use axum::routing::post;
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use image::codecs::jpeg::JpegEncoder;
+use image::{Rgb, RgbImage};
+use pc_tool::watcher::{Pace, Watcher};
+use serde_json::{Value, json};
+use tokio::net::TcpListener;
+use tokio::sync::Notify;
+
+use super::{Hub, Stage, Stream, answering};
+
+/// What the stand-in model and the stand-in PC tell each other.
+#[derive(Default)]
+pub struct Screen {
+  /// The key and body of each look.
+  asked: Mutex<Vec<(String, Value)>>,
+  slow_asked: Notify,
+  released: Notify,
+}
+
+fn picture(shade: u8) -> String {
+  let mut bytes = Vec::new();
+
+  JpegEncoder::new(&mut bytes)
+    .encode_image(&RgbImage::from_pixel(100, 100, Rgb([shade; 3])))
+    .unwrap();
+
+  STANDARD.encode(bytes)
+}
+
+/// A line that goes on: a PC writes `live` first, which is all the road reads of it.
+fn line(kind: &str, rest: Value) -> String {
+  format!("{{\"live\":\"{kind}\",{}", &rest.to_string()[1..])
+}
+
+fn frame(n: u64) -> String {
+  let mut frame = json!({
+    "n": n, "size": [100, 100], "pointer": [0, 0],
+    "window": { "id": "w1", "program": "mspaint.exe", "title": "Paint" },
+  });
+
+  if n == 1 {
+    frame["whole"] = json!(picture(255));
+  } else {
+    frame["changes"] = json!([{ "rect": [40, 40, 16, 16], "after": picture(0) }]);
+  }
+
+  line("frame", frame)
+}
+
+fn first_answer() -> Value {
+  json!({ "ok": true, "did": 1, "windows": [], "window": { "id": "w1" }, "took": { "windows": 2 } })
+}
+
+async fn completions(
+  State(screen): State<Arc<Screen>>,
+  headers: HeaderMap,
+  body: axum::Json<Value>,
+) -> impl IntoResponse {
+  let key = headers.get("authorization").and_then(|value| value.to_str().ok()).unwrap_or_default();
+  let number = {
+    let mut asked = screen.asked.lock().unwrap();
+    asked.push((key.to_owned(), body.0));
+    asked.len()
+  };
+  // The second look is answered late, with a press chosen on a screen long gone.
+  let pieces: &[&str] = match number {
+    1 => &["hold 100,100 ", "500,500\n"],
+    2 => {
+      screen.slow_asked.notify_one();
+      screen.released.notified().await;
+      &["click 10 10"]
+    }
+    3 => &["release"],
+    _ => &["done"],
+  };
+  let events: String = pieces
+    .iter()
+    .map(|piece| format!("data: {}\n\n", json!({ "choices": [{ "delta": { "content": piece } }] })))
+    .collect();
+
+  ([(header::CONTENT_TYPE, "text/event-stream")], format!("{events}data: [DONE]\n\n"))
+}
+
+/// The stand-in PC: a first picture, a second once the slow look is under way, and each act answered.
+pub async fn watched(hub: Hub, mut socket: WebSocket, screen: Arc<Screen>) {
+  let mut lines = 0;
+  let send = |said: String| Message::Binary(format!("{said}\n").into_bytes().into());
+
+  while let Some(Ok(message)) = socket.recv().await {
+    let Message::Binary(bytes) = message else {
+      continue;
+    };
+    let heard: Value = serde_json::from_slice(&bytes).unwrap();
+
+    hub.requests.lock().unwrap().push(heard.clone());
+    lines += 1;
+
+    let said = match heard["live"].as_str() {
+      _ if lines == 1 => Some(frame(1)),
+      Some("act") => {
+        if heard["action"]["kind"] == "release" {
+          screen.released.notify_one();
+        }
+
+        Some(line("did", json!({ "id": heard["id"], "ms": 3 })))
+      }
+      Some("end") => Some(
+        json!({
+          "ok": true, "did": 0, "window": { "id": "w1" }, "whole": picture(0),
+          "took": { "live": { "ms": 9, "frames": 2, "actions": 2 } },
+        })
+        .to_string(),
+      ),
+      _ => None,
+    };
+
+    if let Some(said) = said {
+      let _ = socket.send(send(said)).await;
+    }
+
+    if heard["action"]["hold"] == true {
+      screen.slow_asked.notified().await;
+
+      let _ = socket.send(send(frame(2))).await;
+    }
+  }
+}
+
+/// The settings of a deployment that watches with a model at `address`, with the key of account 4 where `keyed`.
+fn watcher(home: &std::path::Path, address: &str, keyed: bool) -> Watcher {
+  let env = home.join("env");
+
+  std::fs::create_dir_all(env.join("llm-gateway-calls")).unwrap();
+  std::fs::write(
+    env.join("pc-live.toml"),
+    format!(
+      "address = \"{address}/v1\"\nmodel = \"watch\"\nkey_file = \"llm-gateway-calls/{{account}}.key\"\n\
+       body = {{ chat_template_kwargs = {{ enable_thinking = false }} }}\n"
+    ),
+  )
+  .unwrap();
+
+  if keyed {
+    std::fs::write(env.join("llm-gateway-calls/4.key"), "key-of-4\n").unwrap();
+  }
+
+  let mut watcher = Watcher::read(home).unwrap().unwrap();
+  let long = Duration::from_secs(10);
+
+  watcher.pace = Pace {
+    gap: Duration::from_millis(20),
+    idle: long,
+    silent: long,
+    seen: long,
+    last: long,
+  };
+  watcher
+}
+
+async fn model(screen: Arc<Screen>) -> String {
+  let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+  let address = format!("http://{}", listener.local_addr().unwrap());
+  let app = Router::new().route("/v1/chat/completions", post(completions)).with_state(screen);
+
+  tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+  address
+}
+
+fn asked() -> Value {
+  json!({
+    "node": "pc-four",
+    "actions": [{ "kind": "view" }],
+    "live": { "goal": "Draw a line to the circle.", "seconds": 60 },
+  })
+}
+
+#[tokio::test]
+async fn a_release_reaches_the_pc_and_a_late_answer_to_an_older_screen_is_dropped() {
+  let screen = Arc::new(Screen::default());
+  let home = tempfile::tempdir().unwrap();
+  let address = model(screen.clone()).await;
+  let mut stage = Stage::new(Stream::Watching(screen.clone())).await;
+
+  stage.ground.watcher = Ok(Some(watcher(home.path(), &address, true)));
+  stage.hub.first.lock().unwrap().push_back(answering(first_answer()));
+
+  let answered = stage.call("pc-agent", "chat", asked()).await;
+
+  assert!(!answered.is_error, "{}", answered.text());
+
+  let requests = stage.hub.requests.lock().unwrap().clone();
+
+  assert_eq!(requests[1]["actions"], json!([]));
+  assert_eq!(requests[1]["live"], json!({ "seconds": 60, "width": 1280 }));
+
+  let acts: Vec<&Value> = requests.iter().filter(|line| line["live"] == "act").collect();
+  let kinds: Vec<&Value> = acts.iter().map(|act| &act["action"]["kind"]).collect();
+
+  assert_eq!(kinds, ["stroke", "release"], "{requests:?}");
+  assert_eq!(acts[0]["action"]["points"], json!([{ "x": 10, "y": 10 }, { "x": 50, "y": 50 }]));
+  assert_eq!(acts[1]["frame"], 2);
+
+  let looked = screen.asked.lock().unwrap();
+
+  assert!(looked.iter().all(|(key, _)| key == "Bearer key-of-4"));
+  assert_eq!(looked[0].1["chat_template_kwargs"]["enable_thinking"], false);
+
+  let said = answered.structured.unwrap();
+
+  assert_eq!((&said["did"], &said["took"]["live"]["actions"]), (&json!(1), &json!(2)), "{said}");
+  assert!(said["took"]["live"]["looks"].as_u64().unwrap() >= 4, "{said}");
+  assert!(said["notes"].to_string().contains("Watching ended: done"), "{said}");
+}
+
+#[tokio::test]
+async fn a_screen_that_cannot_be_watched_leaves_the_actions_sent_once_and_answered_as_before() {
+  // The first line a PC that cannot go on answers the kept call with.
+  let old_engine = answering(first_answer());
+  let old_agent = Stream::Answering(vec![format!("{}\n", frame(1))]);
+
+  for (name, keyed, live, reason) in [
+    ("no settings", None, None, "not set up"),
+    ("no key", Some(false), None, "could not be read"),
+    ("old engine", Some(true), Some(old_engine), "was not watched"),
+    ("old agent", Some(true), Some(old_agent), "was not watched"),
+  ] {
+    let screen = Arc::new(Screen::default());
+    let home = tempfile::tempdir().unwrap();
+    let address = model(screen.clone()).await;
+    let calls = if live.is_some() { 2 } else { 1 };
+    let mut stage = Stage::new(live.unwrap_or_else(|| answering(first_answer()))).await;
+
+    stage.ground.watcher = Ok(keyed.map(|keyed| watcher(home.path(), &address, keyed)));
+    stage.hub.first.lock().unwrap().push_back(answering(first_answer()));
+
+    let answered = stage.call("pc-agent", "chat", asked()).await;
+    let said = answered.structured.clone().unwrap();
+    let requests = stage.hub.requests.lock().unwrap();
+    let acting = requests.iter().filter(|line| line["actions"] == json!([{ "kind": "view" }])).count();
+
+    assert!(!answered.is_error, "{name}: {}", answered.text());
+    assert_eq!((acting, requests.len()), (1, calls), "{name}: {requests:?}");
+    assert_eq!(said["did"], 1, "{name}: {said}");
+    assert!(said["notes"].to_string().contains(reason), "{name}: {said}");
+
+    if keyed == Some(false) {
+      assert!(screen.asked.lock().unwrap().is_empty(), "{name}");
+    }
+  }
+}

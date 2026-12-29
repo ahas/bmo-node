@@ -29,6 +29,7 @@ async-trait = "0.1.92"
 bmo-console-face = { path = "../../base/chat/console-face" }
 axum = { version = "0.8.9", features = ["macros", "multipart", "ws"] }
 base64 = "0.22.1"
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
 # The client the service states its attachment through.
 bmo-app-attach = { path = "../../base/app-sdk/crates/attach" }
 # The plumbing under the published client, the harness plugin's server and the API document's pieces.
@@ -150,6 +151,7 @@ store = { path = "crates/store", optional = true }
 tokio = { workspace = true, optional = true }
 
 [dev-dependencies]
+image.workspace = true
 bmo-app-attach.workspace = true
 bmo-app-testing.workspace = true
 axum.workspace = true

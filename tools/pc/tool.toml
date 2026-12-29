@@ -22,7 +22,7 @@ hints = { read_only = false, destructive = true, open_world = true }
 capabilities = ["room.tools"]
 
 [entry.bundle."node.exec"]
-shown = ["node", "account", "actions", "waitMs", "question"]
+shown = ["node", "account", "actions", "waitMs", "question", "live"]
 required = ["actions"]
 
 # A chat line shows the entry by name, and a run of the worker line holds the capability that opens a command on the

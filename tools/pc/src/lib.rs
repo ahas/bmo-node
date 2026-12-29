@@ -3,10 +3,14 @@
 //! The desktop app answers where it runs; elsewhere the control engine, which the tool lays on the PC itself.
 
 mod answer;
+mod canvas;
 pub mod controller;
 pub mod engine;
+mod live;
 pub mod look;
+mod orders;
 pub mod road;
+pub mod watcher;
 mod yes;
 
 use std::path::Path;
@@ -28,6 +32,7 @@ use crate::answer::{Wanted, made};
 use crate::controller::{Controller, named};
 use crate::look::Eye;
 use crate::road::Road;
+use crate::watcher::Watcher;
 use crate::yes::Said;
 
 /// The entry this executable answers, as its manifest declares it.
@@ -47,6 +52,13 @@ const LAY_WAIT: Duration = Duration::from_secs(180);
 
 /// What the app may take beyond the waits asked of it before the call gives it up.
 const MARGIN: Duration = Duration::from_secs(120);
+
+/// How long a watching lasts where the call names no seconds, and the longest.
+const LIVE_SECONDS: u64 = 120;
+const LIVE_SECONDS_MOST: u64 = 600;
+
+/// The widest a picture of a watched screen is sent.
+const LIVE_WIDTH: u32 = 1280;
 
 /// One call handed by the tool host.
 #[derive(Debug, Deserialize)]
@@ -73,6 +85,17 @@ struct Ask {
   /// What to find on a screen whose controls the PC does not report.
   #[serde(default)]
   question: Option<String>,
+  /// Watch the screen once the actions are done, and work it toward a goal.
+  #[serde(default)]
+  live: Option<Goal>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Goal {
+  goal: String,
+  #[serde(default)]
+  seconds: Option<u64>,
 }
 
 impl Ask {
@@ -83,8 +106,9 @@ impl Ask {
   /// The longest the answer is waited for: every wait the request may make, for the screen or for a held
   /// window, and the margin.
   fn deadline(&self) -> Duration {
-    let may_wait =
-      |action: &&Value| matches!(action["kind"].as_str(), Some("wait" | "window" | "open" | "approve"));
+    let may_wait = |action: &&Value| {
+      matches!(action["kind"].as_str(), Some("wait" | "window" | "open" | "front" | "back" | "approve"))
+    };
     let waits = 1 + self.actions.iter().filter(may_wait).count();
 
     MARGIN + Duration::from_millis(self.wait_ms()) * u32::try_from(waits).unwrap_or(u32::MAX)
@@ -99,6 +123,8 @@ pub struct Ground {
   pub owners: Result<Owners, String>,
   pub eye: Result<Eye, String>,
   pub receiver: Result<Receiver, String>,
+  /// The model screens are watched with; none where this deployment names none.
+  pub watcher: Result<Option<Watcher>, String>,
   pub machine: Machine,
 }
 
@@ -114,6 +140,7 @@ impl Ground {
       owners,
       eye: Eye::of_machine(data_root),
       receiver: Receiver::read(data_root),
+      watcher: Watcher::read(data_root),
       machine: Machine::local(),
     }
   }
@@ -126,7 +153,8 @@ impl Ground {
       agency: Err(why.clone()),
       owners: Err(why.clone()),
       eye: Err(why.clone()),
-      receiver: Err(why),
+      receiver: Err(why.clone()),
+      watcher: Err(why),
       machine: Machine::local(),
     }
   }
@@ -190,13 +218,14 @@ pub async fn answer(handed: &Handed, ground: &Ground) -> Answer {
     question: asked.question.as_deref(),
   };
 
-  sent(&node, &asked, &controller, &wanted, ground, started).await
+  sent(&node, &reached.account, &asked, &controller, &wanted, ground, started).await
 }
 
 /// The request sent to the PC of `node`, and its answer. A PC that holds no engine, or an older one, has this one
 /// laid and is asked once more.
 async fn sent(
   node: &str,
+  account: &str,
   asked: &Ask,
   controller: &Controller,
   wanted: &Wanted<'_>,
@@ -232,6 +261,7 @@ async fn sent(
     request["engine"] = json!(engine.version());
   }
 
+  let mut watching = request.clone();
   let request = request.to_string();
   let asking = Instant::now();
   let mut answered = match answered(&road, nodes, node, &request, asked.deadline(), ground).await {
@@ -295,7 +325,138 @@ async fn sent(
   took["before"] = json!(millis(asking - started));
   took["pc"] = json!(millis(asking.elapsed()));
 
+  if let Some(goal) = &asked.live {
+    let seconds = goal.seconds.unwrap_or(LIVE_SECONDS).min(LIVE_SECONDS_MOST);
+
+    watching["actions"] = json!([]);
+    watching["live"] = json!({ "seconds": seconds, "width": LIVE_WIDTH });
+
+    let wait = Duration::from_millis(asked.wait_ms()) + Duration::from_secs(seconds) + MARGIN;
+    let pc = Watch {
+      road: &road,
+      nodes,
+      node,
+      account,
+      request: watching.to_string(),
+      goal: &goal.goal,
+      wait,
+    };
+
+    answered = watched(answered, pc, ground).await;
+  }
+
   made(answered, wanted, ground.eye.as_ref()).await
+}
+
+/// The watching a call asks for.
+struct Watch<'a> {
+  road: &'a Road,
+  nodes: &'a NodeClient,
+  node: &'a str,
+  account: &'a str,
+  /// The first line of the kept call.
+  request: String,
+  goal: &'a str,
+  wait: Duration,
+}
+
+fn noted(mut answered: Map<String, Value>, note: String) -> Map<String, Value> {
+  match answered.entry("notes").or_insert_with(|| json!([])) {
+    Value::Array(notes) => notes.push(Value::String(note)),
+    other => *other = json!([note]),
+  }
+
+  answered
+}
+
+/// The answer of a call that asks to watch, after its actions were answered `answered`: the PC's screen as the
+/// watching left it, or, where it was not watched, `answered` with why.
+async fn watched(answered: Map<String, Value>, pc: Watch<'_>, ground: &Ground) -> Map<String, Value> {
+  if answered.get("ok") != Some(&Value::Bool(true)) {
+    return answered;
+  }
+
+  if !answered.get("window").is_some_and(Value::is_object) {
+    let note = "The screen was not watched: no window is chosen.".to_owned();
+
+    return noted(answered, note);
+  }
+
+  let watcher = match &ground.watcher {
+    Ok(Some(watcher)) => watcher,
+    Ok(None) => {
+      let note = "Watching the screen is not set up here, so only the actions were done.".to_owned();
+
+      return noted(answered, note);
+    }
+    Err(why) => return noted(answered, format!("The screen was not watched: {why}.")),
+  };
+  let key = match watcher.key(pc.account) {
+    Ok(key) => key,
+    Err(why) => return noted(answered, format!("The screen was not watched: {why}.")),
+  };
+  let started = Instant::now();
+  let watching = async {
+    let talk = pc
+      .road
+      .open(&ground.machine, pc.nodes, pc.node, &pc.request)
+      .await
+      .map_err(|why| pc.road.unanswered(pc.node, why))?;
+    let windows = answered.get("windows").cloned().unwrap_or_default();
+
+    Ok::<_, String>(live::watch(talk, watcher, &key, pc.goal, &windows).await)
+  };
+  let watched = match tokio::time::timeout(pc.wait, watching).await {
+    Ok(Ok(watched)) => watched,
+    Ok(Err(why)) => return noted(answered, format!("The screen was not watched: {why}")),
+    Err(_) => {
+      let note = "Watching did not end in time: look at the screen before doing anything again.".to_owned();
+
+      return noted(answered, note);
+    }
+  };
+  let Some(last) = watched.last else {
+    return noted(answered, watched.note);
+  };
+
+  joined(answered, last, watched.note, watched.looks, watched.look_ms, millis(started.elapsed()))
+}
+
+/// The watching's last answer, with what the actions' answer alone tells and both of their notes.
+fn joined(
+  mut first: Map<String, Value>,
+  mut last: Map<String, Value>,
+  note: String,
+  looks: u64,
+  look_ms: u64,
+  ms: u64,
+) -> Map<String, Value> {
+  let mut notes: Vec<Value> = [&mut first, &mut last]
+    .iter_mut()
+    .filter_map(|answer| answer.remove("notes"))
+    .flat_map(|notes| notes.as_array().cloned().unwrap_or_default())
+    .collect();
+  notes.push(Value::String(note));
+
+  let pc = last.remove("took").unwrap_or_default();
+  let mut took = first.remove("took").unwrap_or_else(|| json!({}));
+  took["live"] = json!({
+    "ms": ms,
+    "looks": looks,
+    "lookMs": look_ms,
+    "frames": pc["live"]["frames"],
+    "actions": pc["live"]["actions"],
+  });
+
+  for kept in ["did", "opened"] {
+    if let Some(value) = first.remove(kept) {
+      last.insert(kept.to_owned(), value);
+    }
+  }
+
+  last.insert("took".to_owned(), took);
+  last.insert("notes".to_owned(), Value::Array(notes));
+  last
 }
 
 pub(crate) fn millis(spent: Duration) -> u64 {

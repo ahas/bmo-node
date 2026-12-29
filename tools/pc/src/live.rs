@@ -1,0 +1,476 @@
+//! The watch loop (docs/tools.md, 「The PC tool」): the PC's screen is looked at by the watching model as it
+//! changes, and each order it answers goes to the PC over the one kept call.
+
+use std::collections::VecDeque;
+use std::time::Duration;
+
+use futures_util::StreamExt;
+use futures_util::stream::FuturesUnordered;
+use node_check::hub_stream::Unanswered;
+use node_check::talk::{Talk, is_last};
+use serde::Deserialize;
+use serde_json::{Map, Value, json};
+use tokio::sync::mpsc;
+use tokio::time::{Instant, MissedTickBehavior, interval};
+
+use crate::canvas::{Canvas, Patch};
+use crate::millis;
+use crate::orders::{self, Order, TOLD};
+use crate::watcher::{Look, Watcher};
+
+/// The most looks under way at once.
+const LOOKS_MOST: usize = 2;
+/// How many orders the model is reminded of.
+const REMEMBERED: usize = 6;
+/// How many times running the same refusal ends the watching.
+const REFUSALS_MOST: u32 = 3;
+/// How much of an order is kept to remind the model of it.
+const ORDER_CHARS: usize = 80;
+/// The most windows the model is told of.
+const WINDOWS_MOST: usize = 15;
+
+/// What came of a watching.
+pub(crate) struct Watched {
+  /// The PC's last answer; none where the screen was never watched to the end.
+  pub last: Option<Map<String, Value>>,
+  /// Why it ended and what was ordered last, for the caller.
+  pub note: String,
+  pub looks: u64,
+  /// The median time of a look.
+  pub look_ms: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "live", rename_all = "lowercase")]
+enum PcLine {
+  Frame {
+    n: u64,
+    size: [u32; 2],
+    #[serde(default)]
+    whole: Option<String>,
+    #[serde(default)]
+    changes: Vec<Patch>,
+    pointer: [i32; 2],
+    #[serde(default)]
+    window: Option<Front>,
+  },
+  Did {
+    id: u64,
+    #[serde(default)]
+    ms: u64,
+    #[serde(default)]
+    code: Option<String>,
+    #[serde(default)]
+    message: Option<String>,
+  },
+}
+
+#[derive(Deserialize)]
+struct Front {
+  id: String,
+  program: String,
+  title: String,
+}
+
+/// An order as the model is reminded of it.
+struct Given {
+  id: u64,
+  line: String,
+  came: Option<String>,
+  holds: bool,
+}
+
+/// A line of the look numbered `seq`, which saw the picture numbered `frame`.
+struct Said {
+  seq: u64,
+  frame: u64,
+  line: String,
+}
+
+struct Watching<'a> {
+  talk: Talk,
+  goal: &'a str,
+  windows: String,
+  canvas: Canvas,
+  frame: u64,
+  pointer: [i32; 2],
+  front: Option<Front>,
+  held: bool,
+  given: VecDeque<Given>,
+  orders: u64,
+  /// The number of the next look, and of the newest one an order was followed from.
+  looks: u64,
+  followed: u64,
+  /// The look that last pressed something, and the number of the next one then: a press answered by another look
+  /// begun before that did not know of it.
+  pressed: Option<(u64, u64)>,
+  /// The number of the next look when `done` was first answered.
+  done: Option<u64>,
+  refused: Option<(String, u32)>,
+  /// Whether something came that the model has not looked at.
+  news: bool,
+  answered: bool,
+}
+
+impl Watching<'_> {
+  fn say(&self, line: Value) {
+    self.talk.say(line.to_string());
+  }
+
+  fn remember(&mut self, line: &str, came: Option<String>, holds: bool) -> u64 {
+    self.orders += 1;
+    let line = line.chars().take(ORDER_CHARS).collect();
+
+    self.given.push_back(Given {
+      id: self.orders,
+      line,
+      came,
+      holds,
+    });
+
+    if self.given.len() > REMEMBERED {
+      self.given.pop_front();
+    }
+
+    self.orders
+  }
+
+  /// A line of the PC's that is not its last.
+  fn heard(&mut self, line: &str) -> Result<(), String> {
+    let Ok(line) = serde_json::from_str::<PcLine>(line) else {
+      return Ok(());
+    };
+
+    match line {
+      PcLine::Frame {
+        n,
+        size,
+        whole,
+        changes,
+        pointer,
+        window,
+      } => {
+        self.canvas.lay(size, whole.as_deref(), &changes)?;
+        (self.frame, self.pointer, self.front) = (n, pointer, window);
+        self.say(json!({ "live": "seen", "frame": n }));
+      }
+      PcLine::Did {
+        id,
+        ms,
+        code,
+        message,
+      } => {
+        let came = match (&code, &message) {
+          (Some(code), message) => format!("refused {code}: {}", message.as_deref().unwrap_or_default()),
+          (None, Some(message)) => message.clone(),
+          (None, None) => format!("done in {ms} ms"),
+        };
+
+        if let Some(given) = self.given.iter_mut().find(|given| given.id == id) {
+          self.held &= !(given.holds && code.is_some());
+          given.came = Some(came.clone());
+        }
+
+        // A stopped or replaced order has a message and no code, and counts neither way.
+        match code {
+          Some(code) => {
+            let times = self.refused.take().filter(|(last, _)| *last == code).map_or(0, |(_, times)| times);
+
+            self.refused = Some((code, times + 1));
+
+            if times + 1 >= REFUSALS_MOST {
+              return Err(format!("the same refusal came {REFUSALS_MOST} times running: {came}"));
+            }
+          }
+          None if message.is_none() => self.refused = None,
+          None => {}
+        }
+      }
+    }
+
+    self.news = true;
+
+    Ok(())
+  }
+
+  /// Follow one line of the model's; why the watching ends, where it does.
+  fn follow(&mut self, said: &Said) -> Option<String> {
+    // An answer that saw an older screen than one already followed is dropped.
+    if said.line.is_empty() || said.line.starts_with("```") || said.seq < self.followed {
+      return None;
+    }
+
+    self.followed = said.seq;
+    let order = orders::read(&said.line, self.canvas.size()?);
+
+    // Only a look begun after the first `done` can confirm it, and one that says anything else takes it back.
+    match (&order, self.done) {
+      (Some(Order::Done), Some(after)) if said.seq >= after => return Some("done".to_owned()),
+      (Some(Order::Done), None) => {
+        self.done = Some(self.looks);
+        self.news = true;
+      }
+      (Some(Order::Done), Some(_)) => {}
+      _ => self.done = None,
+    }
+
+    match order {
+      Some(Order::Act {
+        action,
+        presses,
+        holds,
+      }) => {
+        let unknowing = |(by, next): (u64, u64)| said.seq != by && said.seq < next;
+
+        if presses && self.pressed.is_some_and(unknowing) {
+          return None;
+        }
+
+        if presses {
+          self.pressed = Some((said.seq, self.looks));
+        }
+
+        // Any order but a move lets a held button go, a stroke that does not hold at its end.
+        if action["kind"] != "move" {
+          self.held = holds;
+        }
+
+        let id = self.remember(&said.line, None, holds);
+        self.say(json!({ "live": "act", "id": id, "frame": said.frame, "action": action }));
+      }
+      Some(Order::Stop) => {
+        self.held = false;
+        self.say(json!({ "live": "stop" }));
+      }
+      Some(Order::Wait | Order::Done) => {}
+      Some(Order::Stuck(why)) => return Some(format!("stuck: {why}")),
+      None => {
+        self.remember(&said.line, Some("this line was not understood".to_owned()), false);
+      }
+    }
+
+    None
+  }
+
+  fn look(&self) -> Option<Look> {
+    let size = self.canvas.size()?;
+    let [x, y] = [0, 1].map(|axis| i64::from(self.pointer[axis]) * 1000 / i64::from(size[axis].max(1)));
+    let button = if self.held { "held down" } else { "up" };
+    let mut state = format!("Goal: {}\nMouse: {x} {y}, button {button}\n", self.goal);
+
+    if let Some(front) = &self.front {
+      state.push_str(&format!("Front window: {} ({}, {})\n", front.title, front.program, front.id));
+    }
+
+    state.push_str(&self.windows);
+
+    if !self.given.is_empty() {
+      state.push_str("Last orders:\n");
+    }
+
+    for given in &self.given {
+      let came = given.came.as_deref().unwrap_or("running");
+
+      state.push_str(&format!("- {}: {came}\n", given.line));
+    }
+
+    Some(Look {
+      told: TOLD.to_owned(),
+      state,
+      picture: self.canvas.jpeg()?,
+    })
+  }
+
+  fn orders_given(&self) -> String {
+    if self.given.is_empty() {
+      return String::new();
+    }
+
+    let given: Vec<String> = self
+      .given
+      .iter()
+      .map(|given| format!("{} ({})", given.line, given.came.as_deref().unwrap_or("not told")))
+      .collect();
+
+    format!(" The last orders given while watching, which may have run: {}.", given.join("; "))
+  }
+}
+
+/// The windows of the answer `listed`, as the model is told of them.
+fn listed(listed: &Value) -> String {
+  let windows = listed.as_array().into_iter().flatten().take(WINDOWS_MOST);
+  let lines: String = windows
+    .filter_map(|window| Some((window["id"].as_str()?, window["title"].as_str()?)))
+    .map(|(id, title)| format!("- {id}: {title}\n"))
+    .collect();
+
+  if lines.is_empty() { lines } else { format!("Windows:\n{lines}") }
+}
+
+fn lost(why: Unanswered) -> String {
+  match why {
+    Unanswered::Unreached(why) | Unanswered::Ended(why) => why,
+    Unanswered::NotOffered | Unanswered::Absent => "the PC could not be reached".to_owned(),
+  }
+}
+
+/// The PC's last answer read, or why it says the screen was not watched.
+fn last_answer(line: &str) -> Result<Map<String, Value>, String> {
+  match serde_json::from_str::<Value>(line) {
+    Ok(Value::Object(answer)) => Ok(answer),
+    _ => Err("the PC's last answer does not read".to_owned()),
+  }
+}
+
+/// Watch the screen over `talk` for `goal`, the model asked under `key`, until something ends it.
+pub(crate) async fn watch(
+  talk: Talk,
+  watcher: &Watcher,
+  key: &str,
+  goal: &str,
+  windows: &Value,
+) -> Watched {
+  let pace = watcher.pace;
+  let mut watching = Watching {
+    talk,
+    goal,
+    windows: listed(windows),
+    canvas: Canvas::default(),
+    frame: 0,
+    pointer: [0, 0],
+    front: None,
+    held: false,
+    given: VecDeque::new(),
+    orders: 0,
+    looks: 1,
+    followed: 0,
+    pressed: None,
+    done: None,
+    refused: None,
+    news: false,
+    answered: false,
+  };
+  let (lines, mut said) = mpsc::unbounded_channel::<Said>();
+  let mut looking = FuturesUnordered::new();
+  let mut spent: Vec<Duration> = Vec::new();
+  let started = Instant::now();
+  let (mut looked, mut told, mut heard) = (started, started, started);
+  let mut tick = interval(pace.gap.div_f32(4.0).max(Duration::from_millis(1)));
+  tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+
+  // What the tool ends the watching for, or what the PC ended it with.
+  let ended: Result<String, Result<String, String>> = loop {
+    tokio::select! {
+      biased;
+      line = watching.talk.hear() => match line {
+        Ok(line) if is_last(&line) => break Err(Ok(line)),
+        Ok(line) => {
+          if let Err(why) = watching.heard(&line) {
+            break Ok(why);
+          }
+        }
+        Err(why) => break Err(Err(lost(why))),
+      },
+      Some(line) = said.recv() => {
+        watching.answered = true;
+        heard = Instant::now();
+
+        if let Some(why) = watching.follow(&line) {
+          break Ok(why);
+        }
+      }
+      Some((took, answer)) = looking.next(), if !looking.is_empty() => {
+        heard = Instant::now();
+
+        match answer {
+          Ok(()) => {
+            watching.answered = true;
+            spent.push(took);
+          }
+          Err(why) => break Ok(why),
+        }
+      }
+      _ = tick.tick() => {
+        if !looking.is_empty() && heard.elapsed() >= pace.silent {
+          break Ok(format!("the model did not answer within {} seconds", pace.silent.as_secs()));
+        }
+
+        if told.elapsed() >= pace.seen && watching.frame > 0 {
+          told = Instant::now();
+          watching.say(json!({ "live": "seen", "frame": watching.frame }));
+        }
+
+        watching.news |= looking.is_empty() && looked.elapsed() >= pace.idle;
+
+        if watching.news
+          && looking.len() < LOOKS_MOST
+          && (watching.looks == 1 || looked.elapsed() >= pace.gap)
+          && let Some(look) = watching.look()
+        {
+          if looking.is_empty() {
+            heard = Instant::now();
+          }
+
+          (looked, watching.news) = (Instant::now(), false);
+          let (seq, frame, lines) = (watching.looks, watching.frame, lines.clone());
+          watching.looks += 1;
+          looking.push(async move {
+            let begun = Instant::now();
+            let answer = watcher
+              .ask(key, look, |line| {
+                let line = line.to_owned();
+                let _ = lines.send(Said { seq, frame, line });
+              })
+              .await;
+
+            (begun.elapsed(), answer)
+          });
+        }
+      }
+    }
+  };
+  let answered = watching.answered;
+  let (why, last) = match ended {
+    // The tool ends it, and the PC still sends its last answer.
+    Ok(why) => {
+      watching.say(json!({ "live": "end" }));
+      let last = tokio::time::timeout(pace.last, async {
+        loop {
+          match watching.talk.hear().await {
+            Ok(line) if is_last(&line) => return last_answer(&line),
+            Ok(_) => {}
+            Err(why) => return Err(lost(why)),
+          }
+        }
+      })
+      .await
+      .unwrap_or_else(|_| Err("the PC sent no last answer".to_owned()));
+
+      (why, last)
+    }
+    Err(line) => match line.and_then(|line| last_answer(&line)) {
+      Ok(last) => {
+        let said = last.get("message").and_then(Value::as_str);
+        (said.unwrap_or("the PC ended it").to_owned(), Ok(last))
+      }
+      Err(why) => (why.clone(), Err(why)),
+    },
+  };
+  // Without a first picture and a first answer of the model, the caller is answered as if it had not watched.
+  let watched = watching.frame > 0 && answered;
+  let note = if watched {
+    format!("Watching ended: {}.{}", why.trim_end_matches('.'), watching.orders_given())
+  } else if watching.frame == 0 && !answered {
+    format!("The screen was not watched: {}.", why.trim_end_matches('.'))
+  } else {
+    format!("The screen was not watched: {}.{}", why.trim_end_matches('.'), watching.orders_given())
+  };
+  spent.sort_unstable();
+
+  Watched {
+    last: last.ok().filter(|_| watched),
+    note,
+    looks: watching.looks - 1,
+    look_ms: spent.get(spent.len() / 2).copied().map_or(0, millis),
+  }
+}

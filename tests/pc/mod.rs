@@ -2,6 +2,7 @@
 //! carried over the hub's byte stream, against the stand-ins `node_exec` uses and a hub's `GET /connect`.
 
 mod engine;
+mod live;
 mod sight;
 
 use std::collections::VecDeque;
@@ -36,6 +37,8 @@ enum Stream {
   Answering(Vec<String>),
   /// Opened and kept: a live line for every line read, and the last one for `end`.
   Talking,
+  /// Opened and kept as a watched screen is.
+  Watching(Arc<live::Screen>),
 }
 
 #[derive(Clone)]
@@ -74,6 +77,7 @@ async fn connect(
       .into_response(),
     Stream::Answering(pieces) => upgrade.on_upgrade(move |socket| carry(hub, socket, pieces)),
     Stream::Talking => upgrade.on_upgrade(move |socket| converse(hub, socket)),
+    Stream::Watching(screen) => upgrade.on_upgrade(move |socket| live::watched(hub, socket, screen)),
   }
 }
 
@@ -218,6 +222,7 @@ impl Stage {
     let ground = Ground {
       eye: Ok(eye),
       receiver: Ok(Receiver::new(&url, "receiver-token")),
+      watcher: Ok(None),
       nodes: std::mem::replace(&mut stood.ground.nodes, Err(String::new())),
       agency: std::mem::replace(&mut stood.ground.agency, Err(String::new())),
       owners: std::mem::replace(&mut stood.ground.owners, Err(String::new())),
