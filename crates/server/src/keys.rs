@@ -51,9 +51,10 @@ pub fn asked(method: &Method, route: &str, path: &str) -> Asked {
   let object = match route {
     "/health" => format!("{NAMESPACE}/health:root"),
     "/events" => format!("{NAMESPACE}/stream:events"),
-    "/nodes/{nodeName}/target" | "/nodes/{nodeName}/control" => {
-      own_node_object(name.as_deref().unwrap_or("*"))
-    }
+    "/nodes/{nodeName}/target"
+    | "/nodes/{nodeName}/control"
+    | "/nodes/{nodeName}/control/live"
+    | "/nodes/{nodeName}/control/live/{talk}" => own_node_object(name.as_deref().unwrap_or("*")),
     "/machines" => format!("{NAMESPACE}/machine:*"),
     route if route.starts_with("/machines/") => {
       format!("{NAMESPACE}/machine:{}", name.as_deref().unwrap_or("*"))

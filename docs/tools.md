@@ -286,7 +286,9 @@
 - **It takes one of two roads.** A hub node is asked over the hub's byte stream,
   `GET /connect?agent=&port=7575`, which the desktop app serves inside its own process and an installed Jake hands
   to the engine's relay. An ssh node is asked through the node service, `POST /nodes/{nodeName}/control`
-  (`docs/api.md`), over the login the service keeps to it (「The login kept to an ssh node」).
+  (`docs/api.md`), over the login the service keeps to it (「The login kept to an ssh node」). Either road also
+  opens a call kept for many lines: the hub's stream stays open, and the service streams the PC's lines back from
+  `POST /nodes/{nodeName}/control/live` and takes further ones under the call's number.
   An ssh node whose login answers in a POSIX shell is no Windows PC and is refused before ssh starts. An agent
   that offers no such port, one not attached, a login or a service call that sent nothing and a stream that ended
   after the request was sent are each answered apart.
@@ -307,7 +309,8 @@ call after the first goes over.
   is answered `engine-absent`; a relay that ends without saying it serves is answered `engine-outdated`.
 - **Requests are numbered lines,** `<number> <request>`, answered `<number> <answer>` in any order, so calls that
   arrive together share the login. A number sent alone stops its request, as it is once the caller stops waiting; a
-  number answered alone has no answer.
+  number answered alone has no answer. A call kept open sends further lines under its number, and each answered
+  line that starts `{"live":` leaves the number open for more.
 - **A request that was on its way is never sent again.** A connection found ended before a request is put on it is
   made anew; one that ends after answers that whether anything ran is not known.
 - **The connection is let go** on an `engine-absent` or `engine-outdated` answer, so the next call starts the relay
@@ -316,7 +319,8 @@ call after the first goes over.
 ### The wire
 
 One request is one line of JSON and its answer another, on a hub's stream of its own or numbered on the login
-kept to an ssh node.
+kept to an ssh node. In a call kept open, lines go both ways before that answer; the PC's lines before it all
+start `{"live":`, and dropping the call cuts it.
 
 - **The request:** `version` 1, `controller` (`key`, `label`, `role`: `supervisor` or `worker`), `actions` as
   `tools/pc/input.json` shapes them, `waitMs`, and `wholeIfNoControls`, true where the call asks to find

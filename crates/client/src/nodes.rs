@@ -289,6 +289,18 @@ pub struct ControlAsk {
   pub wait_ms: u64,
 }
 
+/// The header of a kept call's answer naming the call, under which further lines are said into it.
+pub const CONTROL_TALK: &str = "x-control-talk";
+
+/// One line of a call kept open to the control engine of an ssh node's PC. It may hold what is to be typed
+/// there, so it is printed nowhere.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ControlLine {
+  /// One line, with no line end of its own.
+  pub line: String,
+}
+
 /// What came of a request for a PC's control engine.
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]

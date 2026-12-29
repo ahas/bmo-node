@@ -2,6 +2,7 @@
 //! caller's own token or a unit's key, and every other route behind the service's token or a unit's key.
 
 mod admission;
+mod control;
 mod files;
 mod hubs;
 mod machines;
@@ -55,7 +56,9 @@ pub fn router(service: Arc<Service>) -> Router {
     .route("/nodes", get(nodes::list).post(nodes::create))
     .route("/nodes/{nodeName}", get(nodes::one).patch(nodes::change).delete(nodes::remove))
     .route("/nodes/{nodeName}/target", get(nodes::target))
-    .route("/nodes/{nodeName}/control", post(nodes::control))
+    .route("/nodes/{nodeName}/control", post(control::request))
+    .route("/nodes/{nodeName}/control/live", post(control::live))
+    .route("/nodes/{nodeName}/control/live/{talk}", post(control::say))
     .route(RUNS, post(runs::run))
     .route(FILE, post(files::upload).get(files::download))
     .route("/node-checks", post(nodes::check))

@@ -1,5 +1,5 @@
 //! The connection kept to each PC: one ssh login that runs the PC's relay and carries many numbered requests and
-//! their answers, so a request pays no login of its own.
+//! their answers, so a request pays no login of its own. A call kept open sends further lines under its number.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -10,13 +10,14 @@ use policy::ssh::SSH;
 use serde::Deserialize;
 use serde_json::json;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::mpsc;
 use tokio::time::timeout;
 
 use crate::Machine;
 use crate::hub_stream::{ANSWER_MOST, Unanswered};
 use crate::rows::SshTarget;
 use crate::ssh_stream::{self, Door, Opened, START_WAIT};
+use crate::talk::{Carrier, Talk, is_last};
 
 /// What a login runs on the PC to bridge its socket to the relay.
 const ASK: &str = include_str!("ssh_ask.ps1");
@@ -44,7 +45,8 @@ struct Link {
 }
 
 enum Call {
-  Asks(u64, String, oneshot::Sender<String>),
+  Asks(u64, String, mpsc::UnboundedSender<String>),
+  Says(u64, String),
   Left(u64),
 }
 
@@ -69,6 +71,45 @@ impl Drop for Leaving {
   }
 }
 
+/// A request on a connection, or what is answered in the place of one.
+enum Sent {
+  On(OnItsWay),
+  Lacking(String),
+}
+
+struct OnItsWay {
+  slot: Arc<Slot>,
+  leaving: Leaving,
+  lines: mpsc::UnboundedReceiver<String>,
+  /// A line taken and not yet handed on.
+  came: Option<String>,
+}
+
+impl OnItsWay {
+  /// The next line of the request's. Safe to drop while it waits; nothing follows the last one.
+  async fn next(&mut self) -> Result<String, Unanswered> {
+    if self.came.is_none() {
+      let line = self.lines.recv().await;
+
+      self.came = Some(
+        line.ok_or_else(|| Unanswered::Ended("the connection to the PC ended before an answer".into()))?,
+      );
+    }
+
+    if self.came.as_deref().is_some_and(is_last) {
+      if let Some(link) = &self.leaving.link
+        && self.came.as_deref().is_some_and(lacks_engine)
+      {
+        retire(&self.slot, link).await;
+      }
+
+      self.leaving.link = None;
+    }
+
+    Ok(self.came.take().unwrap_or_default())
+  }
+}
+
 impl Held {
   /// Sends `request`, one line with no line end of its own, to the control engine of the PC `target` logs in to, and
   /// answers the line that comes back within `wait`. A PC with no relay, or one that serves a single request, is
@@ -80,6 +121,44 @@ impl Held {
     request: &str,
     wait: Duration,
   ) -> Result<String, Unanswered> {
+    let mut sent = match self.send(machine, target, request).await? {
+      Sent::On(sent) => sent,
+      Sent::Lacking(answer) => return Ok(answer),
+    };
+    let last = async {
+      loop {
+        let line = sent.next().await?;
+
+        if is_last(&line) {
+          return Ok(line);
+        }
+      }
+    };
+
+    timeout(wait, last)
+      .await
+      .unwrap_or_else(|_| Err(Unanswered::Ended("no answer came in time".into())))
+  }
+
+  /// The same call kept open, `request` its first line.
+  pub async fn open(
+    &self,
+    machine: &Machine,
+    target: &SshTarget,
+    request: &str,
+  ) -> Result<Talk, Unanswered> {
+    let sent = match self.send(machine, target, request).await? {
+      Sent::On(sent) => sent,
+      Sent::Lacking(answer) => return Ok(Talk::answered(answer)),
+    };
+    let (talk, carrier) = Talk::pair();
+
+    tokio::spawn(carry(sent, carrier));
+
+    Ok(talk)
+  }
+
+  async fn send(&self, machine: &Machine, target: &SshTarget, request: &str) -> Result<Sent, Unanswered> {
     let slot = self
       .slots
       .lock()
@@ -93,33 +172,52 @@ impl Held {
     for _ in 0..2 {
       let link = match reached(&slot, machine, target).await? {
         Up::Link(link) => link,
-        Up::Lacking(answer) => return Ok(answer),
+        Up::Lacking(answer) => return Ok(Sent::Lacking(answer)),
       };
-      let (back, answer) = oneshot::channel();
+      let (back, lines) = mpsc::unbounded_channel();
 
       if link.calls.send(Call::Asks(number, request.to_owned(), back)).is_err() {
         continue;
       }
 
-      let mut leaving = Leaving {
+      let leaving = Leaving {
         link: Some(link),
         number,
       };
-      let answer = timeout(wait, answer)
-        .await
-        .map_err(|_| Unanswered::Ended("no answer came in time".into()))?
-        .map_err(|_| Unanswered::Ended("the connection to the PC ended before an answer".into()))?;
 
-      if let Some(link) = leaving.link.take()
-        && lacks_engine(&answer)
-      {
-        retire(&slot, &link).await;
-      }
-
-      return Ok(answer);
+      return Ok(Sent::On(OnItsWay {
+        slot,
+        leaving,
+        lines,
+        came: None,
+      }));
     }
 
     Err(Unanswered::Unreached("the connection to the PC ended as soon as it was made".into()))
+  }
+}
+
+// Ends with the last line or once the talk is dropped, which sends the number alone.
+async fn carry(mut sent: OnItsWay, mut carrier: Carrier) {
+  loop {
+    tokio::select! {
+      said = carrier.said.recv() => {
+        let Some(line) = said else {
+          return;
+        };
+
+        if let Some(link) = &sent.leaving.link {
+          let _ = link.calls.send(Call::Says(sent.leaving.number, line));
+        }
+      }
+      line = sent.next() => {
+        let over = line.as_ref().map_or(true, |line| is_last(line));
+
+        if carrier.heard.send(line).is_err() || over {
+          return;
+        }
+      }
+    }
   }
 }
 
@@ -195,7 +293,7 @@ async fn up(machine: &Machine, target: &SshTarget) -> Result<Up, Unanswered> {
 // What it was asked and has not answered ends with it, since what ran is not known.
 async fn keep(mut door: Box<Door>, mut calls: mpsc::UnboundedReceiver<Call>) {
   {
-    let waiting = Mutex::new(HashMap::<u64, oneshot::Sender<String>>::new());
+    let waiting = Mutex::new(HashMap::<u64, mpsc::UnboundedSender<String>>::new());
     let held = || waiting.lock().unwrap_or_else(PoisonError::into_inner);
     let (read, mut write) = door.stream.split();
     let taken = async {
@@ -217,6 +315,14 @@ async fn keep(mut door: Box<Door>, mut calls: mpsc::UnboundedReceiver<Call>) {
             held().insert(number, back);
             format!("{number} {request}\n")
           }
+          Call::Says(number, line) => {
+            // A call already answered takes no more lines.
+            if !held().contains_key(&number) {
+              continue;
+            }
+
+            format!("{number} {line}\n")
+          }
           Call::Left(number) => {
             held().remove(&number);
             format!("{number}\n")
@@ -232,7 +338,10 @@ async fn keep(mut door: Box<Door>, mut calls: mpsc::UnboundedReceiver<Call>) {
       let mut read = BufReader::new(read);
 
       while let Some((number, answer)) = next_answer(&mut read).await {
-        let back = held().remove(&number);
+        let back = match &answer {
+          Some(line) if !is_last(line) => held().get(&number).cloned(),
+          _ => held().remove(&number),
+        };
 
         // A number with nothing after it has no answer, which dropping the way back tells.
         if let (Some(back), Some(answer)) = (back, answer) {

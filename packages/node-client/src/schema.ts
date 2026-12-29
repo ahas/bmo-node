@@ -213,6 +213,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/nodes/{nodeName}/control/live": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Keep a call open to the control engine of an ssh node's PC, `line` its first line, and stream the PC's lines back as they come, one JSON line each, through the first that does not start `{"live":`. The `x-control-talk` header names the call. Closing the connection cuts it. */
+        post: operations["createNodesControlLive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/nodes/{nodeName}/control/live/{talk}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Say one further line into an open call to the PC of this node. */
+        post: operations["createNodesControlLiveLine"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/nodes/{nodeName}/file": {
         parameters: {
             query?: never;
@@ -337,6 +371,14 @@ export interface components {
              * @description How long the answer is waited for once the request is on its way.
              */
             waitMs: number;
+        };
+        /**
+         * @description One line of a call kept open to the control engine of an ssh node's PC. It may hold what is to be typed
+         *     there, so it is printed nowhere.
+         */
+        ControlLine: {
+            /** @description One line, with no line end of its own. */
+            line: string;
         };
         CoreView: {
             /** Format: double */
@@ -1819,6 +1861,86 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            500: components["responses"]["Failed"];
+            502: components["responses"]["UpstreamFailed"];
+        };
+    };
+    createNodesControlLive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The node's name. */
+                nodeName: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ControlLine"];
+            };
+        };
+        responses: {
+            /** @description Keep a call open to the control engine of an ssh node's PC, `line` its first line, and stream the PC's lines back as they come, one JSON line each, through the first that does not start `{"live":`. The `x-control-talk` header names the call. Closing the connection cuts it. */
+            200: {
+                headers: {
+                    "x-control-talk"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/x-ndjson": string;
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /**
+             * @description - `incomplete`: the node's row lacks a field its connection type needs
+             *     - `bad-field`: a field is out of range, of the other connection type, or names nothing listed; the error names it
+             */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            500: components["responses"]["Failed"];
+            502: components["responses"]["UpstreamFailed"];
+        };
+    };
+    createNodesControlLiveLine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The node's name. */
+                nodeName: string;
+                /** @description The call's number, from the `x-control-talk` header. */
+                talk: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ControlLine"];
+            };
+        };
+        responses: {
+            /** @description Done. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["BadField"];
             500: components["responses"]["Failed"];
             502: components["responses"]["UpstreamFailed"];
         };

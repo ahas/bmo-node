@@ -13,8 +13,8 @@ use bmo_node_client::hardware::{
 };
 use bmo_node_client::machines::{Health, Machine, MachineChanges, MachinePage};
 use bmo_node_client::nodes::{
-  ControlAnswer, ControlAsk, Hub, HubPage, NewHub, NewNode, Node, NodeChanges, NodeCheck, NodeCheckAsk,
-  NodeKey, NodePage, NodeRemoveQuery, NodesQuery, Target,
+  CONTROL_TALK, ControlAnswer, ControlAsk, ControlLine, Hub, HubPage, NewHub, NewNode, Node, NodeChanges,
+  NodeCheck, NodeCheckAsk, NodeKey, NodePage, NodeRemoveQuery, NodesQuery, Target,
 };
 use bmo_node_client::runs::{Run, RunAsk};
 use bmo_node_client::{ErrorCode, WireError};
@@ -149,6 +149,8 @@ enum Answer {
   Events(Schema),
   /// 200 and raw bytes, of the length the answer declares.
   Bytes,
+  /// 200 and lines streamed for as long as the call is open, its number in a header.
+  Lines,
 }
 
 /// The body or the answer of one whole file, streamed rather than read.
@@ -267,6 +269,14 @@ impl Route {
         json!({
           "description": self.summary,
           "content": { "application/octet-stream": { "schema": binary() } },
+        }),
+      ),
+      Answer::Lines => (
+        "200",
+        json!({
+          "description": self.summary,
+          "headers": { CONTROL_TALK: { "schema": { "type": "string" } } },
+          "content": { "application/x-ndjson": { "schema": { "type": "string" } } },
         }),
       ),
     };
@@ -405,6 +415,31 @@ fn routes(generator: &mut SchemaGenerator) -> Vec<Route> {
     .at::<String>(generator, "nodeName", NODE)
     .body::<ControlAsk>(generator)
     .refuses(&[NotFound, Incomplete, BadField]),
+    Route::new(
+      "post",
+      "/nodes/{nodeName}/control/live",
+      "nodes",
+      "createNodesControlLive",
+      "Keep a call open to the control engine of an ssh node's PC, `line` its first line, and stream the PC's \
+       lines back as they come, one JSON line each, through the first that does not start `{\"live\":`. The \
+       `x-control-talk` header names the call. Closing the connection cuts it.",
+      Answer::Lines,
+    )
+    .at::<String>(generator, "nodeName", NODE)
+    .body::<ControlLine>(generator)
+    .refuses(&[NotFound, Incomplete, BadField, UpstreamFailed]),
+    Route::new(
+      "post",
+      "/nodes/{nodeName}/control/live/{talk}",
+      "nodes",
+      "createNodesControlLiveLine",
+      "Say one further line into an open call to the PC of this node.",
+      Answer::Nothing,
+    )
+    .at::<String>(generator, "nodeName", NODE)
+    .at::<String>(generator, "talk", "The call's number, from the `x-control-talk` header.")
+    .body::<ControlLine>(generator)
+    .refuses(&[NotFound, BadField]),
     Route::new(
       "post",
       "/nodes/{nodeName}/runs",

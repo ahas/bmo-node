@@ -20,10 +20,12 @@ use bmo_node_client::nodes::LoginShell;
 use futures_util::{SinkExt, StreamExt};
 use node_exec_tool::receiver::Receiver;
 use pc_tool::look::Eye;
+use pc_tool::road::Road;
 use pc_tool::{Answer, ENTRY, Ground, Handed, PORT, answer};
 use serde_json::{Value, json};
 
 use crate::node_exec::{HUB_TOKEN, World, hub_target, registration, stood};
+use crate::support::ssh::PATIENCE;
 
 /// How the stand-in hub takes a stream.
 #[derive(Clone)]
@@ -32,6 +34,8 @@ enum Stream {
   Refused(u16, &'static str),
   /// Opened; the request's line read, then these pieces sent, the stream closed after the last.
   Answering(Vec<String>),
+  /// Opened and kept: a live line for every line read, and the last one for `end`.
+  Talking,
 }
 
 #[derive(Clone)]
@@ -69,6 +73,32 @@ async fn connect(
     )
       .into_response(),
     Stream::Answering(pieces) => upgrade.on_upgrade(move |socket| carry(hub, socket, pieces)),
+    Stream::Talking => upgrade.on_upgrade(move |socket| converse(hub, socket)),
+  }
+}
+
+async fn converse(hub: Hub, mut socket: WebSocket) {
+  let mut heard = 0;
+
+  while let Some(Ok(message)) = socket.recv().await {
+    let Message::Binary(bytes) = message else {
+      continue;
+    };
+    let line: Value = serde_json::from_slice(&bytes).unwrap();
+    let over = line["live"] == "end";
+
+    hub.requests.lock().unwrap().push(line);
+    heard += 1;
+
+    let said = if over {
+      "{\"ok\":true}\n".to_owned()
+    } else {
+      format!("{{\"live\":\"did\",\"id\":{heard}}}\n")
+    };
+
+    if socket.send(Message::Binary(said.into_bytes().into())).await.is_err() || over {
+      break;
+    }
   }
 }
 
@@ -303,6 +333,29 @@ async fn an_answer_in_many_pieces_is_read_whole_and_hands_its_pictures_to_a_call
       "actions": [{ "kind": "view" }],
       "waitMs": 30000,
     })]
+  );
+}
+
+#[tokio::test]
+async fn a_kept_call_over_a_hub_takes_lines_to_the_pc_and_brings_its_lines_back_in_order() {
+  let stage = Stage::new(Stream::Talking).await;
+  let target = stage.world.targets.lock().unwrap()["pc-four"].clone();
+  let road = Road::of("pc-four", target).unwrap();
+  let nodes = stage.ground.nodes.as_ref().unwrap();
+  let mut talk = road.open(&stage.ground.machine, nodes, "pc-four", r#"{"version":1}"#).await.unwrap();
+
+  talk.say(json!({ "live": "seen" }).to_string());
+  talk.say(json!({ "live": "end" }).to_string());
+
+  for line in [r#"{"live":"did","id":1}"#, r#"{"live":"did","id":2}"#, r#"{"ok":true}"#] {
+    let heard = tokio::time::timeout(PATIENCE, talk.hear()).await.expect("a line");
+
+    assert_eq!(heard, Ok(line.to_owned()));
+  }
+
+  assert_eq!(
+    *stage.hub.requests.lock().unwrap(),
+    [json!({ "version": 1 }), json!({ "live": "seen" }), json!({ "live": "end" })]
   );
 }
 

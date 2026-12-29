@@ -9,6 +9,7 @@ use std::time::Duration;
 use node_check::Machine;
 use node_check::held::Held;
 use node_check::hub_stream::Unanswered;
+use node_check::talk::Talk;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpStream, UnixListener, UnixStream};
@@ -26,6 +27,10 @@ fn asking(held: &Arc<Held>, machine: &Machine, request: &str, wait: Duration) ->
 
 async fn answered(call: Call) -> Result<String, Unanswered> {
   tokio::time::timeout(PATIENCE, call).await.expect("answered").unwrap()
+}
+
+async fn heard(talk: &mut Talk) -> Result<String, Unanswered> {
+  tokio::time::timeout(PATIENCE, talk.hear()).await.expect("a line")
 }
 
 async fn appeared(path: &Path) -> String {
@@ -200,6 +205,48 @@ async fn a_request_cut_off_once_sent_has_ended_and_only_the_next_one_logs_in_ane
   assert_eq!(request.as_deref(), Some("next"));
   login.answer(number, "done").await;
   assert_eq!(answered(next).await, Ok("done".to_owned()));
+}
+
+#[tokio::test]
+async fn a_kept_call_s_lines_go_both_ways_beside_other_calls_and_dropping_it_sends_its_number_alone() {
+  let dir = tempfile::tempdir().unwrap();
+  let (mut pc, machine) = KeptPc::new(dir.path());
+  let held = Arc::new(Held::default());
+  let opening = {
+    let (held, machine) = (held.clone(), machine.clone());
+
+    tokio::spawn(async move { held.open(&machine, &windows_node(), "watch").await })
+  };
+  let mut login = pc.login().await;
+
+  login.ready().await;
+
+  let (number, request) = login.heard().await;
+  let mut talk = opening.await.unwrap().unwrap();
+
+  assert_eq!(request.as_deref(), Some("watch"));
+
+  let lines = [r#"{"live":"frame","n":1}"#, r#"{"live":"frame","n":2}"#];
+
+  for line in lines {
+    login.answer(number, line).await;
+  }
+
+  let other = asking(&held, &machine, "other", PATIENCE);
+  let (asked, _) = login.heard().await;
+
+  login.answer(asked, "done").await;
+  assert_eq!(answered(other).await, Ok("done".to_owned()));
+
+  for line in lines {
+    assert_eq!(heard(&mut talk).await, Ok(line.to_owned()));
+  }
+
+  talk.say("seen".to_owned());
+  assert_eq!(login.heard().await, (number, Some("seen".to_owned())));
+  drop(talk);
+  assert_eq!(login.heard().await, (number, None));
+  assert_eq!(pc.started(), 1);
 }
 
 #[tokio::test]

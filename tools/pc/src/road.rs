@@ -4,12 +4,14 @@
 use std::time::Duration;
 
 use bmo_node_client::nodes::{
-  ControlAnswer, ControlAsk, LoginShell, NodeKind, Target, Unanswered as Unsent,
+  ControlAnswer, ControlAsk, ControlLine, LoginShell, NodeKind, Target, Unanswered as Unsent,
 };
-use bmo_node_client::{CallError, NodeClient};
+use bmo_node_client::{CallError, ErrorCode, NodeClient};
+use futures_util::{Stream, StreamExt};
 use node_check::Machine;
-use node_check::hub_stream::{self, Unanswered};
+use node_check::hub_stream::{self, AnswerLine, Unanswered};
 use node_check::rows::{DEFAULT_SSH_PORT, Hub, SshTarget};
+use node_check::talk::{Carrier, Talk, is_last};
 
 use crate::{PORT, millis};
 
@@ -77,6 +79,20 @@ impl Road {
     }
   }
 
+  /// The same call kept open, `request` its first line.
+  pub async fn open(
+    &self,
+    machine: &Machine,
+    nodes: &NodeClient,
+    node: &str,
+    request: &str,
+  ) -> Result<Talk, Unanswered> {
+    match self {
+      Self::Jake { hub, agent, .. } => hub_stream::open(machine, hub, agent, PORT, request).await,
+      Self::Ssh(_) => kept_open(nodes, node, request).await,
+    }
+  }
+
   /// Why a request has no answer, as the caller reads it.
   pub fn unanswered(&self, node: &str, why: Unanswered) -> String {
     match why {
@@ -118,9 +134,92 @@ async fn kept(nodes: &NodeClient, node: &str, request: &str, wait: Duration) -> 
       unanswered: Unsent::Ended,
       why,
     }) => Err(Unanswered::Ended(why)),
+    Err(why) => Err(unsent(why)),
+  }
+}
+
+/// What a failed call of the node service says of the request.
+fn unsent(why: CallError) -> Unanswered {
+  match why {
     // A refusal, or a service never reached, sent the PC nothing; any other failure may follow the sending.
-    Err(why @ CallError::Answered { .. }) => Err(Unanswered::Unreached(why.to_string())),
-    Err(CallError::Transport(why)) if why.is_connect() => Err(Unanswered::Unreached(why.to_string())),
-    Err(why) => Err(Unanswered::Ended(why.to_string())),
+    why @ CallError::Answered { .. } => Unanswered::Unreached(why.to_string()),
+    CallError::Transport(why) if why.is_connect() => Unanswered::Unreached(why.to_string()),
+    why => Unanswered::Ended(why.to_string()),
+  }
+}
+
+async fn kept_open(nodes: &NodeClient, node: &str, request: &str) -> Result<Talk, Unanswered> {
+  let first = ControlLine {
+    line: request.to_owned(),
+  };
+  let (number, bytes) = tokio::time::timeout(LOGIN_WAIT, nodes.control_live(node, &first))
+    .await
+    .map_err(|_| Unanswered::Ended("the node service did not answer in time".into()))?
+    .map_err(unsent)?;
+  let (talk, carrier) = Talk::pair();
+
+  tokio::spawn(carry(nodes.clone(), node.to_owned(), number, bytes, carrier));
+
+  Ok(talk)
+}
+
+// Ends with the last line or once the talk is dropped, which closes the stream and so cuts the call.
+async fn carry(
+  nodes: NodeClient,
+  node: String,
+  number: String,
+  bytes: impl Stream<Item = Result<Vec<u8>, CallError>>,
+  carrier: Carrier,
+) {
+  let Carrier { mut said, heard } = carrier;
+  let saying = async {
+    while let Some(line) = said.recv().await {
+      match nodes.control_live_say(&node, &number, &ControlLine { line }).await {
+        Ok(()) => {}
+        // The call is over, and its last line on the way.
+        Err(why) if why.wire().is_some_and(|wire| wire.code == ErrorCode::NotFound) => {}
+        Err(why) => {
+          let _ = heard.send(Err(Unanswered::Ended(why.to_string())));
+          return;
+        }
+      }
+    }
+  };
+  let hearing = async {
+    let mut bytes = std::pin::pin!(bytes);
+    let mut lines = AnswerLine::default();
+    let why = 'lost: {
+      while let Some(piece) = bytes.next().await {
+        let piece = match piece {
+          Ok(piece) => piece,
+          Err(why) => break 'lost Unanswered::Ended(why.to_string()),
+        };
+        let mut fed = piece.as_slice();
+
+        loop {
+          match lines.feed(fed) {
+            Ok(Some(line)) => {
+              let over = is_last(&line);
+
+              if heard.send(Ok(line)).is_err() || over {
+                return;
+              }
+            }
+            Ok(None) => break,
+            Err(why) => break 'lost why,
+          }
+
+          fed = &[];
+        }
+      }
+
+      Unanswered::Ended("the stream closed before an answer".into())
+    };
+    let _ = heard.send(Err(why));
+  };
+
+  tokio::select! {
+    () = saying => {}
+    () = hearing => {}
   }
 }

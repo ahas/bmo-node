@@ -14,8 +14,8 @@ use crate::files::{DownloadQuery, Upload, UploadQuery};
 use crate::hardware::{MemorySamplePage, MemorySamplesQuery, ReadingPage, ReadingsQuery};
 use crate::machines::{Health, Machine, MachinePage};
 use crate::nodes::{
-  ControlAnswer, ControlAsk, HubPage, NewNode, Node, NodeChanges, NodeCheck, NodeCheckAsk, NodePage,
-  NodeRemoveQuery, NodesQuery, Target,
+  CONTROL_TALK, ControlAnswer, ControlAsk, ControlLine, HubPage, NewNode, Node, NodeChanges, NodeCheck,
+  NodeCheckAsk, NodePage, NodeRemoveQuery, NodesQuery, Target,
 };
 use crate::runs::{Run, RunAsk};
 
@@ -113,6 +113,42 @@ impl NodeClient {
   /// `POST /nodes/{nodeName}/control`.
   pub async fn control(&self, node_name: &str, ask: &ControlAsk) -> CallResult<ControlAnswer> {
     self.calls.send(Method::POST, &["nodes", node_name, "control"], ask).await
+  }
+
+  /// `POST /nodes/{nodeName}/control/live`: the call's number and the PC's lines as their bytes arrive. Dropping
+  /// the stream cuts the call.
+  pub async fn control_live(
+    &self,
+    node_name: &str,
+    first: &ControlLine,
+  ) -> CallResult<(String, impl Stream<Item = CallResult<Vec<u8>>> + use<>)> {
+    let request = self.calls.request(Method::POST, &["nodes", node_name, "control", "live"]).json(first);
+    let answer = self.calls.sent(request).await?;
+    let status = answer.status();
+
+    if !status.is_success() {
+      return Err(CallError::not_answered(status.as_u16(), answer.text().await?));
+    }
+
+    let Some(talk) = answer.headers().get(CONTROL_TALK).and_then(|talk| talk.to_str().ok()) else {
+      return Err(CallError::Unreadable {
+        status: status.as_u16(),
+        body: format!("the answer has no {CONTROL_TALK} header"),
+      });
+    };
+    let talk = talk.to_owned();
+    let bytes = answer
+      .bytes_stream()
+      .map(|one| one.map(|piece| piece.to_vec()).map_err(CallError::from));
+
+    Ok((talk, bytes))
+  }
+
+  /// `POST /nodes/{nodeName}/control/live/{talk}`.
+  pub async fn control_live_say(&self, node_name: &str, talk: &str, line: &ControlLine) -> CallResult<()> {
+    let segments = ["nodes", node_name, "control", "live", talk];
+
+    self.calls.done(self.calls.request(Method::POST, &segments).json(line)).await
   }
 
   /// `POST /nodes/{nodeName}/runs`, asked with a caller's own token or its unit's key.

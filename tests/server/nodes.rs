@@ -2,13 +2,16 @@
 //! added, changed and removed, whose a node is and how its state reads for it, the target a node is reached
 //! by, and the check made now.
 
+use bmo_node_client::NodeClient;
+use bmo_node_client::nodes::CONTROL_TALK;
+use pc_tool::road::Road;
 use policy::node_states::NodeState;
 use reqwest::{Method, StatusCode};
 use serde_json::json;
 use store::nodes::{Checked, SshLogin};
 
 use crate::server::support::{Stand, TOKEN};
-use crate::support::ssh::KeptPc;
+use crate::support::ssh::{KeptPc, PATIENCE, windows_node};
 
 #[tokio::test]
 async fn every_route_needs_the_token_and_a_path_none_answers_is_no_route() {
@@ -433,4 +436,67 @@ async fn a_request_for_a_pc_is_one_line_and_is_stopped_on_the_pc_once_its_caller
   assert_eq!(request.as_deref(), Some("drag"));
   call.abort();
   assert_eq!(login.heard().await, (number, None));
+}
+
+#[tokio::test]
+async fn a_kept_call_takes_one_line_at_a_time_from_its_own_node_and_ends_once_its_reader_leaves() {
+  let stood = Stand::default().up().await;
+  let (mut pc, machine) = KeptPc::new(stood.dir.path());
+
+  for name in ["desk", "other"] {
+    let node = json!({ "name": name, "host": name, "user": "u", "shell": "powershell" });
+    let (status, answer) = stood.ask(Method::POST, "/nodes", Some(node)).await;
+
+    assert_eq!(status, StatusCode::CREATED, "{answer}");
+  }
+
+  let two = json!({ "line": "one\n7" });
+
+  assert_eq!(
+    stood.refused(Method::POST, "/nodes/desk/control/live", Some(two.clone())).await,
+    "bad-field"
+  );
+  assert_eq!(pc.started(), 0);
+
+  let nodes = NodeClient::new(&stood.base, TOKEN).unwrap();
+  let road = Road::Ssh(windows_node());
+  let opening = tokio::spawn(async move { road.open(&machine, &nodes, "desk", "watch").await });
+  let mut login = pc.login().await;
+
+  login.ready().await;
+
+  let (number, request) = login.heard().await;
+  let mut talk = opening.await.unwrap().unwrap();
+
+  assert_eq!(request.as_deref(), Some("watch"));
+  talk.say("seen".to_owned());
+  assert_eq!(login.heard().await, (number, Some("seen".to_owned())));
+
+  for line in [r#"{"live":"frame"}"#, r#"{"ok":true}"#] {
+    login.answer(number, line).await;
+    assert_eq!(tokio::time::timeout(PATIENCE, talk.hear()).await.unwrap(), Ok(line.to_owned()));
+  }
+
+  let call = stood
+    .client
+    .post(format!("{}/nodes/desk/control/live", stood.base))
+    .bearer_auth(TOKEN)
+    .json(&json!({ "line": "again" }))
+    .send();
+  let (call, (number, _)) = tokio::join!(call, login.heard());
+  let call = call.unwrap();
+  let talk = call.headers()[CONTROL_TALK].to_str().unwrap().to_owned();
+  let into = |node: &str| format!("/nodes/{node}/control/live/{talk}");
+  let line = json!({ "line": "stop" });
+
+  assert_eq!(stood.refused(Method::POST, &into("other"), Some(line.clone())).await, "not-found");
+  assert_eq!(stood.refused(Method::POST, &into("desk"), Some(two)).await, "bad-field");
+  stood
+    .answered(Method::POST, &into("desk"), Some(line.clone()), StatusCode::NO_CONTENT)
+    .await;
+  assert_eq!(login.heard().await, (number, Some("stop".to_owned())));
+
+  drop(call);
+  assert_eq!(login.heard().await, (number, None));
+  assert_eq!(stood.refused(Method::POST, &into("desk"), Some(line)).await, "not-found");
 }

@@ -14,6 +14,7 @@ pub mod powershell;
 pub mod rows;
 pub mod ssh;
 pub mod ssh_stream;
+pub mod talk;
 
 use std::collections::HashSet;
 use std::path::PathBuf;

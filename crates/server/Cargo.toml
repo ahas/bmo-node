@@ -30,6 +30,7 @@ clap.workspace = true
 # The account service's and the testbed's settings files, read as dotenv files.
 dotenvy.workspace = true
 futures-util.workspace = true
+getrandom.workspace = true
 hardware = { path = "../hardware" }
 libc.workspace = true
 node-check = { path = "../node-check" }
