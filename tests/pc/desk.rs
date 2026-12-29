@@ -201,7 +201,7 @@ impl Desk {
     framed(&mut picture, FIELD, Rgb([120, 120, 120]), 2);
     written(&mut picture, [908, 100], "my picture", BLACK);
 
-    if self.born.elapsed().as_millis() / 530 % 2 == 0 {
+    if (self.born.elapsed().as_millis() / 530).is_multiple_of(2) {
       filled(&mut picture, [1072, 98, 1074, 118], BLACK);
     }
 
