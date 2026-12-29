@@ -288,6 +288,7 @@ hands each piece of news over once. It is held in the service's memory, one for 
 |---|---|---|
 | `POST /nodes/{nodeName}/watchings` | `controller` (`key`, `label`, `role`: `supervisor` or `worker`), `account`, an account's id, and `engine?` | `watching`, and `why` where the watching is set up and could not begin. It begins a watching or goes on with the standing one, and is said at each use of the PC |
 | `GET /nodes/{nodeName}/watchings/{controller}/news` | query `next?` | `watching`, `text`, null where nothing is new, and `figures?`. With `next` it answers once news has waited ten seconds to be taken, or the watching has ended |
+| `POST /nodes/{nodeName}/watchings/{controller}/pause` | | a stream held open: while it is read, nothing is asked of the model. Closing it lets the looks go on; it ends with the watching. `not-found` where none goes on |
 | `DELETE /nodes/{nodeName}/watchings/{controller}` | | the watching ended, and the news it left untold |
 | `GET /watchings` | query `controller` | `items`, the `node` of each watching of that controller |
 

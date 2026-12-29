@@ -52,6 +52,8 @@ pub type Checked = (Option<String>, Value);
 /// What the stand-in holds and what it was asked.
 #[derive(Clone, Default)]
 pub struct World {
+  /// The node service's watchings.
+  pub watchings: crate::pc::standing::Watchings,
   /// Supervisors by name, each with its `ownerAccount`, which is null where the row stands under an
   /// organisation unit alone.
   pub supervisors: Arc<Mutex<HashMap<String, Value>>>,
@@ -553,7 +555,8 @@ pub async fn serve_at(world: &World, addr: SocketAddr) -> (SocketAddr, JoinHandl
     .route("/questions", post(ask))
     .route("/questions/{id}", get(question))
     .route("/questions/{id}/replies", get(replies))
-    .with_state(world.clone());
+    .with_state(world.clone())
+    .merge(world.watchings.routes());
   let listener = bind(addr).await;
   let addr = listener.local_addr().unwrap();
 

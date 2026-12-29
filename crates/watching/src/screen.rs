@@ -15,7 +15,7 @@ use tokio::time::{Instant, MissedTickBehavior, interval, sleep_until};
 use tokio_util::sync::CancellationToken;
 
 use crate::canvas::{Canvas, Patch};
-use crate::conversation::Conversation;
+use crate::conversation::{Conversation, TOLD, turn};
 use crate::millis;
 use crate::news::{News, Taken, Told};
 use crate::watcher::{Cost, Watcher};
@@ -119,7 +119,18 @@ struct State {
 pub struct Watched {
   state: Mutex<State>,
   moved: watch::Sender<()>,
+  /// How many hold the looks back.
+  paused: watch::Sender<u32>,
   stop: CancellationToken,
+}
+
+/// Holds the looks of a watching back until it is dropped; the PC's pictures keep coming.
+pub struct Pause(Arc<Watched>);
+
+impl Drop for Pause {
+  fn drop(&mut self) {
+    self.0.paused.send_modify(|held| *held -= 1);
+  }
 }
 
 /// Opens the kept call to the PC, its first line said.
@@ -144,7 +155,7 @@ struct Last {
 }
 
 /// One look as it ended: the picture asked about, when it came and the model's answer.
-type Look = (String, Taken, Result<(String, Cost), String>);
+type Look = (Value, Taken, Result<(String, Cost), String>);
 
 fn lost(why: Unanswered) -> String {
   match why {
@@ -189,6 +200,7 @@ impl Watched {
         pictured: false,
       }),
       moved: watch::Sender::default(),
+      paused: watch::Sender::default(),
       stop,
     })
   }
@@ -200,6 +212,12 @@ impl Watched {
   /// Said at each call of the PC tool, which the watching lasts from.
   pub fn touch(&self) {
     self.state().called = Instant::now();
+  }
+
+  pub fn pause(self: &Arc<Self>) -> Pause {
+    self.paused.send_modify(|held| *held += 1);
+
+    Pause(self.clone())
   }
 
   /// Ends the watching for `why`, at once to everyone who asks; the PC is told after.
@@ -287,7 +305,7 @@ impl Watched {
   }
 
   async fn watch(&self, open: &Open, watcher: &Watcher, key: &str, timing: Timing) -> String {
-    let mut conversation = Conversation::default();
+    let mut conversation = Conversation::new(TOLD);
     let mut reopened = 0;
 
     loop {
@@ -334,20 +352,25 @@ impl Watched {
     let mut failures = 0;
     let mut tick = interval(timing.seen);
     tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut paused = self.paused.subscribe();
 
     loop {
+      let held = *paused.borrow_and_update() > 0;
+
       if asking.is_none()
+        && !held
         && waiting.is_some()
         && after <= Instant::now()
         && let Some(picture) = canvas.jpeg()
         && let Some(taken) = waiting.take()
       {
-        let messages = conversation.asking(&picture, self.state().news.state());
+        let screen = turn(None, &picture);
+        let messages = conversation.asking(&screen, self.state().news.state());
 
         asking = Some(Box::pin(async move {
           let answer = look(watcher, key, messages, timing.look).await;
 
-          (picture, taken, answer)
+          (screen, taken, answer)
         }));
       }
 
@@ -386,13 +409,13 @@ impl Watched {
           }
           Err(why) => return Some(lost(why)),
         },
-        Some((picture, taken, answer)) = OptionFuture::from(asking.as_mut()) => {
+        Some((screen, taken, answer)) = OptionFuture::from(asking.as_mut()) => {
           asking = None;
 
           match answer {
             Ok((words, cost)) => {
               failures = 0;
-              conversation.answered(picture, &words);
+              conversation.answered(screen, &words);
               self.heard(&words, taken, cost);
             }
             Err(why) => {
@@ -416,6 +439,7 @@ impl Watched {
           }
         }
         () = sleep_until(after), if asking.is_none() && waiting.is_some() && after > Instant::now() => {}
+        _ = paused.changed() => {}
         () = sleep_until(lapses) => {
           if self.state().called.elapsed() >= timing.lapse {
             self.leave(talk, timing.last).await;

@@ -9,6 +9,7 @@ mod live;
 pub mod look;
 mod orders;
 pub mod road;
+mod standing;
 mod yes;
 
 use std::path::Path;
@@ -36,6 +37,9 @@ use crate::yes::Said;
 /// The entry this executable answers, as its manifest declares it.
 pub const ENTRY: &str = "bmo/pc";
 
+/// The entry that answers the news of a watched screen, which the platform's hooks call.
+pub const NEWS_ENTRY: &str = "bmo/pc_news";
+
 /// The version of the request the app reads.
 const VERSION: u32 = 1;
 
@@ -47,10 +51,6 @@ const LAY_WAIT: Duration = Duration::from_secs(180);
 
 /// What the app may take beyond the waits asked of it before the call gives it up.
 const MARGIN: Duration = Duration::from_secs(120);
-
-/// How long a watching lasts where the call names no seconds, and the longest.
-const LIVE_SECONDS: u64 = 120;
-const LIVE_SECONDS_MOST: u64 = 600;
 
 /// The widest a picture of a watched screen is sent.
 const LIVE_WIDTH: u32 = 1280;
@@ -89,8 +89,6 @@ struct Ask {
 #[serde(deny_unknown_fields)]
 struct Goal {
   goal: String,
-  #[serde(default)]
-  seconds: Option<u64>,
 }
 
 impl Ask {
@@ -98,11 +96,10 @@ impl Ask {
     self.wait_ms.unwrap_or(WAIT_MS).min(WAIT_MS_MOST)
   }
 
-  /// The longest the answer is waited for: every wait the request may make, for the screen or for a held
-  /// window, and the margin.
+  /// The longest the answer is waited for: every wait the request may make for a held window, and the margin.
   fn deadline(&self) -> Duration {
     let may_wait = |action: &&Value| {
-      matches!(action["kind"].as_str(), Some("wait" | "window" | "open" | "front" | "back" | "approve"))
+      matches!(action["kind"].as_str(), Some("window" | "open" | "front" | "back" | "approve"))
     };
     let waits = 1 + self.actions.iter().filter(may_wait).count();
 
@@ -170,6 +167,10 @@ pub async fn run_call() -> ExitCode {
 pub async fn answer(handed: &Handed, ground: &Ground) -> Answer {
   let started = Instant::now();
 
+  if handed.entry == NEWS_ENTRY {
+    return standing::news(handed, ground).await;
+  }
+
   if handed.entry != ENTRY {
     return Answer::refusal(format!("this executable holds no entry {}", handed.entry));
   }
@@ -213,7 +214,33 @@ pub async fn answer(handed: &Handed, ground: &Ground) -> Answer {
     question: asked.question.as_deref(),
   };
 
-  sent(&node, &reached.account, &asked, &controller, &wanted, ground, started).await
+  let done = asked.actions.iter().any(|action| action["kind"] == "done");
+  let mut answer = sent(&node, &reached.account, &asked, &controller, &wanted, ground, started).await;
+
+  // A call that gives the window up ends the watching, however the PC took it.
+  if done && let Ok(nodes) = &ground.nodes {
+    match standing::close(nodes, &node, &controller.key).await {
+      Ok(Some(news)) => with(&mut answer, "news", news),
+      Ok(None) => {}
+      Err(why) => with(&mut answer, "news", format!("The watching could not be ended: {why}.")),
+    }
+  }
+
+  answer
+}
+
+/// Adds `value` to the answer under `key`, among what a program reads and in the text.
+fn with(answer: &mut Answer, key: &str, value: String) {
+  match &mut answer.structured {
+    Some(Value::Object(structured)) => {
+      structured.insert(key.to_owned(), Value::String(value));
+
+      if let Some(text) = answer.content.first_mut() {
+        text["text"] = Value::String(Value::Object(structured.clone()).to_string());
+      }
+    }
+    _ => answer.content.push(json!({ "type": "text", "text": value })),
+  }
 }
 
 /// The request sent to the PC of `node`, and its answer. A PC that holds no engine, or an older one, has this one
@@ -240,6 +267,7 @@ async fn sent(
     Err(why) => return Answer::refusal(why),
   };
   let engine = engine::wanted(&ground.machine, &road, nodes).await;
+  let version = engine.as_ref().ok().map(|engine| engine.version().to_owned());
   let mut request = json!({
     "version": VERSION,
     "controller": controller,
@@ -321,12 +349,9 @@ async fn sent(
   took["pc"] = json!(millis(asking.elapsed()));
 
   if let Some(goal) = &asked.live {
-    let seconds = goal.seconds.unwrap_or(LIVE_SECONDS).min(LIVE_SECONDS_MOST);
-
     watching["actions"] = json!([]);
-    watching["live"] = json!({ "seconds": seconds, "width": LIVE_WIDTH });
+    watching["live"] = json!({ "width": LIVE_WIDTH });
 
-    let wait = Duration::from_millis(asked.wait_ms()) + Duration::from_secs(seconds) + MARGIN;
     let pc = Watch {
       road: &road,
       nodes,
@@ -334,10 +359,23 @@ async fn sent(
       account,
       request: watching.to_string(),
       goal: &goal.goal,
-      wait,
+      wait: Duration::from_millis(asked.wait_ms()) + MARGIN,
     };
+    // Two models would look at one screen: the standing watching's looks wait for the goal's.
+    let paused = standing::pause(nodes, node, &controller.key).await;
 
     answered = watched(answered, pc, ground).await;
+    drop(paused);
+  }
+
+  let done = asked.actions.iter().any(|action| action["kind"] == "done");
+
+  // A window chosen is a PC in use, whatever came of the actions.
+  if !done
+    && answered.get("window").is_some_and(Value::is_object)
+    && let Some(why) = standing::open(nodes, node, account, controller, version).await
+  {
+    answered = noted(answered, format!("Changes on the screen are not watched for: {why}."));
   }
 
   made(answered, wanted, ground.eye.as_ref()).await
@@ -352,6 +390,7 @@ struct Watch<'a> {
   /// The first line of the kept call.
   request: String,
   goal: &'a str,
+  /// The longest the kept call is waited for to open.
   wait: Duration,
 }
 
@@ -391,25 +430,16 @@ async fn watched(answered: Map<String, Value>, pc: Watch<'_>, ground: &Ground) -
     Err(why) => return noted(answered, format!("The screen was not watched: {why}.")),
   };
   let started = Instant::now();
-  let watching = async {
-    let talk = pc
-      .road
-      .open(&ground.machine, pc.nodes, pc.node, &pc.request)
-      .await
-      .map_err(|why| pc.road.unanswered(pc.node, why))?;
-    let windows = answered.get("windows").cloned().unwrap_or_default();
-
-    Ok::<_, String>(live::watch(talk, watcher, &key, pc.goal, &windows).await)
-  };
-  let watched = match tokio::time::timeout(pc.wait, watching).await {
-    Ok(Ok(watched)) => watched,
-    Ok(Err(why)) => return noted(answered, format!("The screen was not watched: {why}")),
-    Err(_) => {
-      let note = "Watching did not end in time: look at the screen before doing anything again.".to_owned();
-
-      return noted(answered, note);
+  let opening = pc.road.open(&ground.machine, pc.nodes, pc.node, &pc.request);
+  let talk = match tokio::time::timeout(pc.wait, opening).await {
+    Ok(Ok(talk)) => talk,
+    Ok(Err(why)) => {
+      return noted(answered, format!("The screen was not watched: {}", pc.road.unanswered(pc.node, why)));
     }
+    Err(_) => return noted(answered, "The screen was not watched: the PC did not answer.".to_owned()),
   };
+  let windows = answered.get("windows").cloned().unwrap_or_default();
+  let watched = live::watch(talk, watcher, &key, pc.goal, &windows).await;
   let Some(last) = watched.last else {
     return noted(answered, watched.note);
   };

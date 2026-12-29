@@ -104,13 +104,6 @@ pub struct Reply {
   pub cost: Cost,
 }
 
-/// One look: what the model is told, and the screen as a JPEG in base64.
-pub struct Look {
-  pub told: String,
-  pub state: String,
-  pub picture: String,
-}
-
 impl Watcher {
   /// The model `env/pc-live.toml` of the data root names; none where there is no file or it names no model.
   pub fn read(data_root: &Path) -> Result<Option<Self>, String> {
@@ -157,35 +150,6 @@ impl Watcher {
       "" => Err(format!("the key file {name} is empty")),
       key => Ok(key.to_owned()),
     }
-  }
-
-  /// The model's answer to one look, each line handed to `said` as it ends.
-  pub async fn ask(&self, key: &str, look: Look, mut said: impl FnMut(&str)) -> Result<(), String> {
-    let messages = vec![
-      json!({ "role": "system", "content": look.told }),
-      json!({ "role": "user", "content": [
-        { "type": "text", "text": look.state },
-        picture_part(&look.picture),
-      ] }),
-    ];
-    let mut line = String::new();
-    let reply = self
-      .send(key, messages, |piece| {
-        line.push_str(piece);
-
-        while let Some(end) = line.find('\n') {
-          said(line[..end].trim());
-          line.drain(..=end);
-        }
-      })
-      .await?;
-
-    // A line the length limit cut off is not the order the model meant.
-    if !reply.cut {
-      said(line.trim());
-    }
-
-    Ok(())
   }
 
   /// The model's answer to `messages`, each piece of it handed to `said` as it comes.

@@ -14,14 +14,14 @@
     "actions": {
       "type": "array",
       "minItems": 1,
-      "description": "What to do, in order. A place is a control's id from an earlier answer (control), the name a control bears once the action's turn comes (name, with role to tell two apart), or x and y in the window picture's pixels; one request names controls by control or by name, not both. Kinds: windows lists the windows; view looks at the chosen window; wait waits for the screen to change and settle; window chooses a window by id; front brings a window to the front and back sends it behind the others; stroke holds the main button along its points; open reuses an open window or tab of a program or address, opening one only where none is open; move, click, wheel and drag are the mouse; type enters text, keys presses a shortcut; approve presses the box of a check the answer reported, on the yes the PC's person said in the message `message` of the room `room`; done gives the window up.",
+      "description": "What to do, in order. A place is a control's id from an earlier answer (control), the name a control bears once the action's turn comes (name, with role to tell two apart), or x and y in the window picture's pixels; one request names controls by control or by name, not both. Kinds: windows lists the windows; view looks at the chosen window; window chooses a window by id; front brings a window to the front and back sends it behind the others; stroke holds the main button along its points; open reuses an open window or tab of a program or address, opening one only where none is open; move, click, wheel and drag are the mouse; type enters text, keys presses a shortcut; approve presses the box of a check the answer reported, on the yes the PC's person said in the message `message` of the room `room`; done gives the window up and ends the watching. What changes on the screen comes to you by itself while you work: act on it, and never wait a set time or for the screen to change.",
       "items": {
         "oneOf": [
           {
             "type": "object",
             "additionalProperties": false,
             "required": ["kind"],
-            "properties": { "kind": { "enum": ["windows", "view", "wait", "done"] } }
+            "properties": { "kind": { "enum": ["windows", "view", "done"] } }
           },
           {
             "type": "object",
@@ -149,16 +149,15 @@
       "type": "integer",
       "minimum": 0,
       "maximum": 600000,
-      "description": "How long to wait for a window another controller holds, and for a wait action; 30000 where none is named."
+      "description": "How long to wait for a window another controller holds; 30000 where none is named."
     },
     "live": {
       "type": "object",
       "additionalProperties": false,
       "required": ["goal"],
-      "description": "Once the actions are done, watch the screen of the chosen window's monitor and work it toward goal, until it is reached, cannot be, or seconds run out. For drawing, dragging and runs of inputs that follow what the screen shows.",
+      "description": "Once the actions are done, have a model of the platform work the screen of the chosen window's monitor toward goal, until it is reached, cannot be, or 8 orders did not reach it. For drawing, dragging and runs of inputs that follow what the screen shows.",
       "properties": {
-        "goal": { "type": "string", "minLength": 1, "description": "What to reach, in English, with everything needed to do it and to tell it is done." },
-        "seconds": { "type": "integer", "minimum": 1, "maximum": 600, "description": "The longest to watch; 120 where none is named." }
+        "goal": { "type": "string", "minLength": 1, "description": "What to reach, in English, with everything needed to do it and to tell it is done." }
       }
     },
     "question": {

@@ -5,6 +5,7 @@ mod desk;
 mod engine;
 mod live;
 mod sight;
+pub mod standing;
 
 use std::collections::VecDeque;
 use std::net::{Ipv4Addr, SocketAddr};

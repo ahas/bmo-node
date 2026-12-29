@@ -9,13 +9,14 @@ use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::response::Response;
 use axum::routing::get;
+use bmo_node_client::NodeClient;
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio_util::sync::CancellationToken;
 use watching::screen::Timing;
 
-use super::support::{Stand, Stood, stand_with_hub_node};
+use super::support::{Stand, Stood, TOKEN, stand_with_hub_node};
 use crate::support::watch::{Model, frame, until};
 
 const PC: &str = "pc-four";
@@ -303,4 +304,36 @@ async fn a_caller_that_leaves_its_wait_loses_no_news_and_a_stop_of_the_service_r
   let news = tokio::time::timeout(crate::support::ssh::PATIENCE, waiting).await.unwrap().unwrap();
 
   assert!(!news.watching);
+}
+
+#[tokio::test]
+async fn a_pause_holds_the_looks_back_until_its_caller_leaves() {
+  let stage = stage(timing()).await;
+  let path = format!("/nodes/{PC}/watchings/{CONTROLLER}/pause");
+
+  assert_eq!(stage.stood.refused(Method::POST, &path, None).await, "not-found");
+
+  stage.model.lay("an empty room");
+  stage.open().await;
+  stage.told().await;
+
+  let held = NodeClient::new(&stage.stood.base, TOKEN).unwrap();
+  let held = held.pause_watching(PC, CONTROLLER).await.unwrap();
+
+  stage.pc.screen.lock().unwrap().as_ref().unwrap().send(frame(2)).unwrap();
+  until("the picture was taken", || {
+    stage
+      .pc
+      .heard
+      .lock()
+      .unwrap()
+      .iter()
+      .any(|line| line["live"] == "seen" && line["frame"] == 2)
+  })
+  .await;
+  tokio::time::sleep(Duration::from_millis(100)).await;
+  assert_eq!(stage.model.asked(), 1);
+
+  drop(held);
+  until("the picture was looked at", || stage.model.asked() == 2).await;
 }

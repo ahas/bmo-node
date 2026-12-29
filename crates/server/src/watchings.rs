@@ -8,7 +8,7 @@ use bmo_node_client::watchings::{WatchingFigures, WatchingNews};
 use tokio::sync::watch;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
-use watching::screen::{Figures, Timing, Watched};
+use watching::screen::{Figures, Pause, Timing, Watched};
 
 /// How many wakes running with no use of the PC end a watching.
 const WAKES_MOST: u32 = 3;
@@ -141,6 +141,14 @@ impl Watchings {
         before,
       },
     );
+  }
+
+  /// Holds the looks of the watching at `at` back; none where none goes on there.
+  pub fn pause(&self, at: &At) -> Option<(Pause, Arc<Watched>)> {
+    let held = self.held();
+    let watched = &held.slots.get(at).filter(|slot| slot.watched.ended().is_none())?.watched;
+
+    Some((watched.pause(), watched.clone()))
   }
 
   pub fn news(&self, at: &At) -> WatchingNews {

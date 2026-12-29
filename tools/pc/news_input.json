@@ -1,0 +1,10 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "next": {
+      "type": "boolean",
+      "description": "Answer once a change has waited to be told or the watching ends, not at once."
+    }
+  }
+}

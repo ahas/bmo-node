@@ -472,6 +472,18 @@ fn routes(generator: &mut SchemaGenerator) -> Vec<Route> {
     .query::<WatchingNewsQuery>(generator)
     .refuses(&[NotFound]),
     Route::new(
+      "post",
+      "/nodes/{nodeName}/watchings/{controller}/pause",
+      "watchings",
+      "createNodesWatchingsPause",
+      "Hold a watching's looks back while the answer is read: the PC's pictures keep coming and nothing is asked \
+       of the model. Closing the connection lets the looks go on; the answer ends with the watching.",
+      Answer::Lines,
+    )
+    .at::<String>(generator, "nodeName", NODE)
+    .at::<String>(generator, "controller", CONTROLLER)
+    .refuses(&[NotFound]),
+    Route::new(
       "delete",
       "/nodes/{nodeName}/watchings/{controller}",
       "watchings",

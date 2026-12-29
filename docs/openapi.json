@@ -4598,6 +4598,69 @@
         ]
       }
     },
+    "/nodes/{nodeName}/watchings/{controller}/pause": {
+      "post": {
+        "operationId": "createNodesWatchingsPause",
+        "parameters": [
+          {
+            "description": "The node's name.",
+            "in": "path",
+            "name": "nodeName",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The controller's key, as the PC is told of it.",
+            "in": "path",
+            "name": "controller",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Hold a watching's looks back while the answer is read: the PC's pictures keep coming and nothing is asked of the model. Closing the connection lets the looks go on; the answer ends with the watching.",
+            "headers": {
+              "x-control-talk": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamFailed"
+          }
+        },
+        "summary": "Hold a watching's looks back while the answer is read: the PC's pictures keep coming and nothing is asked of the model. Closing the connection lets the looks go on; the answer ends with the watching.",
+        "tags": [
+          "watchings"
+        ]
+      }
+    },
     "/watchings": {
       "get": {
         "operationId": "listWatchings",

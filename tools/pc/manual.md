@@ -1,8 +1,8 @@
 # bmo/pc
 
 See the screen of a person's Windows PC and work it with a virtual mouse and keyboard. The person keeps their own
-mouse and keyboard, but for the moment an input or a watching needs the real ones (「How text and clicks go in」,
-「Watching the screen」).
+mouse and keyboard, but for the moment an input or a goal handed over needs the real ones (「How text and clicks go
+in」, 「A goal handed over」).
 
 The PC is reached by its node: over its ssh login, or through the Jake attached as the node, the BMO desktop app's
 or an installed one. Nothing has to be installed or started there: where the desktop app does not answer, the
@@ -23,8 +23,8 @@ replaces it when a newer one is held.
   window must be seen. `back` is refused on the window the person chose last.
 - **The person's window comes back in front** after an `open` or a real input. That is expected: yours is viewed
   and worked from behind.
-- **Send what follows on in one call,** ending in `wait`. Look again only where the next step depends on what
-  the screen shows; the answer already carries the screen's state, so no `view` follows it.
+- **Send what follows on in one call.** The answer already carries the screen's state, and what changes after it
+  comes to you by itself (「Screen news」), so no `view` follows it.
 - **Leave the PC as you found it** and do not disturb what the person is doing. Go on in the windows and tabs
   already open, and leave those open, minimised again where they were. Close only what you opened for this
   task alone, with nothing unsaved in it, then give the window up with `done`.
@@ -39,7 +39,6 @@ picture.
 |---|---|---|
 | `windows` | | lists the windows |
 | `view` | | looks at the chosen window |
-| `wait` | | waits for the screen to change and settle, and ends at once on one that stands still |
 | `window` | `id` | chooses a window |
 | `open` | `program` or `address` | reuses an open window or tab, opening one only where none is open |
 | `move`, `click` | a place; `button`, `count` | the mouse |
@@ -50,10 +49,10 @@ picture.
 | `type` | `text` | enters text, Korean among it |
 | `keys` | `keys` | presses a shortcut |
 | `approve` | `check`, `room`, `message` | presses a check's box on the person's yes |
-| `done` | | gives the window up |
+| `done` | | gives the window up and ends the watching |
 
 ```
-bmo use bmo/pc --json '{"account": 4, "actions": [{"kind": "open", "address": "example.com"}, {"kind": "wait"}]}'
+bmo use bmo/pc --json '{"account": 4, "actions": [{"kind": "open", "address": "example.com"}]}'
 ```
 
 Send every step you can foresee in one call, naming the controls that are not on the screen yet:
@@ -73,42 +72,66 @@ chosen with `window` before its controls are named.
 
 The answer already holds the screen after the actions, so no `view` is needed after a click.
 
-`waitMs` is how long a window another controller holds, and a `wait`, are waited for at most. A screen already
-still ends a `wait` within half a second; after an action in the same call, its change is waited for a second.
+`waitMs` is how long a window another controller holds is waited for at most.
 
 `question` names something to find in a window whose controls Windows does not report: the answer's `found`
 is its middle, as `x` and `y` to click. A window that reports controls is not searched: pick from `controls`.
 
-## Watching the screen
+## Screen news
 
-Add `live: {"goal": …, "seconds": …}` to have the screen watched and worked without you between the looks: a model of
-the platform sees the screen, about once a second where its cards are free and many seconds apart where they are
-busy, and moves the mouse and keyboard toward `goal`, while you wait for one answer. `actions` are done first, as
-always, and choose the window.
+Where the platform watches the screen, the watching begins with your first call that has a window chosen, and what
+changes on the screen comes to you unasked, while you work. You do not turn it on or ask for the screen. Your
+actions go out at once; nothing stops for the watching.
+
+It comes under `Screen news:` with the answer of any tool call, can hold the end of your turn, or wake you later.
+One piece names the PC and when the screen was last seen, then holds:
+
+- `Now:` the state of the screen at that moment. The first news has this alone, and it is not a change.
+- `Changes:` what changed since the news before, each with its time, the oldest first.
+
+What to do on each:
+
+- **A change that matters to the task:** act on it in your very next call. The news is your look at the screen.
+- **Nothing to do yet, but more to watch:** once news has come, end your turn. The next change wakes you.
+- **The PC work is finished:** send `done`.
+- **The watching ended and the work has not:** your next call opens it again. It ends at `done`, after three
+  wake-ups in a row or 30 minutes without a call, when the person cuts you off or the screen locks, and when the
+  service restarts. Where the person cut you off or the screen is locked, tell them.
+- **Never wait a set time, never wait for the screen to change, and never write a script that takes a picture,
+  reads it, sleeps and repeats.** Never call `bmo/pc_news` yourself: news is told once.
+- **Where no news ever comes,** the screen is not watched: work from what each answer holds, and send `view` where
+  the next step needs a fresh look.
+
+## A goal handed over
+
+Add `live: {"goal": …}` to have a model of the platform work the screen toward `goal` while you wait for one
+answer. It sees the screen about once a second where its cards are free, and moves the mouse and keyboard.
+`actions` are done first, as always, and choose the window.
 
 - **Use it** for drawing, for dragging and for a run of inputs where each follows what the screen then shows.
   **Do not use it** to read a screen, for one or two clicks, or where you can name the controls: the actions alone
   are quicker and surer.
-- **Say the whole goal in English**, with what tells it is done, and the places or names it needs: the watching
-  model knows nothing else of your task. `seconds` is 120 where none is named, 600 at most.
+- **Say the whole goal in English**, with what tells it is done, and the places or names it needs: the model knows
+  nothing else of your task.
+- **It gives the goal back** when it is reached, when it cannot be, after 8 orders that did not reach it, or after
+  20 looks running that ordered nothing. Waiting for something to happen is not its work: the screen news does that.
 - **The person goes on using the PC,** under a notice that the screen is watched. Their mouse and keyboard are
-  held only while an order moves the real ones or a stroke holds its button. Esc during such a hold ends the
-  watching; after 10 seconds of one hold the button is let go and the watching goes on.
-- **The watched window stays in front** until the watching ends, and the person's own comes back then.
+  held only while an order moves the real ones or a stroke holds its button. Esc during such a hold ends it; after
+  10 seconds of one hold the button is let go and the goal goes on.
+- **The watched window stays in front** until it ends, and the person's own comes back then.
 - **The model sees the whole monitor** of the chosen window, other windows on it among them. Nothing of it is
   stored. Do not watch over something the person would not show.
 - **Slow looks cannot steer a hand.** An answer from a picture more than 4 seconds old moves nothing and lets a held
-  button go. Three such answers running, or 15 seconds with no answer in time, end the watching: `notes` says so,
-  and you go on with the actions alone, picture by picture. `took.live.lookMs` says how long a look took.
-- **It can be wrong.** `notes` says why it ended (`done`, `stuck: …`, a refusal, the time) and what was ordered
+  button go. Three such answers running, or 15 seconds with no answer in time, end it: `notes` says so, and you go
+  on with the actions alone. `took.live.lookMs` says how long a look took.
+- **It can be wrong.** `notes` says why it ended (`done`, `stuck: …`, a refusal, a limit) and what was ordered
   last; `took.live` counts it. Look at the answer's picture before saying the goal is reached.
 - Where this platform names no watching model, or the PC's program is an older one, the actions are done and
   `notes` says the screen was not watched.
 
 ```
-bmo use bmo/pc --json '{"account": 4, "actions": [{"kind": "open", "program": "mspaint.exe"}, {"kind": "wait"}],
-  "live": {"goal": "Draw one circle about 300 pixels wide in the middle of the white canvas with the brush.",
-    "seconds": 90}}'
+bmo use bmo/pc --json '{"account": 4, "actions": [{"kind": "open", "program": "mspaint.exe"}],
+  "live": {"goal": "Draw one circle about 300 pixels wide in the middle of the white canvas with the brush."}}'
 ```
 
 ## The answer
@@ -130,6 +153,7 @@ bmo use bmo/pc --json '{"account": 4, "actions": [{"kind": "open", "program": "m
   lies over a whole monitor, as a capture tool's choice of region does: choose it and drag or click on it by point.
   Once it has gone, the window worked before it is chosen again.
 - `check`: the window shows an "are you a person" check (「A check for a person」).
+- `news`: on a call with `done`, what changed on the screen and was not told before the watching ended.
 - `changes`: the places that changed, each `rect` as `[x, y, width, height]`.
 - A caller whose model reads pictures is handed the cuts before and after each change, and the whole window on
   a first look or a full change. Call the entry directly to have them: `bmo use` prints no picture.
@@ -169,7 +193,7 @@ refused with `human-check`.
   room. For a yes said in the room, a supervisor sends `approve` with the check's id and that message's room and
   id. The tool takes it only where the message is that person's own and was sent after the check was shown; one
   message answers one check, and one yes is one press.
-- `pressed`: wait, then look.
+- `pressed`: what the page then shows comes as screen news; where no news comes, `view` it.
 - `person`: a picture puzzle, or a box that stands again after its press. Hand it to the person as it stands.
 
 The tool cannot tell whether a message's words are a yes: send `approve` only where the person said to press

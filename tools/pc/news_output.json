@@ -1,0 +1,8 @@
+{
+  "type": "object",
+  "required": ["watching", "text"],
+  "properties": {
+    "watching": { "type": "boolean", "description": "Whether a watching goes on for the caller." },
+    "text": { "type": ["string", "null"], "description": "What is new on the watched screen; null where nothing is." }
+  }
+}

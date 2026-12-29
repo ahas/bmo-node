@@ -14,27 +14,28 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use image::codecs::jpeg::JpegEncoder;
 use image::{Rgb, RgbImage};
+use pc_tool::Answer;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
-use tokio::sync::Notify;
 use watching::watcher::{Pace, Watcher};
 
 use super::desk::{self, Measured, Task};
 use super::{Hub, Stage, Stream, answering};
+use crate::support::ssh::PATIENCE;
+use crate::support::watch::until;
 
 /// What the stand-in model and the stand-in PC tell each other.
 #[derive(Default)]
 pub struct Screen {
   /// The key and body of each look.
   asked: Mutex<Vec<(String, Value)>>,
-  slow_asked: Notify,
-  released: Notify,
-  /// Two looks under way at once that answer the same stroke.
-  twice: bool,
-  first_asked: Notify,
   /// One answer of two strokes.
   two: bool,
   slow: Option<Slow>,
+  /// The answer to every look, where one order is all the model knows.
+  always: Option<&'static str>,
+  /// The PC never says what came of an act.
+  mute: bool,
   /// When the one late answer was sent.
   late_sent: Mutex<Option<Instant>>,
 }
@@ -128,28 +129,15 @@ async fn completions(
     return said(&[slow_answer(&screen, slow, number).await]);
   }
 
-  // The second look is answered late, with a press chosen on a screen long gone.
+  if let Some(always) = screen.always {
+    return said(&[always]);
+  }
+
   let pieces: &[&str] = match number {
-    1 if screen.twice => {
-      screen.first_asked.notify_one();
-      screen.slow_asked.notified().await;
-      &["stroke 100,100 500,500"]
-    }
-    2 if screen.twice => {
-      screen.slow_asked.notify_one();
-      screen.released.notified().await;
-      &["stroke 100,100 500,500"]
-    }
-    _ if screen.twice => &["done"],
     1 if screen.two => &["stroke 100,100 500,500\nstroke 500 500 900 100\n"],
     _ if screen.two => &["done"],
     1 => &["hold 100,100 ", "500,500\n"],
-    2 => {
-      screen.slow_asked.notify_one();
-      screen.released.notified().await;
-      &["click 10 10"]
-    }
-    3 => &["release"],
+    2 => &["release"],
     _ => &["done"],
   };
   said(pieces)
@@ -171,16 +159,10 @@ pub async fn watched(hub: Hub, mut socket: WebSocket, screen: Arc<Screen>) {
 
     let said = match heard["live"].as_str() {
       _ if lines == 1 => Some(frame(1)),
-      Some("act") => {
-        if screen.twice || heard["action"]["kind"] == "release" {
-          screen.released.notify_one();
-        }
-
-        match screen.two && heard["id"] == 1 {
-          true => Some(frame(2)),
-          false => Some(line("did", json!({ "id": heard["id"], "ms": 3 }))),
-        }
-      }
+      Some("act") => match screen.two && heard["id"] == 1 {
+        true => Some(frame(2)),
+        false => (!screen.mute).then(|| line("did", json!({ "id": heard["id"], "ms": 3 }))),
+      },
       Some("end") => Some(
         json!({
           "ok": true, "did": 0, "window": { "id": "w1" }, "whole": picture(0),
@@ -195,20 +177,12 @@ pub async fn watched(hub: Hub, mut socket: WebSocket, screen: Arc<Screen>) {
       let _ = socket.send(send(said)).await;
     }
 
-    if screen.twice && lines == 1 {
-      screen.first_asked.notified().await;
-
-      let _ = socket.send(send(frame(2))).await;
-    }
-
     // The first stroke ends only once the tool has seen the next picture, so what it sent meanwhile is read first.
     if screen.two && heard["live"] == "seen" && heard["frame"] == 2 {
       let _ = socket.send(send(line("did", json!({ "id": 1, "ms": 3 })))).await;
     }
 
     if screen.slow.is_none() && heard["action"]["hold"] == true {
-      screen.slow_asked.notified().await;
-
       let _ = socket.send(send(frame(2))).await;
     }
   }
@@ -261,12 +235,12 @@ fn asked() -> Value {
   json!({
     "node": "pc-four",
     "actions": [{ "kind": "view" }],
-    "live": { "goal": "Draw a line to the circle.", "seconds": 60 },
+    "live": { "goal": "Draw a line to the circle." },
   })
 }
 
 #[tokio::test]
-async fn a_release_reaches_the_pc_and_a_late_answer_to_an_older_screen_is_dropped() {
+async fn a_goal_is_worked_in_one_conversation_while_the_standing_watching_waits() {
   let screen = Arc::new(Screen::default());
   let home = tempfile::tempdir().unwrap();
   let address = model(screen.clone()).await;
@@ -282,45 +256,39 @@ async fn a_release_reaches_the_pc_and_a_late_answer_to_an_older_screen_is_droppe
   let requests = stage.hub.requests.lock().unwrap().clone();
 
   assert_eq!(requests[1]["actions"], json!([]));
-  assert_eq!(requests[1]["live"], json!({ "seconds": 60, "width": 1280 }));
+  assert_eq!(requests[1]["live"], json!({ "width": 1280 }));
 
   let acts: Vec<&Value> = requests.iter().filter(|line| line["live"] == "act").collect();
   let kinds: Vec<&Value> = acts.iter().map(|act| &act["action"]["kind"]).collect();
 
   assert_eq!(kinds, ["stroke", "release"], "{requests:?}");
   assert_eq!(acts[0]["action"]["points"], json!([{ "x": 10, "y": 10 }, { "x": 50, "y": 50 }]));
-  assert_eq!(acts[1]["frame"], 2);
 
-  let looked = screen.asked.lock().unwrap();
+  {
+    let looked = screen.asked.lock().unwrap();
 
-  assert!(looked.iter().all(|(key, _)| key == "Bearer key-of-4"));
-  assert_eq!(looked[0].1["chat_template_kwargs"]["enable_thinking"], false);
+    assert!(looked.iter().all(|(key, _)| key == "Bearer key-of-4"));
+    assert_eq!(looked[0].1["chat_template_kwargs"]["enable_thinking"], false);
 
-  let said = answered.structured.unwrap();
+    let said = answered.structured.unwrap();
 
-  assert_eq!((&said["did"], &said["took"]["live"]["actions"]), (&json!(1), &json!(2)), "{said}");
-  assert!(said["took"]["live"]["looks"].as_u64().unwrap() >= 4, "{said}");
-  assert!(said["notes"].to_string().contains("Watching ended: done"), "{said}");
-}
+    assert_eq!((&said["did"], &said["took"]["live"]["actions"]), (&json!(1), &json!(2)), "{said}");
+    assert!(said["took"]["live"]["looks"].as_u64().unwrap() >= 4, "{said}");
+    assert!(said["notes"].to_string().contains("Watching ended: done"), "{said}");
 
-#[tokio::test]
-async fn a_stroke_two_looks_under_way_both_answer_is_drawn_once() {
-  let screen = Arc::new(Screen {
-    twice: true,
-    ..Screen::default()
-  });
-  let home = tempfile::tempdir().unwrap();
-  let address = model(screen.clone()).await;
-  let mut stage = Stage::new(Stream::Watching(screen.clone())).await;
+    // Each look adds to the one before: the instruction, the goal among it, and every turn stand as they were.
+    let first = looked[0].1["messages"].as_array().unwrap();
+    let second = looked[1].1["messages"].as_array().unwrap();
 
-  stage.ground.watcher = Ok(Some(watcher(home.path(), &address, true)));
-  stage.hub.first.lock().unwrap().push_back(answering(first_answer()));
+    assert!(first[0]["content"].as_str().unwrap().contains("Draw a line to the circle."));
+    assert_eq!(second[..first.len()], first[..]);
+  }
 
-  let answered = stage.call("pc-agent", "chat", asked()).await;
-  let requests = stage.hub.requests.lock().unwrap();
-
-  assert!(!answered.is_error, "{}", answered.text());
-  assert_eq!(requests.iter().filter(|line| line["live"] == "act").count(), 1, "{requests:?}");
+  until("the pause let go", || stage.world.watchings.asked().contains(&"resume".to_owned())).await;
+  assert_eq!(
+    stage.world.watchings.asked(),
+    ["pause pc-four pc-agent", "resume", "open pc-four pc-agent 4"]
+  );
 }
 
 #[tokio::test]
@@ -385,6 +353,44 @@ async fn a_screen_that_cannot_be_watched_leaves_the_actions_sent_once_and_answer
   }
 }
 
+/// Watches with a model that answers `always` to every look: the kinds of what the PC was told to do, and the
+/// answer's notes.
+async fn answered_always(always: &'static str, mute: bool) -> (Vec<String>, String) {
+  let screen = Arc::new(Screen {
+    always: Some(always),
+    mute,
+    ..Screen::default()
+  });
+  let home = tempfile::tempdir().unwrap();
+  let address = model(screen.clone()).await;
+  let mut stage = Stage::new(Stream::Watching(screen)).await;
+  let mut watcher = watcher(home.path(), &address, true);
+
+  watcher.pace.idle = Duration::from_millis(30);
+  watcher.pace.last = Duration::from_secs(1);
+  stage.ground.watcher = Ok(Some(watcher));
+  stage.hub.first.lock().unwrap().push_back(answering(first_answer()));
+
+  let answered = tokio::time::timeout(PATIENCE, stage.call("pc-agent", "chat", asked())).await.unwrap();
+
+  told(&stage, answered)
+}
+
+#[tokio::test]
+async fn a_goal_that_orders_nothing_or_too_much_goes_back_to_the_caller() {
+  let (sent, notes) = answered_always("wait", false).await;
+
+  assert!(
+    sent.is_empty() && notes.contains("20 looks running ordered nothing"),
+    "{sent:?} {notes}"
+  );
+
+  let (sent, notes) = answered_always("click 10 10", false).await;
+
+  assert_eq!(sent.len(), 8, "{notes}");
+  assert!(notes.contains("not reached in 8 orders"), "{notes}");
+}
+
 /// Watches with a `slow` model, an answer older than 500 ms being late: what was sent to the PC to act on, and the
 /// answer's notes.
 async fn watched_slowly(slow: Slow, late: Duration) -> (Vec<String>, String) {
@@ -405,6 +411,11 @@ async fn watched_slowly(slow: Slow, late: Duration) -> (Vec<String>, String) {
 
   let answered = stage.call("pc-agent", "chat", asked()).await;
 
+  told(&stage, answered)
+}
+
+/// The kinds of what the PC was told to do, and the answer's notes.
+fn told(stage: &Stage, answered: Answer) -> (Vec<String>, String) {
   assert!(!answered.is_error, "{}", answered.text());
 
   let sent = stage
@@ -453,7 +464,7 @@ async fn a_model_that_stays_silent_ends_the_watching() {
 
 /// How often each task of the measurement runs, and the longest one run watches.
 const RUNS: usize = 5;
-const RUN_SECONDS: u64 = 60;
+pub const RUN_SECONDS: u64 = 60;
 
 fn median(mut values: Vec<u64>) -> u64 {
   values.sort_unstable();
@@ -504,7 +515,7 @@ async fn measure_the_watching_model_on_a_drawn_desk() {
       let arguments = json!({
         "node": "pc-four",
         "actions": [{ "kind": "view" }],
-        "live": { "goal": task.goal(), "seconds": RUN_SECONDS },
+        "live": { "goal": task.goal() },
       });
       let said = stage.call("pc-agent", "chat", arguments).await.structured.unwrap_or_default();
       let passed = desk::drawn(task, &run.outcome.lock().unwrap());

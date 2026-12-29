@@ -6,7 +6,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
-use watching::conversation::{Conversation, PICTURES};
+use watching::conversation::{Conversation, PICTURES, turn};
 use watching::news::{News, Taken};
 use watching::screen::{Timing, Watched};
 use watching::watcher::Watcher;
@@ -23,20 +23,20 @@ fn pictured(message: &Value) -> Option<&str> {
 
 #[test]
 fn each_request_keeps_what_the_last_one_sent_until_the_conversation_starts_over_from_its_last_picture() {
-  let mut conversation = Conversation::default();
-  let mut before = conversation.asking("p1", "");
+  let mut conversation = Conversation::new("told");
+  let mut before = conversation.asking(&turn(None, "p1"), "");
 
-  conversation.answered("p1".to_owned(), "a room\nwith a door");
+  conversation.answered(turn(None, "p1"), "a room\nwith a door");
 
   for number in 2..=PICTURES {
-    let asked = conversation.asking(&format!("p{number}"), "a room");
+    let asked = conversation.asking(&turn(None, &format!("p{number}")), "a room");
 
     assert_eq!(asked[..before.len()], before[..], "{number}");
-    conversation.answered(format!("p{number}"), "same");
+    conversation.answered(turn(None, &format!("p{number}")), "same");
     before = asked;
   }
 
-  let over = conversation.asking("new", "the door is open");
+  let over = conversation.asking(&turn(None, "new"), "the door is open");
 
   assert_eq!(over[0], before[0]);
   assert_eq!(over.len(), 4);

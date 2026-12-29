@@ -568,13 +568,11 @@ fn steps(action: &Value, down: bool) -> VecDeque<Step> {
   steps
 }
 
-/// The PC of one run: the kept call taken as the engine takes it, until `end` or its seconds.
+/// The PC of one run: the kept call taken as the engine takes it, until `end` or the run's time.
 pub async fn served(mut socket: WebSocket, run: std::sync::Arc<Measured>) {
-  let Some(Ok(Message::Binary(first))) = socket.recv().await else {
+  if !matches!(socket.recv().await, Some(Ok(Message::Binary(_)))) {
     return;
-  };
-  let first: Value = serde_json::from_slice(&first).unwrap();
-  let seconds = first["live"]["seconds"].as_u64().unwrap();
+  }
   let began = Instant::now();
   let mut desk = Desk::new(run.task);
   let mut sent = Sent::default();
@@ -695,7 +693,7 @@ pub async fn served(mut socket: WebSocket, run: std::sync::Arc<Measured>) {
           lines.push(frame);
         }
 
-        if began.elapsed() >= Duration::from_secs(seconds) {
+        if began.elapsed() >= Duration::from_secs(super::live::RUN_SECONDS) {
           break;
         }
       }

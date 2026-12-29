@@ -59,7 +59,8 @@ pub fn asked(method: &Method, route: &str, path: &str) -> Asked {
     | "/nodes/{nodeName}/control/live/{talk}"
     | "/nodes/{nodeName}/watchings"
     | "/nodes/{nodeName}/watchings/{controller}"
-    | "/nodes/{nodeName}/watchings/{controller}/news" => own_node_object(name.as_deref().unwrap_or("*")),
+    | "/nodes/{nodeName}/watchings/{controller}/news"
+    | "/nodes/{nodeName}/watchings/{controller}/pause" => own_node_object(name.as_deref().unwrap_or("*")),
     "/machines" => format!("{NAMESPACE}/machine:*"),
     route if route.starts_with("/machines/") => {
       format!("{NAMESPACE}/machine:{}", name.as_deref().unwrap_or("*"))

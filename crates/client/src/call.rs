@@ -171,6 +171,28 @@ impl NodeClient {
     self.calls.answer(self.calls.request(Method::GET, &segments).query(query)).await
   }
 
+  /// `POST /nodes/{nodeName}/watchings/{controller}/pause`: the watching's looks are held back until the stream
+  /// is dropped.
+  pub async fn pause_watching(
+    &self,
+    node_name: &str,
+    controller: &str,
+  ) -> CallResult<impl Stream<Item = CallResult<Vec<u8>>> + use<>> {
+    let segments = ["nodes", node_name, "watchings", controller, "pause"];
+    let answer = self.calls.sent(self.calls.request(Method::POST, &segments)).await?;
+    let status = answer.status();
+
+    if !status.is_success() {
+      return Err(CallError::not_answered(status.as_u16(), answer.text().await?));
+    }
+
+    Ok(
+      answer
+        .bytes_stream()
+        .map(|one| one.map(|piece| piece.to_vec()).map_err(CallError::from)),
+    )
+  }
+
   /// `DELETE /nodes/{nodeName}/watchings/{controller}`: the news left untold.
   pub async fn close_watching(&self, node_name: &str, controller: &str) -> CallResult<WatchingNews> {
     let segments = ["nodes", node_name, "watchings", controller];

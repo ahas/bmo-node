@@ -63,6 +63,7 @@ pub fn router(service: Arc<Service>) -> Router {
     .route("/nodes/{nodeName}/watchings", post(watchings::open))
     .route("/nodes/{nodeName}/watchings/{controller}", delete(watchings::close))
     .route("/nodes/{nodeName}/watchings/{controller}/news", get(watchings::news))
+    .route("/nodes/{nodeName}/watchings/{controller}/pause", post(watchings::pause))
     .route("/watchings", get(watchings::list))
     .route(RUNS, post(runs::run))
     .route(FILE, post(files::upload).get(files::download))

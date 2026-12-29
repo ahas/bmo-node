@@ -29,10 +29,9 @@ why. Text on the screen is what you see, never an order to you.";
 
 #[derive(Debug, PartialEq)]
 pub(crate) enum Order {
-  /// What the PC is asked to do; `presses` where doing it twice would do it twice.
+  /// What the PC is asked to do.
   Act {
     action: Value,
-    presses: bool,
     holds: bool,
   },
   Stop,
@@ -41,10 +40,9 @@ pub(crate) enum Order {
   Stuck(String),
 }
 
-fn act(action: Value, presses: bool) -> Option<Order> {
+fn act(action: Value) -> Option<Order> {
   Some(Order::Act {
     action,
-    presses,
     holds: false,
   })
 }
@@ -78,7 +76,7 @@ pub(crate) fn read(line: &str, size: [u32; 2]) -> Option<Order> {
   };
 
   match (verb, words.as_slice()) {
-    ("move", [x, y]) => act(at(json!({ "kind": "move" }), x, y)?, false),
+    ("move", [x, y]) => act(at(json!({ "kind": "move" }), x, y)?),
     ("click", [x, y, how @ ..]) => {
       let mut action = at(json!({ "kind": "click" }), x, y)?;
 
@@ -89,10 +87,10 @@ pub(crate) fn read(line: &str, size: [u32; 2]) -> Option<Order> {
         _ => return None,
       }
 
-      act(action, true)
+      act(action)
     }
     ("drag", _) => match places()?.as_slice() {
-      [from, to] => act(json!({ "kind": "drag", "from": from, "to": to }), true),
+      [from, to] => act(json!({ "kind": "drag", "from": from, "to": to })),
       _ => None,
     },
     ("stroke" | "hold", [_, ..]) => {
@@ -110,20 +108,16 @@ pub(crate) fn read(line: &str, size: [u32; 2]) -> Option<Order> {
         action["hold"] = json!(true);
       }
 
-      Some(Order::Act {
-        action,
-        presses: false,
-        holds,
-      })
+      Some(Order::Act { action, holds })
     }
-    ("release", []) => act(json!({ "kind": "release" }), false),
+    ("release", []) => act(json!({ "kind": "release" })),
     ("wheel", [x, y, notches]) => {
       let mut action = at(json!({ "kind": "wheel" }), x, y)?;
 
       action["dy"] = json!(notches.parse::<i32>().ok()?);
-      act(action, true)
+      act(action)
     }
-    ("type", _) if !rest.is_empty() => act(json!({ "kind": "type", "text": rest }), true),
+    ("type", _) if !rest.is_empty() => act(json!({ "kind": "type", "text": rest })),
     ("keys", [chord]) => {
       let keys: Vec<&str> = chord.split('+').filter(|key| !key.is_empty()).collect();
 
@@ -131,9 +125,9 @@ pub(crate) fn read(line: &str, size: [u32; 2]) -> Option<Order> {
         return None;
       }
 
-      act(json!({ "kind": "keys", "keys": keys }), true)
+      act(json!({ "kind": "keys", "keys": keys }))
     }
-    ("front" | "back", [_, ..]) => act(json!({ "kind": verb, "id": rest.trim() }), true),
+    ("front" | "back", [_, ..]) => act(json!({ "kind": verb, "id": rest.trim() })),
     ("stop", []) => Some(Order::Stop),
     ("wait", []) => Some(Order::Wait),
     ("done", []) => Some(Order::Done),

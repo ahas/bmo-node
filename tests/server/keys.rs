@@ -600,6 +600,13 @@ async fn each_route_asks_the_object_of_its_kind() {
       "node/node:pc-four",
     ),
     (
+      Verb::POST,
+      "/nodes/{nodeName}/watchings/{controller}/pause",
+      "/nodes/pc-four/watchings/item:3/pause",
+      "editor",
+      "node/node:pc-four",
+    ),
+    (
       Verb::DELETE,
       "/nodes/{nodeName}/watchings/{controller}",
       "/nodes/pc-four/watchings/item:3",

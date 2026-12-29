@@ -1,17 +1,20 @@
 //! The watchings of PCs (docs/api.md, 「Watchings」): the service keeps the PC's pictures coming over the node's own
 //! road, asks the deployment's model what changed and hands the news over once.
 
+use std::convert::Infallible;
 use std::sync::Arc;
 
 use axum::Json;
-use axum::body::Bytes;
+use axum::body::{Body, Bytes};
 use axum::extract::Path;
-use axum::http::Uri;
+use axum::http::{Uri, header};
+use axum::response::{IntoResponse, Response};
 use bmo_node_client::nodes::{LoginShell, NodeKind};
 use bmo_node_client::watchings::{
   WatchingAsk, WatchingController, WatchingNews, WatchingNewsQuery, WatchingOn, WatchingState, Watchings,
   WatchingsQuery,
 };
+use futures_util::{StreamExt, stream};
 use node_check::hub_stream::{self, Unanswered};
 use node_check::rows::{Hub, SshTarget};
 use serde_json::json;
@@ -158,6 +161,29 @@ pub async fn news(
   };
 
   Ok(Json(news))
+}
+
+/// Holds the looks of a watching back while the answer's body is read: a caller that leaves lets them go on.
+pub async fn pause(
+  service: Shared,
+  Path((name, controller)): Path<(String, String)>,
+) -> Result<Response, Reply> {
+  let at = (node(&service, &name)?.name, controller);
+  let (pause, watched) = service
+    .watchings
+    .pause(&at)
+    .ok_or_else(|| Reply::not_found("no watching goes on here"))?;
+  let mut moves = watched.moves();
+  let over = async move {
+    while watched.ended().is_none() && moves.changed().await.is_ok() {}
+
+    drop(pause);
+  };
+  let held = stream::iter([Ok::<_, Infallible>("{}\n")])
+    .chain(stream::once(over).filter_map(|()| async { None }))
+    .take_until(service.stopping.clone().cancelled_owned());
+
+  Ok(([(header::CONTENT_TYPE, "application/x-ndjson")], Body::from_stream(held)).into_response())
 }
 
 pub async fn close(

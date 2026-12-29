@@ -350,6 +350,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/nodes/{nodeName}/watchings/{controller}/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Hold a watching's looks back while the answer is read: the PC's pictures keep coming and nothing is asked of the model. Closing the connection lets the looks go on; the answer ends with the watching. */
+        post: operations["createNodesWatchingsPause"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/watchings": {
         parameters: {
             query?: never;
@@ -2370,6 +2387,37 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["Failed"];
+            502: components["responses"]["UpstreamFailed"];
+        };
+    };
+    createNodesWatchingsPause: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The node's name. */
+                nodeName: string;
+                /** @description The controller's key, as the PC is told of it. */
+                controller: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Hold a watching's looks back while the answer is read: the PC's pictures keep coming and nothing is asked of the model. Closing the connection lets the looks go on; the answer ends with the watching. */
+            200: {
+                headers: {
+                    "x-control-talk"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/x-ndjson": string;
+                };
+            };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];

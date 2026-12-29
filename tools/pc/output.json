@@ -47,6 +47,7 @@
         }
       }
     },
+    "news": { "type": "string", "description": "What changed on the screen and was not told before the watching ended, on a call that gives the window up." },
     "notes": { "type": "array", "items": { "type": "string" }, "description": "What of the screen's reading did not go as asked." }
   }
 }

@@ -299,27 +299,45 @@
 
 ### Watching the screen
 
-A call with `live: {goal, seconds}` has its actions done as any other call's, and then, where the answer is `ok` and
-a window is chosen, a second call is kept open over the same road, its first line a request of no actions with
-`live: {seconds, width: 1280}`. The PC sends pictures of the monitor and the tool sends inputs chosen by a model of
-this deployment, not by the caller's.
+**The standing watching** is the node service's (`docs/api.md`, 「Watchings」). A call that does not end in `done`
+and is answered with a chosen window opens it, or says the PC is in use; a call with `done` closes it, however the
+PC took the actions, and its answer carries the news not yet told under `news`.
+
+- **`bmo/pc_news`** hands the news of the caller's watchings, `{watching, text}`, each piece once; with `next` it
+  answers at the next news. No line shows it by name: agency's hooks call it under the session's record. The tool
+  names the controller as for `bmo/pc` and judges it on each node again before reading, and closes a watching whose
+  node is no longer the caller's.
+- **It has no longest length.** It ends:
+  - at `done`, at the PC person's cut-off, at a locked screen and at a restart of the service;
+  - after 30 minutes without a `bmo/pc` call, since a forgotten watching would keep taking a person's screen and
+    holding a card of the model's;
+  - after it woke its caller three times running with no use of the PC, for the same reason;
+  - after three looks of the model that failed running, since it cannot tell what changed.
+
+**A goal handed over,** `live: {goal}`, has the call's actions done as any other call's, and then, where the answer
+is `ok` and a window is chosen, a second call is kept open over the same road, its first line a request of no
+actions with `live: {width: 1280}`. The PC sends pictures of the monitor and the tool sends inputs chosen by a
+model of this deployment, not by the caller's. The standing watching's looks are paused meanwhile and go on once
+the call ends, however it ends.
 
 - **The model is named by `env/pc-live.toml`:** `address` (an OpenAI-shaped API), `model`, `key_file` under `env/`
   with `{account}` standing for the caller's account, and `body`, sent with every request. With no file or no
   model nothing is watched. The pictures are kept in the tool's memory alone.
-- **A look** is the goal, the last 6 orders with what came of them, the mouse, the window in front, the windows
-  the actions' answer listed and the newest screen alone. One is made when the screen changes, an order ends or
-  3 seconds pass quietly, 0.4 seconds apart at least and 2 at once at most.
-- **The answer is an order a line,** followed as each ends, places in thousandths of the picture. An answer that
-  saw an older screen than one already followed is dropped, as is a press or a
-  stroke from a look begun before the last press.
+- **A look** is one at a time, in one conversation: the orders' grammar, the goal and the windows stand first and
+  never change, and each look adds the screen with the mouse, the window in front and what came of the last 6
+  orders. One is made when the screen changes, an order ends or 3 seconds pass quietly, 0.4 seconds apart at least.
+- **The answer is an order a line,** followed as each ends, places in thousandths of the picture.
 - **No movement comes of an old picture.** An answer from a look begun more than 4 seconds before is late: it is
   dropped and a held button is let go. A stroke waiting for the one before it is dropped at the same age.
-- **It ends** at `done` seen again by a later look, `stuck`, 3 refusals of one kind running, 3 late answers
-  running, 15 seconds with no answer in time, the seconds asked, or whatever ends it on the PC.
-- **The answer** is the PC's last one, `did` and `opened` of the actions, `notes` saying why the watching ended
-  and what was ordered last, and `took.live`. Where no first picture and first answer came, the actions' answer
-  stands with the reason among its `notes`; the actions are never sent twice.
+- **It ends** at `done` seen again by a later look, `done` not being taken while an order is under way or the button
+  is down; at `stuck`; at 3 refusals of one kind running; at 3 late answers running; at 15 seconds with no answer
+  in time; and whatever ends it on the PC. Two limits keep the caller's turn from being held for ever:
+  - 8 orders that did not reach the goal hand it back, the caller seeing what the orders did not;
+  - 20 looks running that order nothing while nothing is under way do, since waiting for a screen to change is the
+    standing watching's work.
+- **The answer** is the PC's last one, `did` and `opened` of the actions, `notes` saying why it ended and what was
+  ordered last, and `took.live`. Where no first picture and first answer came, the actions' answer stands with the
+  reason among its `notes`; the actions are never sent twice.
 
 ### The login kept to an ssh node
 
