@@ -39,6 +39,9 @@ pub struct Pace {
   pub silent: Duration,
   /// How often the PC is told the watching goes on.
   pub seen: Duration,
+  /// How long after a stroke the next of the same answer waits: the PC refuses a press where the screen changed
+  /// since the picture named, and the stroke's own ink is such a change until a picture holds it.
+  pub settle: Duration,
   /// How long the PC is given for its last line once told to end.
   pub last: Duration,
 }
@@ -50,6 +53,7 @@ impl Default for Pace {
       idle: Duration::from_secs(3),
       silent: Duration::from_secs(20),
       seen: Duration::from_secs(3),
+      settle: Duration::from_millis(300),
       last: Duration::from_secs(30),
     }
   }

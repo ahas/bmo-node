@@ -80,6 +80,14 @@ struct Given {
   holds: bool,
 }
 
+/// An act of the look numbered `seq`, to be sent.
+struct Act {
+  seq: u64,
+  line: String,
+  action: Value,
+  holds: bool,
+}
+
 /// A line of the look numbered `seq`, which saw the picture numbered `frame`.
 struct Said {
   seq: u64,
@@ -104,6 +112,13 @@ struct Watching<'a> {
   /// The look that last pressed something, and the number of the next one then: a press or a stroke answered by
   /// another look begun before that did not know of it.
   pressed: Option<(u64, u64)>,
+  /// The stroke the PC draws: its order's id and its look.
+  drawing: Option<(u64, u64)>,
+  /// What the same look answered after that stroke, held until it ends: the PC would take a new stroke in the
+  /// place of the one drawn.
+  queued: VecDeque<Act>,
+  /// When what waits goes on: a little after the stroke before it ended.
+  due: Option<Instant>,
   /// The number of the next look when `done` was first answered.
   done: Option<u64>,
   refused: Option<(String, u32)>,
@@ -135,8 +150,47 @@ impl Watching<'_> {
     self.orders
   }
 
+  fn send(&mut self, act: Act, frame: u64) {
+    // The PC lets a held button go before anything but a stroke that holds it.
+    self.held = act.holds;
+
+    let id = self.remember(&act.line, None, act.holds);
+
+    if act.action["kind"] == "stroke" {
+      self.drawing = Some((id, act.seq));
+    }
+
+    self.say(json!({ "live": "act", "id": id, "frame": frame, "action": act.action }));
+  }
+
+  /// The stroke under way ended: what waited for it goes on after `settle`, unless the PC refused it.
+  fn drawn(&mut self, id: u64, refused: bool, settle: Duration) {
+    if self.drawing.is_none_or(|(drawing, _)| drawing != id) {
+      return;
+    }
+
+    self.drawing = None;
+
+    if refused {
+      self.queued.clear();
+    }
+
+    self.due = (!self.queued.is_empty()).then(|| Instant::now() + settle);
+  }
+
+  /// Send what waited, up to the next stroke.
+  fn go_on(&mut self) {
+    self.due = None;
+
+    while self.drawing.is_none()
+      && let Some(next) = self.queued.pop_front()
+    {
+      self.send(next, self.frame);
+    }
+  }
+
   /// A line of the PC's that is not its last.
-  fn heard(&mut self, line: &str) -> Result<(), String> {
+  fn heard(&mut self, line: &str, settle: Duration) -> Result<(), String> {
     let Ok(line) = serde_json::from_str::<PcLine>(line) else {
       return Ok(());
     };
@@ -170,6 +224,8 @@ impl Watching<'_> {
           self.held &= !(given.holds && code.is_some());
           given.came = Some(came.clone());
         }
+
+        self.drawn(id, code.is_some(), settle);
 
         // A stopped or replaced order has a message and no code, and counts neither way.
         match code {
@@ -233,14 +289,32 @@ impl Watching<'_> {
           self.pressed = Some((said.seq, self.looks));
         }
 
-        // The PC lets a held button go before anything but a stroke that holds it.
-        self.held = holds;
+        let act = Act {
+          seq: said.seq,
+          line: said.line.clone(),
+          action,
+          holds,
+        };
 
-        let id = self.remember(&said.line, None, holds);
-        self.say(json!({ "live": "act", "id": id, "frame": said.frame, "action": action }));
+        let waiting = self.queued.front().map(|next| next.seq);
+
+        if waiting == Some(said.seq)
+          || waiting.is_none() && stroke && self.drawing.is_some_and(|(_, seq)| seq == said.seq)
+        {
+          self.queued.push_back(act);
+        } else if waiting.is_some() && stroke && !holds {
+          // The strokes one look ordered are drawn to the end before another look's finished stroke.
+        } else {
+          self.queued.clear();
+          self.due = None;
+          self.send(act, said.frame);
+        }
       }
       Some(Order::Stop) => {
         self.held = false;
+        self.drawing = None;
+        self.queued.clear();
+        self.due = None;
         self.say(json!({ "live": "stop" }));
       }
       Some(Order::Wait | Order::Done) => {}
@@ -273,6 +347,10 @@ impl Watching<'_> {
       let came = given.came.as_deref().unwrap_or("running");
 
       state.push_str(&format!("- {}: {came}\n", given.line));
+    }
+
+    for waiting in &self.queued {
+      state.push_str(&format!("- {}: running\n", waiting.line));
     }
 
     Some(Look {
@@ -346,6 +424,9 @@ pub(crate) async fn watch(
     looks: 1,
     followed: 0,
     pressed: None,
+    drawing: None,
+    queued: VecDeque::new(),
+    due: None,
     done: None,
     refused: None,
     news: false,
@@ -366,7 +447,7 @@ pub(crate) async fn watch(
       line = watching.talk.hear() => match line {
         Ok(line) if is_last(&line) => break Err(Ok(line)),
         Ok(line) => {
-          if let Err(why) = watching.heard(&line) {
+          if let Err(why) = watching.heard(&line, pace.settle) {
             break Ok(why);
           }
         }
@@ -399,6 +480,10 @@ pub(crate) async fn watch(
         if told.elapsed() >= pace.seen && watching.frame > 0 {
           told = Instant::now();
           watching.say(json!({ "live": "seen", "frame": watching.frame }));
+        }
+
+        if watching.due.is_some_and(|due| Instant::now() >= due) {
+          watching.go_on();
         }
 
         watching.news |= looking.is_empty() && looked.elapsed() >= pace.idle;
