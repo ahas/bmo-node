@@ -28,6 +28,9 @@ pub struct Screen {
   asked: Mutex<Vec<(String, Value)>>,
   slow_asked: Notify,
   released: Notify,
+  /// Two looks under way at once that answer the same stroke.
+  twice: bool,
+  first_asked: Notify,
 }
 
 fn picture(shade: u8) -> String {
@@ -77,6 +80,17 @@ async fn completions(
   };
   // The second look is answered late, with a press chosen on a screen long gone.
   let pieces: &[&str] = match number {
+    1 if screen.twice => {
+      screen.first_asked.notify_one();
+      screen.slow_asked.notified().await;
+      &["stroke 100,100 500,500"]
+    }
+    2 if screen.twice => {
+      screen.slow_asked.notify_one();
+      screen.released.notified().await;
+      &["stroke 100,100 500,500"]
+    }
+    _ if screen.twice => &["done"],
     1 => &["hold 100,100 ", "500,500\n"],
     2 => {
       screen.slow_asked.notify_one();
@@ -111,7 +125,7 @@ pub async fn watched(hub: Hub, mut socket: WebSocket, screen: Arc<Screen>) {
     let said = match heard["live"].as_str() {
       _ if lines == 1 => Some(frame(1)),
       Some("act") => {
-        if heard["action"]["kind"] == "release" {
+        if screen.twice || heard["action"]["kind"] == "release" {
           screen.released.notify_one();
         }
 
@@ -129,6 +143,12 @@ pub async fn watched(hub: Hub, mut socket: WebSocket, screen: Arc<Screen>) {
 
     if let Some(said) = said {
       let _ = socket.send(send(said)).await;
+    }
+
+    if screen.twice && lines == 1 {
+      screen.first_asked.notified().await;
+
+      let _ = socket.send(send(frame(2))).await;
     }
 
     if heard["action"]["hold"] == true {
@@ -224,6 +244,26 @@ async fn a_release_reaches_the_pc_and_a_late_answer_to_an_older_screen_is_droppe
   assert_eq!((&said["did"], &said["took"]["live"]["actions"]), (&json!(1), &json!(2)), "{said}");
   assert!(said["took"]["live"]["looks"].as_u64().unwrap() >= 4, "{said}");
   assert!(said["notes"].to_string().contains("Watching ended: done"), "{said}");
+}
+
+#[tokio::test]
+async fn a_stroke_two_looks_under_way_both_answer_is_drawn_once() {
+  let screen = Arc::new(Screen {
+    twice: true,
+    ..Screen::default()
+  });
+  let home = tempfile::tempdir().unwrap();
+  let address = model(screen.clone()).await;
+  let mut stage = Stage::new(Stream::Watching(screen.clone())).await;
+
+  stage.ground.watcher = Ok(Some(watcher(home.path(), &address, true)));
+  stage.hub.first.lock().unwrap().push_back(answering(first_answer()));
+
+  let answered = stage.call("pc-agent", "chat", asked()).await;
+  let requests = stage.hub.requests.lock().unwrap();
+
+  assert!(!answered.is_error, "{}", answered.text());
+  assert_eq!(requests.iter().filter(|line| line["live"] == "act").count(), 1, "{requests:?}");
 }
 
 #[tokio::test]

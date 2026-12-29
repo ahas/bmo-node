@@ -311,7 +311,8 @@ this deployment, not by the caller's.
   the actions' answer listed and the newest screen alone. One is made when the screen changes, an order ends or
   3 seconds pass quietly, 0.4 seconds apart at least and 2 at once at most.
 - **The answer is an order a line,** followed as each ends, places in thousandths of the picture. An answer that
-  saw an older screen than one already followed is dropped, as is a press from a look begun before the last one.
+  saw an older screen than one already followed is dropped, as is a press or a
+  stroke from a look begun before the last press.
 - **It ends** at `done` seen again by a later look, `stuck`, 3 refusals of one kind running, 20 seconds without an
   answer of the model, the seconds asked, or whatever ends it on the PC.
 - **The answer** is the PC's last one, `did` and `opened` of the actions, `notes` saying why the watching ended

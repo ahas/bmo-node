@@ -101,8 +101,8 @@ struct Watching<'a> {
   /// The number of the next look, and of the newest one an order was followed from.
   looks: u64,
   followed: u64,
-  /// The look that last pressed something, and the number of the next one then: a press answered by another look
-  /// begun before that did not know of it.
+  /// The look that last pressed something, and the number of the next one then: a press or a stroke answered by
+  /// another look begun before that did not know of it.
   pressed: Option<(u64, u64)>,
   /// The number of the next look when `done` was first answered.
   done: Option<u64>,
@@ -222,18 +222,19 @@ impl Watching<'_> {
       }) => {
         let unknowing = |(by, next): (u64, u64)| said.seq != by && said.seq < next;
 
-        if presses && self.pressed.is_some_and(unknowing) {
+        let stroke = action["kind"] == "stroke";
+
+        if (presses || stroke) && self.pressed.is_some_and(unknowing) {
           return None;
         }
 
-        if presses {
+        // A stroke going on from a held button presses nothing, so that looks under way may still steer it.
+        if presses || stroke && !self.held {
           self.pressed = Some((said.seq, self.looks));
         }
 
-        // Any order but a move lets a held button go, a stroke that does not hold at its end.
-        if action["kind"] != "move" {
-          self.held = holds;
-        }
+        // The PC lets a held button go before anything but a stroke that holds it.
+        self.held = holds;
 
         let id = self.remember(&said.line, None, holds);
         self.say(json!({ "live": "act", "id": id, "frame": said.frame, "action": action }));

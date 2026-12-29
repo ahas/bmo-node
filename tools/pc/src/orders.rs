@@ -11,7 +11,7 @@ picture's width and height: 0 0 is its top left, 1000 1000 its bottom right.
 move X Y
 click X Y            (or: click X Y right, click X Y double)
 drag X,Y X,Y
-stroke X,Y X,Y ...   (the button held along the points, then let go)
+stroke X,Y X,Y ...   (the button held along the points, 20 at most, then let go)
 hold X,Y X,Y ...     (the same, keeping the button down: a later hold or stroke goes on from there)
 release              (let the held button go, the moment the line should end)
 wheel X Y N          (N notches down; negative N goes up)

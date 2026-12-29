@@ -156,6 +156,7 @@ impl Watcher {
 
     let mut events = std::pin::pin!(SseStream::from_bytes_stream(answer.bytes_stream()));
     let mut line = String::new();
+    let mut cut = false;
 
     while let Some(event) = events.next().await {
       let event = event.map_err(|why| format!("the model's answer broke off: {why}"))?;
@@ -166,6 +167,7 @@ impl Watcher {
         serde_json::from_str(&data).map_err(|why| format!("the model's answer does not read: {why}"))?;
 
       line.push_str(data["choices"][0]["delta"]["content"].as_str().unwrap_or_default());
+      cut |= data["choices"][0]["finish_reason"] == "length";
 
       while let Some(end) = line.find('\n') {
         said(line[..end].trim());
@@ -173,7 +175,10 @@ impl Watcher {
       }
     }
 
-    said(line.trim());
+    // A line the length limit cut off is not the order the model meant.
+    if !cut {
+      said(line.trim());
+    }
 
     Ok(())
   }

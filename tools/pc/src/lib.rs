@@ -438,6 +438,30 @@ fn joined(
     .collect();
   notes.push(Value::String(note));
 
+  // The PC sends a caller what it has not been sent, so the pictures of the actions' answer are not sent again.
+  if first["window"]["id"] == last["window"]["id"]
+    && !last.contains_key("whole")
+    && let Some(whole) = first.remove("whole")
+  {
+    last.insert("whole".to_owned(), whole);
+
+    let mut changes = first
+      .remove("changes")
+      .and_then(|changes| changes.as_array().cloned())
+      .unwrap_or_default();
+
+    changes.extend(
+      last
+        .remove("changes")
+        .and_then(|changes| changes.as_array().cloned())
+        .unwrap_or_default(),
+    );
+    last.insert("changes".to_owned(), Value::Array(changes));
+    notes.push(json!(
+      "The whole picture of the window is from before the watching; the changes follow it."
+    ));
+  }
+
   let pc = last.remove("took").unwrap_or_default();
   let mut took = first.remove("took").unwrap_or_else(|| json!({}));
   took["live"] = json!({
