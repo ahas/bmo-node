@@ -23,6 +23,8 @@ use super::ssh::PATIENCE;
 #[derive(Clone, Default)]
 pub struct Model {
   pub answers: Arc<Mutex<VecDeque<Option<String>>>>,
+  /// The answers the length limit cut off.
+  cut: Arc<Mutex<Vec<String>>>,
   /// The headers and body of each request.
   pub asked: Arc<Mutex<Vec<(HeaderMap, Value)>>>,
 }
@@ -30,6 +32,11 @@ pub struct Model {
 impl Model {
   pub fn lay(&self, answer: &str) {
     self.answers.lock().unwrap().push_back(Some(answer.to_owned()));
+  }
+
+  pub fn lay_cut(&self, answer: &str) {
+    self.cut.lock().unwrap().push(answer.to_owned());
+    self.lay(answer);
   }
 
   pub fn asked(&self) -> usize {
@@ -69,7 +76,8 @@ async fn completions(
     Some(None) => std::future::pending().await,
     None => "same".to_owned(),
   };
-  let piece = json!({ "choices": [{ "delta": { "content": words } }] });
+  let finish = if model.cut.lock().unwrap().contains(&words) { "length" } else { "stop" };
+  let piece = json!({ "choices": [{ "delta": { "content": words }, "finish_reason": finish }] });
   let usage = json!({ "choices": [], "usage": { "prompt_tokens_details": { "cached_tokens": 900 } } });
 
   (

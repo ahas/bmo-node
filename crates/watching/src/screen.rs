@@ -163,11 +163,17 @@ async fn look(
     .await
     .map_err(|_| format!("the model gave no whole answer in {} seconds", within.as_secs()))??;
 
-  if reply.cut || reply.words.trim().is_empty() {
-    return Err("the model's answer came cut off or empty".to_owned());
+  // The line the length limit cut is left out: asked again, the same picture would be cut the same way.
+  let words = match reply.cut {
+    true => reply.words.rsplit_once('\n').map_or("", |(whole, _)| whole),
+    false => &reply.words,
+  };
+
+  if words.trim().is_empty() {
+    return Err("the model's answer held no whole line".to_owned());
   }
 
-  Ok((reply.words, reply.cost))
+  Ok((words.to_owned(), reply.cost))
 }
 
 impl Watched {

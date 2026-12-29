@@ -92,15 +92,17 @@ impl News {
       }
     }
 
-    // The same words again say nothing new, the state said with them included.
-    if changes.is_empty() || changes == self.last {
-      return;
+    if state.is_some() && state != self.state {
+      self.state = state;
+      self.untold.get_or_insert_with(Instant::now);
     }
 
-    self.last = changes.clone();
+    // The words of the answer just before say nothing new.
+    let repeated = changes == self.last;
+    self.last.clone_from(&changes);
 
-    if state.is_some() {
-      self.state = state;
+    if repeated {
+      return;
     }
 
     for line in changes {

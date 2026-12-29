@@ -304,8 +304,9 @@ hands each piece of news over once. It is held in the service's memory, one for 
   as it stands.
 - **The news** is `PC:`, `Last seen:` with the seconds since, `Now:` where how the screen stands is new, and
   `Changes:`, one line each with the time of the picture that showed it, the oldest first. The first answer is how
-  the screen stands and no change; an answer that says the same words as the last change says nothing. At most 40
-  changes are held untold, the oldest left out.
+  the screen stands and no change; change lines in the same words as the answer just before are not told again. At
+  most 40 changes are held untold, the oldest left out. An answer the length limit cuts counts without its
+  unfinished line.
 - **`figures`** are the medians of the latest looks: `waitedMs` and `beside`, the model gateway's line and the
   requests on the model node beside it, `firstMs`, `totalMs`, `cachedTokens`, the prompt the model server had
   read already, and `changeToNewsMs`, from a changed picture to its news handed over.

@@ -67,12 +67,16 @@ fn the_first_answer_is_the_state_and_each_change_is_told_once() {
   let second = news.take("desk", true, None).unwrap();
 
   assert_eq!(second.changed.len(), 1, "{}", second.text);
-  assert!(second.text.contains("\nNow: the box holds hello\nChanges:\n- "), "{}", second.text);
+  assert!(second.text.contains("\nNow: other words\nChanges:\n- "), "{}", second.text);
   assert!(news.take("desk", true, None).is_none());
 
   news.heard("same", Taken::now());
 
   assert!(news.take("desk", true, None).is_none());
+
+  news.heard("a line said hello", Taken::now());
+
+  assert_eq!(news.take("desk", true, None).unwrap().changed.len(), 1);
 }
 
 fn timing() -> Timing {
@@ -88,6 +92,17 @@ fn timing() -> Timing {
 
 /// A watching run against `model`, and the PC's end of its call.
 async fn watching(model: &Model, timing: Timing) -> (std::sync::Arc<Watched>, Carrier, tempfile::TempDir) {
+  let (watched, mut carriers, home) = opening(model, timing, 1).await;
+
+  (watched, carriers.remove(0), home)
+}
+
+/// The same with `calls` calls to be opened one after another.
+async fn opening(
+  model: &Model,
+  timing: Timing,
+  calls: usize,
+) -> (std::sync::Arc<Watched>, Vec<Carrier>, tempfile::TempDir) {
   let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
   let base = format!("http://{}", listener.local_addr().unwrap());
   let routes = model.routes();
@@ -100,18 +115,19 @@ async fn watching(model: &Model, timing: Timing) -> (std::sync::Arc<Watched>, Ca
 
   let watcher = Watcher::read(home.path()).unwrap().unwrap();
   let key = watcher.key("4").unwrap();
-  let (talk, carrier) = Talk::pair();
-  let talk = std::sync::Mutex::new(Some(talk));
+  let (talks, carriers): (std::collections::VecDeque<Talk>, Vec<Carrier>) =
+    (0..calls).map(|_| Talk::pair()).unzip();
+  let talks = std::sync::Mutex::new(talks);
   let watched = Watched::new(CancellationToken::new());
   let open = Box::new(move || {
-    let talk = talk.lock().unwrap().take().ok_or_else(|| "opened already".to_owned());
+    let talk = talks.lock().unwrap().pop_front().ok_or_else(|| "opened already".to_owned());
 
     Box::pin(async move { talk }) as _
   });
 
   tokio::spawn(watched.clone().run(open, watcher, key, timing));
 
-  (watched, carrier, home)
+  (watched, carriers, home)
 }
 
 async fn said(carrier: &mut Carrier) -> Value {
@@ -176,4 +192,35 @@ async fn the_pcs_own_word_of_an_end_ends_the_watching_with_it() {
 
   assert_eq!(watched.ended().as_deref(), Some("the screen is locked"));
   assert!(!watched.pictured());
+}
+
+#[tokio::test]
+async fn an_answer_the_length_limit_cuts_is_taken_without_its_unfinished_line() {
+  let model = Model::default();
+  model.lay_cut("a long list\nof rows\nand a ha");
+
+  let (watched, carrier, _home) = watching(&model, timing()).await;
+
+  carrier.heard.send(Ok(frame(1))).unwrap();
+  until("the news", || watched.untold().is_some()).await;
+
+  let text = watched.take("desk").0.unwrap();
+
+  assert!(text.ends_with("Now: a long list; of rows"), "{text}");
+  assert!(watched.ended().is_none());
+}
+
+#[tokio::test]
+async fn a_pc_changing_its_engine_is_opened_again_and_watched_on() {
+  let model = Model::default();
+  let (watched, carriers, _home) = opening(&model, timing(), 2).await;
+
+  carriers[0]
+    .heard
+    .send(Ok(r#"{"ok":false,"code":"engine-outdated"}"#.to_owned()))
+    .unwrap();
+  carriers[1].heard.send(Ok(frame(1))).unwrap();
+  until("a look on the new call", || model.asked() == 1).await;
+
+  assert!(watched.ended().is_none());
 }
