@@ -2,7 +2,7 @@
 //! script, and a stand-in PC behind the hub.
 
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::Router;
 use axum::extract::State;
@@ -34,6 +34,48 @@ pub struct Screen {
   first_asked: Notify,
   /// One answer of two strokes.
   two: bool,
+  slow: Option<Slow>,
+  /// When the one late answer was sent.
+  late_sent: Mutex<Option<Instant>>,
+}
+
+/// How a stand-in model that misses the age limit does so.
+#[derive(Clone, Copy)]
+enum Slow {
+  /// Every answer after the first comes this late.
+  AfterFirst(Duration),
+  /// The second answer alone comes this late.
+  Once(Duration),
+  Never,
+}
+
+fn said(pieces: &[&str]) -> ([(header::HeaderName, &'static str); 1], String) {
+  let events: String = pieces
+    .iter()
+    .map(|piece| format!("data: {}\n\n", json!({ "choices": [{ "delta": { "content": piece } }] })))
+    .collect();
+
+  ([(header::CONTENT_TYPE, "text/event-stream")], format!("{events}data: [DONE]\n\n"))
+}
+
+async fn slow_answer(screen: &Screen, slow: Slow, number: usize) -> &'static str {
+  match (slow, number) {
+    (Slow::Never, _) => std::future::pending().await,
+    (_, 1) => "hold 100,100 500,500",
+    (Slow::AfterFirst(delay), _) => {
+      tokio::time::sleep(delay).await;
+      "click 10 10"
+    }
+    (Slow::Once(delay), 2) => {
+      tokio::time::sleep(delay).await;
+      *screen.late_sent.lock().unwrap() = Some(Instant::now());
+      "click 10 10"
+    }
+    (Slow::Once(_), _) => match *screen.late_sent.lock().unwrap() {
+      Some(sent) if sent.elapsed() > Duration::from_millis(200) => "done",
+      _ => "wait",
+    },
+  }
 }
 
 fn picture(shade: u8) -> String {
@@ -81,6 +123,11 @@ async fn completions(
     asked.push((key.to_owned(), body.0));
     asked.len()
   };
+
+  if let Some(slow) = screen.slow {
+    return said(&[slow_answer(&screen, slow, number).await]);
+  }
+
   // The second look is answered late, with a press chosen on a screen long gone.
   let pieces: &[&str] = match number {
     1 if screen.twice => {
@@ -105,12 +152,7 @@ async fn completions(
     3 => &["release"],
     _ => &["done"],
   };
-  let events: String = pieces
-    .iter()
-    .map(|piece| format!("data: {}\n\n", json!({ "choices": [{ "delta": { "content": piece } }] })))
-    .collect();
-
-  ([(header::CONTENT_TYPE, "text/event-stream")], format!("{events}data: [DONE]\n\n"))
+  said(pieces)
 }
 
 /// The stand-in PC: a first picture, a second once the slow look is under way, and each act answered.
@@ -164,7 +206,7 @@ pub async fn watched(hub: Hub, mut socket: WebSocket, screen: Arc<Screen>) {
       let _ = socket.send(send(line("did", json!({ "id": 1, "ms": 3 })))).await;
     }
 
-    if heard["action"]["hold"] == true {
+    if screen.slow.is_none() && heard["action"]["hold"] == true {
       screen.slow_asked.notified().await;
 
       let _ = socket.send(send(frame(2))).await;
@@ -196,7 +238,8 @@ fn watcher(home: &std::path::Path, address: &str, keyed: bool) -> Watcher {
   watcher.pace = Pace {
     gap: Duration::from_millis(20),
     idle: long,
-    silent: long,
+    stale: long,
+    late: long,
     seen: long,
     settle: Duration::from_millis(20),
     last: long,
@@ -340,6 +383,72 @@ async fn a_screen_that_cannot_be_watched_leaves_the_actions_sent_once_and_answer
       assert!(screen.asked.lock().unwrap().is_empty(), "{name}");
     }
   }
+}
+
+/// Watches with a `slow` model, an answer older than 500 ms being late: what was sent to the PC to act on, and the
+/// answer's notes.
+async fn watched_slowly(slow: Slow, late: Duration) -> (Vec<String>, String) {
+  let screen = Arc::new(Screen {
+    slow: Some(slow),
+    ..Screen::default()
+  });
+  let home = tempfile::tempdir().unwrap();
+  let address = model(screen.clone()).await;
+  let mut stage = Stage::new(Stream::Watching(screen)).await;
+  let mut watcher = watcher(home.path(), &address, true);
+
+  watcher.pace.idle = Duration::from_millis(50);
+  watcher.pace.stale = Duration::from_millis(500);
+  watcher.pace.late = late;
+  stage.ground.watcher = Ok(Some(watcher));
+  stage.hub.first.lock().unwrap().push_back(answering(first_answer()));
+
+  let answered = stage.call("pc-agent", "chat", asked()).await;
+
+  assert!(!answered.is_error, "{}", answered.text());
+
+  let sent = stage
+    .hub
+    .requests
+    .lock()
+    .unwrap()
+    .iter()
+    .filter_map(|line| match line["live"].as_str()? {
+      "act" => line["action"]["kind"].as_str().map(str::to_owned),
+      "stop" => Some("stop".to_owned()),
+      _ => None,
+    })
+    .collect();
+
+  (sent, answered.structured.unwrap()["notes"].to_string())
+}
+
+#[tokio::test]
+async fn late_answers_move_nothing_let_the_button_go_and_end_the_watching() {
+  // With the shorter bound the third late answer is still to come: the late ones before it did not start it again.
+  for (late, reason) in [(10_000, "too late to steer by 3 times running"), (1_200, "no answer in time")] {
+    let slow = Slow::AfterFirst(Duration::from_millis(800));
+    let (sent, notes) = watched_slowly(slow, Duration::from_millis(late)).await;
+
+    assert_eq!(sent, ["stroke", "stop"], "{notes}");
+    assert!(notes.contains(reason) && notes.contains("hold 100,100 500,500"), "{notes}");
+  }
+}
+
+#[tokio::test]
+async fn one_late_answer_between_timely_ones_does_not_end_the_watching() {
+  let (sent, notes) = watched_slowly(Slow::Once(Duration::from_millis(800)), Duration::from_secs(10)).await;
+
+  assert_eq!(sent, ["stroke", "stop"], "{notes}");
+  assert!(notes.contains("Watching ended: done"), "{notes}");
+}
+
+#[tokio::test]
+async fn a_model_that_stays_silent_ends_the_watching() {
+  let (sent, notes) = watched_slowly(Slow::Never, Duration::from_millis(600)).await;
+
+  assert!(sent.is_empty(), "{sent:?}");
+  assert!(notes.contains("was not watched") && notes.contains("no answer in time"), "{notes}");
 }
 
 /// How often each task of the measurement runs, and the longest one run watches.

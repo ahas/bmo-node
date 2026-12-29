@@ -35,8 +35,10 @@ pub struct Pace {
   pub gap: Duration,
   /// How long a screen that stays as it is goes unlooked at.
   pub idle: Duration,
-  /// How long the model is given to answer.
-  pub silent: Duration,
+  /// The oldest picture an answer is acted on: an answer from a look begun longer ago is late.
+  pub stale: Duration,
+  /// How long the watching goes on with no answer in time.
+  pub late: Duration,
   /// How often the PC is told the watching goes on.
   pub seen: Duration,
   /// How long after a stroke the next of the same answer waits: the PC refuses a press where the screen changed
@@ -51,7 +53,8 @@ impl Default for Pace {
     Self {
       gap: Duration::from_millis(400),
       idle: Duration::from_secs(3),
-      silent: Duration::from_secs(20),
+      stale: Duration::from_secs(4),
+      late: Duration::from_secs(15),
       seen: Duration::from_secs(3),
       settle: Duration::from_millis(300),
       last: Duration::from_secs(30),

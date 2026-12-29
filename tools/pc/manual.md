@@ -88,8 +88,9 @@ always, and choose the window.
   still for three seconds, and their first touch ends it.
 - **The model sees the whole monitor** of the chosen window, other windows on it among them. Nothing of it is
   stored. Do not watch over something the person would not show.
-- **Slow looks cannot steer a hand.** `took.live.lookMs` says how long one took; past a few seconds, use the actions
-  alone.
+- **Slow looks cannot steer a hand.** An answer from a picture more than 4 seconds old moves nothing and lets a held
+  button go. Three such answers running, or 15 seconds with no answer in time, end the watching: `notes` says so,
+  and you go on with the actions alone, picture by picture. `took.live.lookMs` says how long a look took.
 - **It can be wrong.** `notes` says why it ended (`done`, `stuck: …`, a refusal, the time) and what was ordered
   last; `took.live` counts it. Look at the answer's picture before saying the goal is reached.
 - Where this platform names no watching model, or the PC's program is an older one, the actions are done and

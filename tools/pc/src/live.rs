@@ -24,6 +24,8 @@ const LOOKS_MOST: usize = 2;
 const REMEMBERED: usize = 6;
 /// How many times running the same refusal ends the watching.
 const REFUSALS_MOST: u32 = 3;
+/// How many late answers running end the watching.
+const LATE_MOST: u32 = 3;
 /// How much of an order is kept to remind the model of it.
 const ORDER_CHARS: usize = 80;
 /// The most windows the model is told of.
@@ -83,14 +85,16 @@ struct Given {
 /// An act of the look numbered `seq`, to be sent.
 struct Act {
   seq: u64,
+  begun: Instant,
   line: String,
   action: Value,
   holds: bool,
 }
 
-/// A line of the look numbered `seq`, which saw the picture numbered `frame`.
+/// A line of the look numbered `seq`, begun at `begun`, which saw the picture numbered `frame`.
 struct Said {
   seq: u64,
+  begun: Instant,
   frame: u64,
   line: String,
 }
@@ -178,9 +182,29 @@ impl Watching<'_> {
     self.due = (!self.queued.is_empty()).then(|| Instant::now() + settle);
   }
 
-  /// Send what waited, up to the next stroke.
-  fn go_on(&mut self) {
+  fn stop(&mut self) {
+    self.held = false;
+    self.drawing = None;
+    self.queued.clear();
     self.due = None;
+    self.say(json!({ "live": "stop" }));
+  }
+
+  /// Stop where the button is down: what was last ordered is too old to go on with.
+  fn let_go(&mut self) {
+    if self.held || self.drawing.is_some() {
+      self.stop();
+    }
+  }
+
+  /// Send what waited, up to the next stroke.
+  fn go_on(&mut self, stale: Duration) {
+    self.due = None;
+
+    if self.queued.front().is_some_and(|next| next.begun.elapsed() > stale) {
+      self.queued.clear();
+      self.let_go();
+    }
 
     while self.drawing.is_none()
       && let Some(next) = self.queued.pop_front()
@@ -250,7 +274,13 @@ impl Watching<'_> {
   }
 
   /// Follow one line of the model's; why the watching ends, where it does.
-  fn follow(&mut self, said: &Said) -> Option<String> {
+  fn follow(&mut self, said: &Said, stale: Duration) -> Option<String> {
+    if said.begun.elapsed() > stale {
+      self.let_go();
+
+      return None;
+    }
+
     // An answer that saw an older screen than one already followed is dropped.
     if said.line.is_empty() || said.line.starts_with("```") || said.seq < self.followed {
       return None;
@@ -291,6 +321,7 @@ impl Watching<'_> {
 
         let act = Act {
           seq: said.seq,
+          begun: said.begun,
           line: said.line.clone(),
           action,
           holds,
@@ -310,13 +341,7 @@ impl Watching<'_> {
           self.send(act, said.frame);
         }
       }
-      Some(Order::Stop) => {
-        self.held = false;
-        self.drawing = None;
-        self.queued.clear();
-        self.due = None;
-        self.say(json!({ "live": "stop" }));
-      }
+      Some(Order::Stop) => self.stop(),
       Some(Order::Wait | Order::Done) => {}
       Some(Order::Stuck(why)) => return Some(format!("stuck: {why}")),
       None => {
@@ -436,7 +461,8 @@ pub(crate) async fn watch(
   let mut looking = FuturesUnordered::new();
   let mut spent: Vec<Duration> = Vec::new();
   let started = Instant::now();
-  let (mut looked, mut told, mut heard) = (started, started, started);
+  let (mut looked, mut told, mut timely) = (started, started, started);
+  let mut late = 0;
   let mut tick = interval(pace.gap.div_f32(4.0).max(Duration::from_millis(1)));
   tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
 
@@ -455,26 +481,44 @@ pub(crate) async fn watch(
       },
       Some(line) = said.recv() => {
         watching.answered = true;
-        heard = Instant::now();
 
-        if let Some(why) = watching.follow(&line) {
+        if line.begun.elapsed() <= pace.stale {
+          timely = Instant::now();
+        }
+
+        if let Some(why) = watching.follow(&line, pace.stale) {
           break Ok(why);
         }
       }
       Some((took, answer)) = looking.next(), if !looking.is_empty() => {
-        heard = Instant::now();
-
         match answer {
           Ok(()) => {
             watching.answered = true;
             spent.push(took);
+
+            if took > pace.stale {
+              late += 1;
+              watching.let_go();
+
+              if late >= LATE_MOST {
+                break Ok(format!(
+                  "the watching model answered too late to steer by {LATE_MOST} times running, so go on with actions, \
+                   picture by picture"
+                ));
+              }
+            } else {
+              (late, timely) = (0, Instant::now());
+            }
           }
           Err(why) => break Ok(why),
         }
       }
       _ = tick.tick() => {
-        if !looking.is_empty() && heard.elapsed() >= pace.silent {
-          break Ok(format!("the model did not answer within {} seconds", pace.silent.as_secs()));
+        if watching.looks > 1 && timely.elapsed() >= pace.late {
+          break Ok(format!(
+            "the watching model gave no answer in time for {} seconds, so go on with actions, picture by picture",
+            pace.late.as_secs()
+          ));
         }
 
         if told.elapsed() >= pace.seen && watching.frame > 0 {
@@ -483,7 +527,7 @@ pub(crate) async fn watch(
         }
 
         if watching.due.is_some_and(|due| Instant::now() >= due) {
-          watching.go_on();
+          watching.go_on(pace.stale);
         }
 
         watching.news |= looking.is_empty() && looked.elapsed() >= pace.idle;
@@ -493,19 +537,19 @@ pub(crate) async fn watch(
           && (watching.looks == 1 || looked.elapsed() >= pace.gap)
           && let Some(look) = watching.look()
         {
-          if looking.is_empty() {
-            heard = Instant::now();
+          (looked, watching.news) = (Instant::now(), false);
+
+          if watching.looks == 1 {
+            timely = looked;
           }
 
-          (looked, watching.news) = (Instant::now(), false);
-          let (seq, frame, lines) = (watching.looks, watching.frame, lines.clone());
+          let (seq, frame, begun, lines) = (watching.looks, watching.frame, looked, lines.clone());
           watching.looks += 1;
           looking.push(async move {
-            let begun = Instant::now();
             let answer = watcher
               .ask(key, look, |line| {
                 let line = line.to_owned();
-                let _ = lines.send(Said { seq, frame, line });
+                let _ = lines.send(Said { seq, begun, frame, line });
               })
               .await;
 

@@ -313,8 +313,10 @@ this deployment, not by the caller's.
 - **The answer is an order a line,** followed as each ends, places in thousandths of the picture. An answer that
   saw an older screen than one already followed is dropped, as is a press or a
   stroke from a look begun before the last press.
-- **It ends** at `done` seen again by a later look, `stuck`, 3 refusals of one kind running, 20 seconds without an
-  answer of the model, the seconds asked, or whatever ends it on the PC.
+- **No movement comes of an old picture.** An answer from a look begun more than 4 seconds before is late: it is
+  dropped and a held button is let go. A stroke waiting for the one before it is dropped at the same age.
+- **It ends** at `done` seen again by a later look, `stuck`, 3 refusals of one kind running, 3 late answers
+  running, 15 seconds with no answer in time, the seconds asked, or whatever ends it on the PC.
 - **The answer** is the PC's last one, `did` and `opened` of the actions, `notes` saying why the watching ended
   and what was ordered last, and `took.live`. Where no first picture and first answer came, the actions' answer
   stands with the reason among its `notes`; the actions are never sent twice.
