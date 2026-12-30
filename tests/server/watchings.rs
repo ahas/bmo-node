@@ -239,7 +239,10 @@ async fn a_feature_switched_off_or_resting_opens_no_call_to_the_pc() {
 async fn a_standing_watching_goes_on_while_the_gateway_refuses() {
   let stage = stage(timing()).await;
 
+  stage.model.lay("a room");
   stage.open().await;
+  // The first look is answered before the refusal, which would end the watching at once.
+  stage.told().await;
   stage.model.refuse("road-closed");
 
   assert_eq!(stage.open().await, json!({ "watching": true }));
