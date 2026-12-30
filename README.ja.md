@@ -24,9 +24,10 @@ bmo のノードサービスです。ここから到達できるマシンと、�
 |---|---|
 | `client/` | サービスが配信するコンソールバンドル: マシンのパネル |
 | `crates/` | Rust クレート: クライアント、ハーネスプラグイン、ポリシーファイル、ストア、ノードチェック、ハードウェアモニター、トンネルの入口、サーバーバイナリ |
-| `deploy/` | サービスユニット `bmo-node.service` と `bmo-llm-bridge.service` |
+| `deploy/` | サービスユニット `bmo-node.service` と `bmo-llm-bridge.service`、および `guidance/` にあるエージェントのプロンプトのうちこのサービスの分 |
 | `docs/` | 正典ドキュメントと、クライアント生成の元になる契約 `openapi.json` |
 | `packages/` | `docs/openapi.json` から生成した TypeScript クライアント `bmo-node-client` |
+| `skills/` | エージェントがノードのツールを使う前に読むスキル |
 | `tools/` | ホスト型ツール `node-exec`: マニフェスト、スキーマ、マニュアル、実行ファイルのクレート |
 | `tests/` | すべてのテスト。リポジトリ全体にわたるチェックは最上位に、プローブのフィクスチャは `tests/hardware/fixtures` にあります |
 

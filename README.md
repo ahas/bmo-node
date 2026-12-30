@@ -24,9 +24,10 @@ The version is the set's, read off the git tags when a build is made (`docs/api.
 |---|---|
 | `client/` | The console bundle the service serves: the machines' panels |
 | `crates/` | The Rust crates: the client, the harness plugin, the policy files, the store, the node check, the hardware monitor, the tunnel door and the server binary |
-| `deploy/` | The service units, `bmo-node.service` and `bmo-llm-bridge.service` |
+| `deploy/` | The service units, `bmo-node.service` and `bmo-llm-bridge.service`, and in `guidance/` the service's share of the agents' prompts |
 | `docs/` | The canonical documents, and `openapi.json`, the contract the clients are generated from |
 | `packages/` | The TypeScript client `bmo-node-client`, generated from `docs/openapi.json` |
+| `skills/` | The skills agents read before using one of the node tools |
 | `tools/` | The hosted tool `node-exec`: its manifest, schemas, manual and the crate of its executable |
 | `tests/` | Every test, with the checks that span the repository at the top and the probe's fixtures under `tests/hardware/fixtures` |
 

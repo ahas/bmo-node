@@ -59,7 +59,9 @@ which job a process serves, whether a launch goes ahead and what the chat agent 
 - `client/`: the console bundle the service serves: the machines' panels. Its word packs under `client/i18n` are the
   one place words in another language stand.
 - `docs/`: the documents, and `openapi.json`, the contract the clients are generated from.
-- `deploy/`: the service units, `bmo-node.service` and `bmo-llm-bridge.service`.
+- `deploy/`: the service units, `bmo-node.service` and `bmo-llm-bridge.service`, the brain holder, and in
+  `guidance/` the service's share of the agents' prompts.
+- `skills/`: the skill a node tool's brief hands an agent, a folder named `bmo-tools-<tool>` each.
 - `tools/node-exec`: the hosted tool that runs a command on a node, its manifest, schemas and manual beside
   `node-exec-tool`, the crate of its executable (`docs/tools.md`).
 - `tools/nodes`: the hosted node tools, listing, showing, adding, changing and removing nodes, beside

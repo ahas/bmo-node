@@ -32,3 +32,13 @@ key = "node.install-line"
 type = "tip"
 text = "Asked to connect a person's PC, or for the command that installs Jake on it, call `bmo use bmo/node_install_command` and hand them its two lines exactly as it answers them, only to the person whose account it acts for; where it refuses, say why in their language."
 situations = ["connecting a person's PC to the platform", "the command that installs Jake on a computer", "adding their computer as a node"]
+
+# This service's share of the agents' prompts: each piece stands where the composer's place of the name `part`
+# is, among other holders' pieces by `order`.
+
+[[prompt]]
+key = "node.tags"
+line = "chat"
+part = "tags"
+order = 30
+file = "guidance/chat-tags.md"

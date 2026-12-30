@@ -24,9 +24,10 @@ bmo의 노드 서비스입니다. 여기서 닿을 수 있는 머신들과 그 �
 |---|---|
 | `client/` | 서비스가 내주는 콘솔 번들: 기기 화면 |
 | `crates/` | Rust 크레이트: 클라이언트, 하네스 플러그인, 정책 파일, 저장소, 노드 검사, 하드웨어 모니터, 터널 출입구, 서버 바이너리 |
-| `deploy/` | 서비스 유닛 `bmo-node.service`와 `bmo-llm-bridge.service` |
+| `deploy/` | 서비스 유닛 `bmo-node.service`와 `bmo-llm-bridge.service`, 그리고 `guidance/`에 있는 에이전트 프롬프트 중 이 서비스의 몫 |
 | `docs/` | 정본 문서와, 클라이언트 생성의 기준이 되는 계약 `openapi.json` |
 | `packages/` | `docs/openapi.json`에서 생성한 TypeScript 클라이언트 `bmo-node-client` |
+| `skills/` | 에이전트가 노드 도구를 쓰기 전에 읽는 스킬 |
 | `tools/` | 호스팅 도구 `node-exec`: 매니페스트, 스키마, 매뉴얼, 실행 파일의 크레이트 |
 | `tests/` | 모든 테스트. 저장소 전체에 걸친 검사는 최상위에, 프로브의 픽스처는 `tests/hardware/fixtures` 아래에 있습니다 |
 

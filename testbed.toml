@@ -152,8 +152,9 @@ brain="$HOME/.local/share/bmo-brain/deploy/bin/bmo-brain"
 '''
 
 # The release a person's machine runs, packed as an artifact (bmo-testbed's docs/artifacts.md): the binaries, the
-# units and the brain holder, and the hosted tools' manifests, schemas and manuals without their crates' sources. The
+# units and the brain holder, the tools' skills, and the hosted tools' manifests, schemas and manuals without their
+# crates' sources. The
 # probes, the policy files and the store's baseline are compiled into the binaries, so nothing else is read.
 [artifact]
-keep = ["client/dist"]
+keep = ["client/dist", "skills"]
 drop = ["tools/node-exec/src", "tools/node-exec/Cargo.toml", "tools/nodes/src", "tools/nodes/Cargo.toml", "tools/pc/src", "tools/pc/Cargo.toml"]
