@@ -120,6 +120,7 @@ fn timing() -> Timing {
     seen: Duration::from_millis(50),
     look: Duration::from_secs(10),
     pause: Duration::from_millis(10),
+    light: Duration::from_secs(600),
     lapse: Duration::from_secs(600),
     hold: Duration::from_millis(100),
     last: Duration::from_secs(1),

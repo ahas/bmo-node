@@ -90,19 +90,31 @@ async fn completions(
   )
 }
 
-/// The picture numbered `n` of a watched screen, its whole as every one of the stand-in's is.
-pub fn frame(n: u64) -> String {
+/// The line a watched PC sends for the picture numbered `n`, the whole of `screen`.
+pub fn line(n: u64, screen: &RgbImage) -> String {
   let mut bytes = Vec::new();
 
-  JpegEncoder::new(&mut bytes)
-    .encode_image(&RgbImage::from_pixel(64, 64, Rgb([u8::try_from(n * 20 % 250).unwrap(); 3])))
-    .unwrap();
+  JpegEncoder::new(&mut bytes).encode_image(screen).unwrap();
 
   // A PC writes `live` first, which is all the road reads of a line.
   format!(
-    "{{\"live\":\"frame\",\"n\":{n},\"size\":[64,64],\"whole\":\"{}\"}}",
+    "{{\"live\":\"frame\",\"n\":{n},\"size\":[{},{}],\"whole\":\"{}\"}}",
+    screen.width(),
+    screen.height(),
     STANDARD.encode(bytes)
   )
+}
+
+/// The picture numbered `n` of a small watched screen, its blocks greyed differently for each number.
+pub fn frame(n: u64) -> String {
+  let screen = RgbImage::from_fn(64, 64, |x, y| {
+    let block = n * 977 + u64::from(y / 8 * 8 + x / 8);
+    let grey = (block.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 56) as u8;
+
+    Rgb([grey; 3])
+  });
+
+  line(n, &screen)
 }
 
 /// Waits, within the tests' patience, until `holds`.

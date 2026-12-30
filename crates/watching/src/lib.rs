@@ -2,6 +2,7 @@
 //! model is asked what changed, and what it said is kept until it is told.
 
 pub mod canvas;
+pub mod changed;
 pub mod conversation;
 pub mod drawn;
 pub mod news;

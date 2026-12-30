@@ -1,12 +1,16 @@
 //! A watched screen (docs/api.md, 「Watchings」): the conversation the model is asked in, the news kept of its
 //! answers, and the loop between a stand-in PC and a stand-in model.
 
+mod changed;
+
 use std::time::Duration;
 
+use image::{Rgb, RgbImage};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
-use watching::conversation::{Conversation, PICTURES, turn};
+use watching::conversation::{Conversation, turn};
+use watching::drawn::filled;
 use watching::news::{News, Taken};
 use watching::ready::{self, TOTAL_MS_MOST};
 use watching::screen::{Figures, Timing, Watched};
@@ -14,7 +18,7 @@ use watching::watcher::Watcher;
 
 use node_check::talk::{Carrier, Talk};
 
-use crate::support::watch::{Model, frame, until};
+use crate::support::watch::{Model, frame, line, until};
 
 fn pictured(message: &Value) -> Option<&str> {
   message["content"][0]["image_url"]["url"]
@@ -24,7 +28,9 @@ fn pictured(message: &Value) -> Option<&str> {
 
 #[test]
 fn each_request_keeps_what_the_last_one_sent_until_the_conversation_starts_over_from_its_last_picture() {
-  let mut conversation = Conversation::new("told");
+  const PICTURES: usize = 4;
+
+  let mut conversation = Conversation::new("told", PICTURES);
   let mut before = conversation.asking(&turn(None, "p1"), "");
 
   conversation.answered(turn(None, "p1"), "a room\nwith a door");
@@ -78,6 +84,26 @@ fn the_first_answer_is_the_state_and_each_change_is_told_once() {
   news.heard("a line said hello", Taken::now());
 
   assert_eq!(news.take("desk", true, None).unwrap().changed.len(), 1);
+
+  news.heard("now:\nthe door is open\nand the light is on", Taken::now());
+
+  let third = news.take("desk", true, None).unwrap();
+
+  assert!(third.changed.is_empty(), "{}", third.text);
+  assert!(third.text.ends_with("Now: the door is open and the light is on"), "{}", third.text);
+}
+
+#[test]
+fn a_first_answer_keeps_same_out_of_how_the_screen_stands() {
+  let mut news = News::default();
+
+  news.heard("same", Taken::now());
+
+  assert!(news.take("desk", true, None).is_none());
+
+  news.heard("a box appeared", Taken::now());
+
+  assert_eq!(news.take("desk", true, None).unwrap().changed.len(), 1);
 }
 
 fn timing() -> Timing {
@@ -85,6 +111,7 @@ fn timing() -> Timing {
     seen: Duration::from_millis(20),
     look: Duration::from_secs(10),
     pause: Duration::from_millis(10),
+    light: Duration::from_secs(600),
     lapse: Duration::from_secs(600),
     hold: Duration::from_millis(100),
     last: Duration::from_millis(100),
@@ -261,4 +288,138 @@ async fn the_ready_check_times_twenty_looks_at_each_scene_and_fails_a_model_too_
 
   assert!(ready::verdict(&[("one", fast), ("other", slow)]).is_err());
   assert!(ready::verdict(&[("one", slow), ("other", fast)]).is_err());
+}
+
+/// A grey desk with each of `boxes` filled in the grey given with it.
+fn desk(boxes: &[([i32; 4], u8)]) -> RgbImage {
+  let mut screen = RgbImage::from_pixel(640, 360, Rgb([120; 3]));
+
+  for &(sides, grey) in boxes {
+    filled(&mut screen, sides, Rgb([grey; 3]));
+  }
+
+  screen
+}
+
+const BOX: [i32; 4] = [480, 240, 544, 304];
+
+/// Sends the picture and waits until the watching has said it saw it.
+async fn pictured_by(carrier: &mut Carrier, number: u64, screen: &RgbImage) {
+  carrier.heard.send(Ok(line(number, screen))).unwrap();
+
+  while said(carrier).await["frame"] != number {}
+}
+
+/// The words of the last message of the request numbered `number` from 0, and how many messages it holds and
+/// pictures that last one.
+fn request(model: &Model, number: usize) -> (Vec<String>, usize, usize) {
+  let asked = model.asked.lock().unwrap();
+  let messages = asked[number].1["messages"].as_array().unwrap();
+  let content = messages.last().unwrap()["content"].as_array().unwrap();
+  let words = content.iter().filter_map(|part| part["text"].as_str().map(str::to_owned)).collect();
+  let pictures = content.iter().filter(|part| part["type"] == "image_url").count();
+
+  (words, messages.len(), pictures)
+}
+
+/// A watching that has had its first answer about `desk(&[])`.
+async fn settled(model: &Model, timing: Timing) -> (std::sync::Arc<Watched>, Carrier, tempfile::TempDir) {
+  model.lay("a desk");
+
+  let (watched, mut carrier, home) = watching(model, timing).await;
+
+  pictured_by(&mut carrier, 1, &desk(&[])).await;
+  until("the first answer", || watched.untold().is_some()).await;
+
+  (watched, carrier, home)
+}
+
+fn dimmed() -> RgbImage {
+  RgbImage::from_pixel(640, 360, Rgb([108; 3]))
+}
+
+#[tokio::test]
+async fn light_alone_is_not_asked_about_and_a_changed_part_is_asked_with_nothing_said_before() {
+  let model = Model::default();
+  let (_watched, mut carrier, _home) = settled(&model, timing()).await;
+
+  pictured_by(&mut carrier, 2, &dimmed()).await;
+  // A later word from the watching shows it has been over the picture.
+  said(&mut carrier).await;
+
+  let mut boxed = dimmed();
+  filled(&mut boxed, BOX, Rgb([250; 3]));
+  pictured_by(&mut carrier, 3, &boxed).await;
+  until("the change asked about", || model.asked() == 2).await;
+
+  let (words, messages, pictures) = request(&model, 1);
+
+  assert_eq!((messages, pictures), (2, 3), "{words:?}");
+  assert!(words[0].starts_with("The screen as it stood: a desk\n"), "{words:?}");
+  assert_eq!(words.iter().filter(|words| words.starts_with("At x ")).count(), 1, "{words:?}");
+}
+
+#[tokio::test]
+async fn a_light_that_stays_changed_is_asked_about_once_its_wait_is_over() {
+  let model = Model::default();
+  let (_watched, mut carrier, _home) = settled(
+    &model,
+    Timing {
+      light: Duration::ZERO,
+      ..timing()
+    },
+  )
+  .await;
+
+  pictured_by(&mut carrier, 2, &dimmed()).await;
+  until("the light asked about", || model.asked() == 2).await;
+
+  let (words, messages, pictures) = request(&model, 1);
+
+  assert_eq!((messages, pictures), (2, 2), "{words:?}");
+  assert!(words[0].contains("small, before"), "{words:?}");
+}
+
+#[tokio::test]
+async fn a_change_whose_look_failed_is_asked_about_again() {
+  let model = Model::default();
+  model.lay("a desk");
+  model.lay("");
+
+  let (watched, mut carrier, _home) = watching(&model, timing()).await;
+
+  pictured_by(&mut carrier, 1, &desk(&[])).await;
+  until("the first answer", || watched.untold().is_some()).await;
+  pictured_by(&mut carrier, 2, &desk(&[(BOX, 250)])).await;
+  until("the change asked about again", || model.asked() == 3).await;
+
+  let asked = model.asked.lock().unwrap();
+
+  assert_eq!(asked[1].1, asked[2].1);
+}
+
+#[tokio::test]
+async fn where_something_still_changed_it_is_asked_about_before_what_keeps_moving() {
+  let model = Model::default();
+  let (watched, mut carrier, _home) = settled(&model, timing()).await;
+  let moving = [32, 32, 96, 96];
+  let held = watched.pause();
+
+  for (number, grey) in (2..).zip([20, 200, 80, 250, 40]) {
+    pictured_by(&mut carrier, number, &desk(&[(moving, grey)])).await;
+  }
+
+  pictured_by(&mut carrier, 7, &desk(&[(moving, 200), (BOX, 250)])).await;
+  drop(held);
+  until("the change asked about", || model.asked() == 2).await;
+
+  let (words, ..) = request(&model, 1);
+  let places: Vec<&String> = words.iter().filter(|words| words.starts_with("At x ")).collect();
+
+  // The box stands in the right half, what moves in the left.
+  assert_eq!(places.len(), 1, "{words:?}");
+  assert!(
+    places[0]["At x ".len()..].split('-').next().unwrap().parse::<u32>().unwrap() > 500,
+    "{words:?}"
+  );
 }

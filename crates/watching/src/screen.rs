@@ -1,11 +1,12 @@
-//! One screen watched: the PC's pictures laid and acknowledged as they come, the model asked about the newest one
-//! at a time, and what it said kept until it is told.
+//! One screen watched: the PC's pictures laid and acknowledged as they come, the model asked about what changed in
+//! the newest one, a look at a time, and what it said kept until it is told.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use futures_util::future::{BoxFuture, OptionFuture};
+use image::RgbImage;
 use node_check::hub_stream::Unanswered;
 use node_check::talk::{Talk, is_last};
 use serde::Deserialize;
@@ -14,12 +15,15 @@ use tokio::sync::watch;
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep_until};
 use tokio_util::sync::CancellationToken;
 
-use crate::canvas::{Canvas, Patch};
-use crate::conversation::{Conversation, TOLD, turn};
+use crate::canvas::{self, Canvas, Patch};
+use crate::changed::{self, Memory, Rect};
+use crate::conversation::{Conversation, Piece, TOLD, light_asked, pieces_asked, turn, whole_turn};
 use crate::millis;
 use crate::news::{News, Taken, Told};
 use crate::watcher::{Cost, Watcher};
 
+/// The most pictures one conversation of whole screens holds before it starts over.
+const PICTURES: usize = 6;
 /// How many failed looks running end a watching.
 const FAILURES_MOST: u32 = 3;
 /// How many times running a PC whose engine changes is opened again with no picture in between.
@@ -39,6 +43,8 @@ pub struct Timing {
   pub look: Duration,
   /// How long after a failed look the next is made.
   pub pause: Duration,
+  /// How long after a look a change of the light alone waits to be asked about.
+  pub light: Duration,
   /// How long a watching stands with no call of the PC tool.
   pub lapse: Duration,
   /// How long news waits to be taken with a tool call before a waiting caller is woken with it.
@@ -53,6 +59,7 @@ impl Default for Timing {
       seen: Duration::from_secs(3),
       look: Duration::from_secs(30),
       pause: Duration::from_secs(2),
+      light: Duration::from_secs(10),
       lapse: Duration::from_secs(30 * 60),
       hold: Duration::from_secs(10),
       last: Duration::from_secs(5),
@@ -108,7 +115,7 @@ struct Samples {
 struct State {
   news: News,
   samples: Samples,
-  /// Whether no picture waits to be judged.
+  /// Whether no look is made and nothing waits to be asked about.
   current: bool,
   ended: Option<(String, Instant)>,
   /// Why it was told to end.
@@ -156,8 +163,161 @@ struct Last {
   message: Option<String>,
 }
 
-/// One look as it ended: the picture asked about, when it came and the model's answer.
-type Look = (Value, Taken, Result<(String, Cost), String>);
+/// What is to be asked of a screen.
+enum Due {
+  /// The first look, at a screen nothing is known of.
+  First,
+  /// The parts that changed.
+  Parts(Vec<Rect>),
+  /// The whole screen, too much of it changed to show in parts.
+  Whole,
+  /// The light alone moved.
+  Light,
+}
+
+/// A look under way.
+struct Asked {
+  picture: RgbImage,
+  /// The turn the conversation keeps with the answer, where the whole screen was shown.
+  turn: Option<Value>,
+  taken: Taken,
+  at: Instant,
+}
+
+/// What the watching has judged of a screen, over every call it is watched on.
+struct Judged {
+  /// The screen as the last whole answer was given about.
+  picture: Option<RgbImage>,
+  memory: Option<Memory>,
+  conversation: Conversation,
+  /// When the last look with a whole answer was made.
+  asked: Instant,
+}
+
+/// The place of `part` in thousandths of a screen of `width` by `height`.
+fn placed([left, top, right, bottom]: Rect, (width, height): (u32, u32)) -> [u32; 4] {
+  [left * 1000 / width, top * 1000 / height, right * 1000 / width, bottom * 1000 / height]
+}
+
+impl Judged {
+  fn new() -> Self {
+    Self {
+      picture: None,
+      memory: None,
+      conversation: Conversation::new(TOLD, PICTURES),
+      asked: Instant::now(),
+    }
+  }
+
+  fn see(&mut self, picture: &RgbImage) {
+    let now = Instant::now().into_std();
+
+    match &mut self.memory {
+      Some(memory) => memory.see(picture, now),
+      None => self.memory = Some(Memory::new(picture)),
+    }
+  }
+
+  /// `picture` as it is set against `judged`: what blinks shows as it did there.
+  fn shown(&self, picture: &RgbImage, judged: &RgbImage) -> RgbImage {
+    let mut shown = picture.clone();
+
+    if let Some(memory) = &self.memory {
+      changed::cover(&mut shown, judged, &memory.blinking(Instant::now().into_std()));
+    }
+
+    shown
+  }
+
+  /// What is to be asked of `picture`, and the picture as it is to be shown; none where nothing is.
+  fn due(&self, picture: &RgbImage, light: Duration) -> Option<(RgbImage, Due)> {
+    let Some(judged) = &self.picture else {
+      return Some((picture.clone(), Due::First));
+    };
+    let shown = self.shown(picture, judged);
+    let differs = changed::between(judged, &shown);
+    // What keeps moving is asked about only where nothing else changed.
+    let settled = match &self.memory {
+      Some(memory) => differs.without(&memory.moving(Instant::now().into_std())),
+      None => differs.clone(),
+    };
+    let marks = if settled.any() { settled } else { differs };
+    let due = if marks.any() {
+      changed::parts(&marks).map_or(Due::Whole, Due::Parts)
+    } else if self.asked.elapsed() >= light && changed::lit(judged, &shown) {
+      Due::Light
+    } else {
+      return None;
+    };
+
+    Some((shown, due))
+  }
+
+  /// The request that asks what is `due` of `picture`, and the turn to keep with its answer.
+  fn question(
+    &mut self,
+    picture: &RgbImage,
+    due: &Due,
+    state: &str,
+  ) -> Option<(Vec<Value>, Option<Value>)> {
+    let judged = self.picture.as_ref();
+
+    Some(match due {
+      Due::First => {
+        let screen = turn(None, &canvas::encoded(picture)?);
+
+        (self.conversation.asking(&screen, state), Some(screen))
+      }
+      Due::Whole => {
+        if self.conversation.spent() {
+          let stood = turn(None, &canvas::encoded(judged?)?);
+
+          self.conversation.clear();
+          self.conversation.answered(stood, state);
+        }
+
+        let screen = whole_turn(&canvas::encoded(picture)?);
+
+        (self.conversation.asking(&screen, state), Some(screen))
+      }
+      Due::Parts(parts) => {
+        let judged = judged?;
+        let pieces = parts
+          .iter()
+          .map(|&part| {
+            Some(Piece {
+              place: placed(part, picture.dimensions()),
+              before: canvas::part(judged, part)?,
+              now: canvas::part(picture, part)?,
+            })
+          })
+          .collect::<Option<Vec<_>>>()?;
+        let asked = pieces_asked(state, &canvas::small(picture)?, &pieces);
+
+        self.conversation.clear();
+
+        (asked, None)
+      }
+      Due::Light => {
+        let asked = light_asked(state, &canvas::small(judged?)?, &canvas::small(picture)?);
+
+        self.conversation.clear();
+
+        (asked, None)
+      }
+    })
+  }
+
+  /// Takes the whole answer `words` to the look `asked`.
+  fn answered(&mut self, asked: Asked, words: &str) {
+    if let Some(turn) = asked.turn {
+      self.conversation.answered(turn, words);
+    }
+
+    self.picture = Some(asked.picture);
+    self.asked = asked.at;
+  }
+}
 
 fn lost(why: Unanswered) -> String {
   match why {
@@ -308,7 +468,7 @@ impl Watched {
   }
 
   async fn watch(&self, open: &Open, watcher: &Watcher, key: &str, timing: Timing) -> String {
-    let mut conversation = Conversation::new(TOLD);
+    let mut judged = Judged::new();
     let mut reopened = 0;
 
     loop {
@@ -319,7 +479,7 @@ impl Watched {
           Err(why) => return why,
         },
       };
-      let ended = self.over(&mut talk, &mut conversation, watcher, key, timing, &mut reopened).await;
+      let ended = self.over(&mut talk, &mut judged, watcher, key, timing, &mut reopened).await;
 
       match ended {
         Some(why) => return why,
@@ -340,7 +500,7 @@ impl Watched {
   async fn over(
     &self,
     talk: &mut Talk,
-    conversation: &mut Conversation,
+    judged: &mut Judged,
     watcher: &Watcher,
     key: &str,
     timing: Timing,
@@ -348,9 +508,11 @@ impl Watched {
   ) -> Option<String> {
     let mut canvas = Canvas::default();
     let mut frame = 0;
-    // Since when the oldest picture not yet judged has waited.
+    // When the newest picture came, and since when the oldest change not yet asked about has waited.
+    let mut latest: Option<Taken> = None;
     let mut waiting: Option<Taken> = None;
-    let mut asking: Option<BoxFuture<'_, Look>> = None;
+    let mut asked: Option<Asked> = None;
+    let mut asking: Option<BoxFuture<'_, Result<(String, Cost), String>>> = None;
     let mut after = Instant::now();
     let mut failures = 0;
     let mut tick = interval(timing.seen);
@@ -360,24 +522,33 @@ impl Watched {
     loop {
       let held = *paused.borrow_and_update() > 0;
 
-      if asking.is_none()
-        && !held
-        && waiting.is_some()
-        && after <= Instant::now()
-        && let Some(picture) = canvas.jpeg()
-        && let Some(taken) = waiting.take()
-      {
-        let screen = turn(None, &picture);
-        let messages = conversation.asking(&screen, self.state().news.state());
+      let mut pending = false;
 
-        asking = Some(Box::pin(async move {
-          let answer = look(watcher, key, messages, timing.look).await;
+      if asking.is_none() {
+        match canvas.picture().and_then(|picture| judged.due(picture, timing.light)) {
+          Some((picture, due)) => {
+            pending = true;
 
-          (screen, taken, answer)
-        }));
+            if !held && after <= Instant::now() {
+              let state = self.state().news.state().to_owned();
+              let question = judged.question(&picture, &due, &state);
+
+              if let Some((messages, turn)) = question {
+                asked = Some(Asked {
+                  picture,
+                  turn,
+                  taken: waiting.take().or(latest).unwrap_or_else(Taken::now),
+                  at: Instant::now(),
+                });
+                asking = Some(Box::pin(look(watcher, key, messages, timing.look)));
+              }
+            }
+          }
+          None => waiting = None,
+        }
       }
 
-      self.state().current = asking.is_none() && waiting.is_none();
+      self.state().current = asking.is_none() && !pending;
       let lapses = self.state().called + timing.lapse;
 
       tokio::select! {
@@ -406,20 +577,39 @@ impl Watched {
             }
 
             (frame, *reopened) = (sent.n, 0);
-            waiting.get_or_insert_with(Taken::now);
+
+            let taken = Taken::now();
+            latest = Some(taken);
+
+            if let Some(picture) = canvas.picture() {
+              judged.see(picture);
+
+              // Behind a look under way, only what differs from what it asks about waits.
+              let waits = asked.as_ref().is_none_or(|asked| {
+                changed::between(&asked.picture, &judged.shown(picture, &asked.picture)).any()
+              });
+
+              if waits {
+                waiting.get_or_insert(taken);
+              }
+            }
             self.state().pictured = true;
             talk.say(json!({ "live": "seen", "frame": frame }).to_string());
           }
           Err(why) => return Some(lost(why)),
         },
-        Some((screen, taken, answer)) = OptionFuture::from(asking.as_mut()) => {
+        Some(answer) = OptionFuture::from(asking.as_mut()) => {
           asking = None;
+
+          let Some(look) = asked.take() else {
+            continue;
+          };
 
           match answer {
             Ok((words, cost)) => {
               failures = 0;
-              conversation.answered(screen, &words);
-              self.heard(&words, taken, cost);
+              self.heard(&words, look.taken, cost);
+              judged.answered(look, &words);
             }
             Err(why) => {
               failures += 1;
@@ -430,8 +620,8 @@ impl Watched {
                 return Some(format!("the watching model failed {FAILURES_MOST} times running: {why}"));
               }
 
-              // The picture is still to be judged, though the screen may send no other.
-              waiting = Some(taken);
+              // What it asked about is judged still, and is asked again though no other picture comes.
+              waiting = Some(look.taken);
               after = Instant::now() + timing.pause;
             }
           }
@@ -441,7 +631,7 @@ impl Watched {
             talk.say(json!({ "live": "seen", "frame": frame }).to_string());
           }
         }
-        () = sleep_until(after), if asking.is_none() && waiting.is_some() && after > Instant::now() => {}
+        () = sleep_until(after), if pending && after > Instant::now() => {}
         _ = paused.changed() => {}
         () = sleep_until(lapses) => {
           if self.state().called.elapsed() >= timing.lapse {

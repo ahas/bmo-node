@@ -97,6 +97,9 @@ struct Act {
   holds: bool,
 }
 
+/// The most pictures one conversation holds before it starts over.
+const PICTURES: usize = 10;
+
 /// A look as it ended: the time it took, and the turn asked with the answer it had.
 type Looked = (Duration, Result<(Value, String), String>);
 
@@ -443,7 +446,8 @@ pub(crate) async fn watch(
 ) -> Watched {
   let pace = watcher.pace;
   // What never changes stands first, so the model server reads it once.
-  let mut conversation = Conversation::new(format!("{TOLD}\n\nGoal: {goal}\n{}", listed(windows)));
+  let told = format!("{TOLD}\n\nGoal: {goal}\n{}", listed(windows));
+  let mut conversation = Conversation::new(told, PICTURES);
   let mut answer_before = String::new();
   let mut watching = Watching {
     talk: &mut talk,

@@ -73,21 +73,34 @@ impl News {
   pub fn heard(&mut self, words: &str, taken: Taken) {
     self.seen = Some(taken);
 
-    let lines = words.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with("```"));
+    let mut lines =
+      words.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with("```"));
+    let same = |line: &str| line.trim().trim_end_matches('.').eq_ignore_ascii_case("same");
 
     if self.state.is_none() {
-      self.state = Some(flat(&lines.collect::<Vec<_>>().join("; "), STATE_CHARS));
-      self.untold.get_or_insert_with(Instant::now);
+      let shown = lines.filter(|line| !same(line)).collect::<Vec<_>>().join("; ");
+
+      if !shown.is_empty() {
+        self.untold.get_or_insert_with(Instant::now);
+      }
+
+      self.state = Some(flat(&shown, STATE_CHARS));
       return;
     }
 
     let mut changes = Vec::new();
     let mut state = None;
 
-    for line in lines {
+    while let Some(line) = lines.next() {
       match line.strip_prefix("now:").or_else(|| line.strip_prefix("Now:")) {
-        Some(now) => state = Some(flat(now, STATE_CHARS)),
-        None if line.trim_end_matches('.').eq_ignore_ascii_case("same") => {}
+        // How the screen stands may go on over the lines after it.
+        Some(now) => {
+          let stands: Vec<&str> =
+            std::iter::once(now).chain(lines.by_ref()).filter(|line| !same(line)).collect();
+
+          state = Some(flat(&stands.join(" "), STATE_CHARS)).filter(|state| !state.is_empty());
+        }
+        None if same(line) => {}
         None => changes.push(flat(line, CHANGE_CHARS)),
       }
     }
@@ -151,7 +164,7 @@ impl News {
     }
 
     if self.state != self.told_state
-      && let Some(state) = &self.state
+      && let Some(state) = self.state.as_ref().filter(|state| !state.is_empty())
     {
       let _ = write!(text, "\nNow: {state}");
       self.told_state = self.state.clone();
