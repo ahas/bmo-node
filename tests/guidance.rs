@@ -4,7 +4,5 @@ const TAGS: &str = include_str!("../deploy/guidance/chat-tags.md");
 
 #[test]
 fn the_lost_node_s_notice_is_told() {
-  for said in ["[node]"] {
-    assert!(TAGS.contains(said), "{said} is not told");
-  }
+  assert!(TAGS.contains("[node]"), "[node] is not told");
 }
