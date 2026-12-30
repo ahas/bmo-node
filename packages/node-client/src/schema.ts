@@ -1279,6 +1279,11 @@ export interface components {
         WatchingFigures: {
             /**
              * Format: uint64
+             * @description From the first words of the answer to the whole of it.
+             */
+            answerMs: number | null;
+            /**
+             * Format: uint64
              * @description How many requests its model node ran beside it.
              */
             beside: number | null;

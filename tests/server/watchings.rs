@@ -184,6 +184,7 @@ async fn a_watching_opens_once_tells_its_news_once_and_closes_with_the_pc_told()
     ),
     (&json!(true), &json!(12), &json!(3), &json!(900))
   );
+  assert!(news["figures"]["answerMs"].is_u64(), "{news}");
   assert_eq!(stage.news(false).await["text"], Value::Null);
   assert_eq!(stage.watched_on().await, json!([{ "node": PC }]));
 

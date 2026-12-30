@@ -1,5 +1,6 @@
 //! The measurement of the standing watching's news (docs/tools.md, 「Watching the screen」): the deployment's own
-//! model on a drawn screen that changes at known times, once almost still and once under swaying light.
+//! model on a drawn screen that changes at known times: almost still, under swaying light, and with the scene
+//! around its window moving.
 
 use std::io::Cursor;
 use std::sync::Arc;
@@ -14,7 +15,7 @@ use node_check::talk::{Carrier, Talk};
 use serde_json::{Value, json};
 use tokio::time::{Instant, sleep};
 use tokio_util::sync::CancellationToken;
-use watching::drawn::{CHANGES, SIZE, filled, label, screen, swayed};
+use watching::drawn::{CHANGES, SIZE, filled, label, moving, screen, swayed};
 use watching::ready::TOTAL_MS_MOST;
 use watching::screen::{Figures, Timing, Watched};
 use watching::watcher::Watcher;
@@ -25,9 +26,16 @@ const APART: Duration = Duration::from_secs(6);
 const QUIET: Duration = Duration::from_secs(120);
 const TOLD_LEAST: usize = 18;
 
+#[derive(Clone, Copy, PartialEq)]
+enum Scene {
+  Still,
+  Swaying,
+  Moving,
+}
+
 /// The PC: a picture ten times a second at most, sent where the screen is not the one sent last and no more than
 /// two are unacknowledged.
-async fn pictured(mut carrier: Carrier, changes: Arc<AtomicUsize>, sways: bool) {
+async fn pictured(mut carrier: Carrier, changes: Arc<AtomicUsize>, scene: Scene) {
   let began = Instant::now();
   let mut sent: Option<RgbImage> = None;
   let (mut frames, mut seen) = (0, 0);
@@ -42,13 +50,17 @@ async fn pictured(mut carrier: Carrier, changes: Arc<AtomicUsize>, sways: bool) 
     let mut picture = screen(changes.load(Ordering::Relaxed));
 
     // A caret that blinks, as an almost still screen has.
-    if (began.elapsed().as_millis() / 530).is_multiple_of(2) {
+    if scene != Scene::Moving && (began.elapsed().as_millis() / 530).is_multiple_of(2) {
       filled(&mut picture, [300, 62, 302, 80], Rgb([20, 20, 20]));
     }
 
-    if sways {
-      picture = swayed(picture, u32::try_from(began.elapsed().as_millis() / 100).unwrap_or(u32::MAX));
-    }
+    let tick = u32::try_from(began.elapsed().as_millis() / 100).unwrap_or(u32::MAX);
+
+    picture = match scene {
+      Scene::Still => picture,
+      Scene::Swaying => swayed(picture, tick),
+      Scene::Moving => moving(picture, tick),
+    };
 
     if frames - seen < 2 && sent.as_ref() != Some(&picture) {
       let mut bytes = Cursor::new(Vec::new());
@@ -86,7 +98,7 @@ async fn told_within(watched: &Watched, span: Duration) -> Vec<String> {
 }
 
 /// What one screen came to: the changes told, the pieces of news while nothing changed, what the looks cost.
-async fn run(watcher: Watcher, sways: bool) -> (usize, usize, Figures) {
+async fn run(watcher: Watcher, scene: Scene) -> (usize, usize, Figures) {
   let key = watcher.key("4").unwrap();
   let (talk, carrier) = Talk::pair();
   let talk = std::sync::Mutex::new(Some(talk));
@@ -97,7 +109,7 @@ async fn run(watcher: Watcher, sways: bool) -> (usize, usize, Figures) {
     Box::pin(async move { talk }) as _
   });
   let changes = Arc::new(AtomicUsize::new(0));
-  let pc = tokio::spawn(pictured(carrier, changes.clone(), sways));
+  let pc = tokio::spawn(pictured(carrier, changes.clone(), scene));
 
   tokio::spawn(watched.clone().run(open, watcher, key, Timing::default()));
   // The first answer says how the screen stands and is no change.
@@ -132,13 +144,16 @@ async fn run(watcher: Watcher, sways: bool) -> (usize, usize, Figures) {
 async fn measure_the_news_of_a_still_and_a_swaying_screen() {
   let mut missed = Vec::new();
 
-  for (name, sways) in [("still", false), ("swaying", true)] {
-    let (told, quiet, figures) = run(real_watcher(), sways).await;
+  for (name, scene) in [("still", Scene::Still), ("swaying", Scene::Swaying), ("moving", Scene::Moving)] {
+    let (told, quiet, figures) = run(real_watcher(), scene).await;
     let total = figures.total_ms.unwrap();
+    let (first, answer) = (figures.first_ms.unwrap(), figures.answer_ms.unwrap());
+    let looks = figures.looks;
     let minutes = QUIET.as_secs() / 60;
 
     println!(
-      "{name}: {told}/{CHANGES} changes told, {quiet} false news in {minutes} min, median look {total} ms"
+      "{name}: {told}/{CHANGES} changes told, {quiet} false news in {minutes} min, {looks} looks, median to \
+       the first words {first} ms, answering {answer} ms, whole look {total} ms"
     );
 
     if told < TOLD_LEAST || quiet as u64 > minutes || total > TOTAL_MS_MOST {

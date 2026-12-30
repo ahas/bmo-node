@@ -760,21 +760,25 @@ pub async fn watch_ready(
   let watcher = Watcher::read_file(settings, secrets.to_path_buf())?
     .ok_or_else(|| format!("{} names no model", settings.display()))?;
   let key = watcher.key(account)?;
-  let figures = measure(watcher, key, Timing::default()).await?;
+  let measured = measure(watcher, key, Timing::default()).await?;
+  let lines = measured.iter().flat_map(|(scene, figures)| said(scene, figures)).collect();
 
-  Ok((said(&figures), verdict(&figures)))
+  Ok((lines, verdict(&measured)))
 }
 
-fn said(figures: &Figures) -> Vec<String> {
+fn said(scene: &str, figures: &Figures) -> Vec<String> {
   let value = |value: Option<u64>| value.map_or_else(|| "not told".to_owned(), |value| value.to_string());
 
-  vec![
+  [
     format!("looks: {}", figures.looks),
     format!("waited in the model's line, ms: {}", value(figures.waited_ms)),
     format!("requests beside it on its node: {}", value(figures.beside)),
     format!("to the first words, ms: {}", value(figures.first_ms)),
+    format!("from the first words to the whole answer, ms: {}", value(figures.answer_ms)),
     format!("whole look, ms: {}", value(figures.total_ms)),
     format!("prompt tokens read already: {}", value(figures.cached_tokens)),
     format!("from a change to its news, ms: {}", value(figures.change_to_news_ms)),
   ]
+  .map(|line| format!("{scene}, {line}"))
+  .into()
 }

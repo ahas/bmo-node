@@ -54,6 +54,8 @@ pub struct WatchingFigures {
   pub beside: Option<u64>,
   /// From asking to the first words of the answer.
   pub first_ms: Option<u64>,
+  /// From the first words of the answer to the whole of it.
+  pub answer_ms: Option<u64>,
   /// From asking to the whole answer.
   pub total_ms: Option<u64>,
   /// The prompt's tokens the model server had read already.

@@ -2829,6 +2829,15 @@
       "WatchingFigures": {
         "description": "The medians of what the looks of a watching cost, in milliseconds but for `beside` and `cachedTokens`; a part\nnever told is absent.",
         "properties": {
+          "answerMs": {
+            "description": "From the first words of the answer to the whole of it.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "beside": {
             "description": "How many requests its model node ran beside it.",
             "format": "uint64",
@@ -2895,6 +2904,7 @@
           "waitedMs",
           "beside",
           "firstMs",
+          "answerMs",
           "totalMs",
           "cachedTokens",
           "changeToNewsMs"

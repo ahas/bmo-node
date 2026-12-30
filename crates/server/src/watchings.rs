@@ -53,6 +53,7 @@ fn figures(figures: Figures) -> Option<WatchingFigures> {
     waited_ms: figures.waited_ms,
     beside: figures.beside,
     first_ms: figures.first_ms,
+    answer_ms: figures.answer_ms,
     total_ms: figures.total_ms,
     cached_tokens: figures.cached_tokens,
     change_to_news_ms: figures.change_to_news_ms,

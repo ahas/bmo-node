@@ -67,6 +67,7 @@ pub struct Figures {
   pub waited_ms: Option<u64>,
   pub beside: Option<u64>,
   pub first_ms: Option<u64>,
+  pub answer_ms: Option<u64>,
   pub total_ms: Option<u64>,
   pub cached_tokens: Option<u64>,
   pub change_to_news_ms: Option<u64>,
@@ -98,6 +99,7 @@ struct Samples {
   waited: Sample,
   beside: Sample,
   first: Sample,
+  answer: Sample,
   total: Sample,
   cached: Sample,
   to_news: Sample,
@@ -288,6 +290,7 @@ impl Watched {
       waited_ms: samples.waited.median(),
       beside: samples.beside.median(),
       first_ms: samples.first.median(),
+      answer_ms: samples.answer.median(),
       total_ms: samples.total.median(),
       cached_tokens: samples.cached.median(),
       change_to_news_ms: samples.to_news.median(),
@@ -459,6 +462,7 @@ impl Watched {
     samples.waited.add(cost.waited_ms);
     samples.beside.add(cost.beside);
     samples.first.add(cost.first_ms);
+    samples.answer.add(cost.first_ms.map(|first| cost.total_ms.saturating_sub(first)));
     samples.total.add(Some(cost.total_ms));
     samples.cached.add(cost.cached_tokens);
 

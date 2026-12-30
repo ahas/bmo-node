@@ -227,7 +227,7 @@ async fn a_pc_changing_its_engine_is_opened_again_and_watched_on() {
 }
 
 #[tokio::test]
-async fn the_ready_check_times_twenty_looks_and_fails_a_model_too_slow() {
+async fn the_ready_check_times_twenty_looks_at_each_scene_and_fails_a_model_too_slow_on_either() {
   let model = Model::default();
   let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
   let base = format!("http://{}", listener.local_addr().unwrap());
@@ -244,17 +244,21 @@ async fn the_ready_check_times_twenty_looks_and_fails_a_model_too_slow() {
   let (lines, verdict) = node_server::cli::watch_ready(&settings, "4").await.unwrap();
 
   assert_eq!(verdict, Ok(()), "{lines:?}");
-  assert_eq!(model.asked(), 20);
-  assert!(
-    lines.contains(&"looks: 20".to_owned())
-      && lines.contains(&"requests beside it on its node: 3".to_owned())
-  );
+  assert_eq!(model.asked(), 40);
+
+  for scene in ["changing screen", "moving screen"] {
+    assert!(lines.contains(&format!("{scene}, looks: 20")), "{lines:?}");
+    assert!(lines.contains(&format!("{scene}, requests beside it on its node: 3")), "{lines:?}");
+  }
+
   assert!(node_server::cli::watch_ready(&settings, "../4").await.is_err());
 
-  let slow = Figures {
-    total_ms: Some(TOTAL_MS_MOST + 1),
+  let took = |total| Figures {
+    total_ms: Some(total),
     ..Figures::default()
   };
+  let (fast, slow) = (took(TOTAL_MS_MOST), took(TOTAL_MS_MOST + 1));
 
-  assert!(ready::verdict(&slow).is_err());
+  assert!(ready::verdict(&[("one", fast), ("other", slow)]).is_err());
+  assert!(ready::verdict(&[("one", slow), ("other", fast)]).is_err());
 }
