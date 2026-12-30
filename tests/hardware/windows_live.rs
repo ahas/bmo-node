@@ -128,8 +128,8 @@ fn free_port() -> u16 {
 
 /// How a run of `pwsh` is started and sent its beats: a Windows node's by the command its login is handed,
 /// the beats over the port it names, and a WSL run's by its script as it stands, the beats on its input.
-fn started(name: &str, script: &str) -> (Command, Option<u16>) {
-  if name == "native" {
+fn started(name: &str, script: &str, home: &Path) -> (Command, Option<u16>) {
+  let (mut run, port) = if name == "native" {
     let port = free_port();
     // The command runs as a shell takes it, which keeps its quoting under test.
     let command = powershell_command(script, Some(port)).replacen("powershell", "exec pwsh", 1);
@@ -147,7 +147,11 @@ fn started(name: &str, script: &str) -> (Command, Option<u16>) {
       &encoded_command(&packed_script(script)),
     ]);
     (run, None)
-  }
+  };
+
+  // `pwsh` keeps named locks under its home, where runs making a new one at once can break it.
+  run.env("HOME", home);
+  (run, port)
 }
 
 type Door = Arc<Mutex<Option<Box<dyn Write + Send>>>>;
@@ -159,16 +163,20 @@ struct Run {
   lines: Receiver<String>,
   door: Door,
   beating: Arc<AtomicBool>,
+  errors: Arc<Mutex<String>>,
+  /// Disconnected once the run's standard error has ended.
+  erred: Receiver<()>,
 }
 
 impl Run {
-  fn start(name: &str, script: &str) -> Self {
-    Self::held(name, script, true)
+  /// A run whose home is `home`: the folder its script's lock was named after.
+  fn start(name: &str, script: &str, home: &Path) -> Self {
+    Self::held(name, script, home, true)
   }
 
   /// A run whose beats' channel is opened only where `connected`.
-  fn held(name: &str, script: &str, connected: bool) -> Self {
-    let (mut command, port) = started(name, script);
+  fn held(name: &str, script: &str, home: &Path, connected: bool) -> Self {
+    let (mut command, port) = started(name, script, home);
     let mut child = command
       .stdin(if port.is_some() { Stdio::null() } else { Stdio::piped() })
       .stdout(Stdio::piped())
@@ -201,6 +209,21 @@ impl Run {
       }
     });
 
+    let mut err = BufReader::new(child.stderr.take().unwrap());
+    let errors = Arc::new(Mutex::new(String::new()));
+    let (ending, erred) = std::sync::mpsc::channel::<()>();
+    let kept = errors.clone();
+
+    std::thread::spawn(move || {
+      let _ending = ending;
+      let mut line = Vec::new();
+
+      while err.read_until(b'\n', &mut line).is_ok_and(|read| read > 0) {
+        kept.lock().unwrap().push_str(&String::from_utf8_lossy(&line));
+        line.clear();
+      }
+    });
+
     let (fed, beats) = (door.clone(), beating.clone());
 
     // The channel's lock is let go before each pause, so the test can close it.
@@ -221,20 +244,30 @@ impl Run {
       lines,
       door,
       beating,
+      errors,
+      erred,
     }
   }
 
   /// What the run said on its standard error, once it has ended.
-  fn said(&mut self) -> String {
-    let mut said = String::new();
+  fn said(&self) -> String {
+    // Nothing is ever sent: this returns once the reading of the errors has ended.
+    let _ = self.erred.recv();
 
-    self.child.stderr.take().unwrap().read_to_string(&mut said).unwrap();
-    said
+    self.errors.lock().unwrap().clone()
   }
 
-  /// The next line, none where the run's output ends or nothing comes in time.
+  /// The next line, none where the run's output ends or nothing comes in time, saying which.
   fn line(&self) -> Option<String> {
-    self.lines.recv_timeout(PATIENCE).ok()
+    match self.lines.recv_timeout(PATIENCE) {
+      Ok(line) => return Some(line),
+      Err(RecvTimeoutError::Disconnected) => eprintln!("the run ended early: {}", self.said()),
+      Err(RecvTimeoutError::Timeout) => {
+        eprintln!("the run said nothing for {PATIENCE:?}: {}", self.errors.lock().unwrap());
+      }
+    }
+
+    None
   }
 
   /// The next block ending with `end`.
@@ -287,7 +320,7 @@ fn a_windows_run_prints_its_first_block_at_once_and_every_second_though_a_query_
     for (name, script, end) in &roads {
       scope.spawn(move || {
         let dir = tempfile::tempdir().unwrap();
-        let run = Run::start(name, &stood(script, dir.path(), dir.path()));
+        let run = Run::start(name, &stood(script, dir.path(), dir.path()), dir.path());
         // The first block, three readings before the system is asked again, and the readings after.
         let count = 1 + 3 + AFTER_THE_HANG;
         let found: Vec<String> = std::iter::from_fn(|| run.block(end)).take(count).collect();
@@ -329,7 +362,7 @@ fn a_windows_run_ends_once_its_beats_stop_though_their_channel_stays_open() {
 
         assert!(script.contains(wait), "{name}");
 
-        let mut run = Run::start(name, &script.replace(wait, &wait.replace("20000", "2000")));
+        let mut run = Run::start(name, &script.replace(wait, &wait.replace("20000", "2000")), dir.path());
 
         // Thirty readings take longer than the watch waits for a beat.
         for _ in 0..30 {
@@ -355,7 +388,7 @@ fn a_windows_run_ends_once_its_channel_closes_though_its_readings_are_stuck() {
           "while ($true) {",
           "while ($true) { $out.Write(\"stuck$nl\"); $out.Flush(); Start-Sleep -Seconds 600",
         );
-        let mut run = Run::start(name, &script);
+        let mut run = Run::start(name, &script, dir.path());
 
         assert!(std::iter::from_fn(|| run.line()).any(|line| line == "stuck"), "{name}");
         assert!(run.door.lock().unwrap().take().is_some(), "{name}");
@@ -373,7 +406,8 @@ fn a_windows_node_s_run_nobody_connects_to_ends_and_says_why() {
 
   assert!(script.contains("$came.Wait(20000)"));
 
-  let mut run = Run::held(name, &script.replace("$came.Wait(20000)", "$came.Wait(2000)"), false);
+  let mut run =
+    Run::held(name, &script.replace("$came.Wait(20000)", "$came.Wait(2000)"), dir.path(), false);
 
   assert!(run.ends());
   assert!(run.said().contains("beats did not reach"));
@@ -404,7 +438,7 @@ fn a_windows_run_reads_its_volumes_free_space_without_asking_for_its_disks_again
 
         assert!(script.contains(real));
 
-        let run = Run::start(name, &script.replace(real, &drive));
+        let run = Run::start(name, &script.replace(real, &drive), dir.path());
         let mut readings = std::iter::from_fn(|| run.block(end)).take(100);
         let free = |bytes| format!("vol\t0\tC:\tNTFS\t1000\t{bytes}\n");
 
@@ -451,7 +485,7 @@ fn a_windows_run_reads_every_time_though_the_drives_never_answer_and_ends_with_i
         let dir = tempfile::tempdir().unwrap();
         let asked = dir.path().join("sensors");
         let script = asking(&stood(script, dir.path(), dir.path()), "sensors", &hanging(&asked));
-        let mut run = Run::start(name, &script);
+        let mut run = Run::start(name, &script, dir.path());
 
         for _ in 0..20 {
           let reading = run.block(end).unwrap_or_else(|| panic!("{name}: the readings stopped"));
@@ -486,7 +520,7 @@ fn a_drive_that_does_not_answer_is_left_alone_by_later_runs_until_the_drive_lett
         std::fs::write(&letters, "C:\n").unwrap();
 
         let stood = resting_soon(stood(script, dir.path(), dir.path()));
-        let first = Run::start(name, &asking(&stood, "sensors", &hanging(&sensors)));
+        let first = Run::start(name, &asking(&stood, "sensors", &hanging(&sensors)), dir.path());
 
         assert!(
           std::iter::from_fn(|| first.block(end)).take(200).any(|_| note.exists()),
@@ -501,7 +535,7 @@ fn a_drive_that_does_not_answer_is_left_alone_by_later_runs_until_the_drive_lett
         assert!(next.contains(waits));
 
         let next = asking(&next, "storage", &hanging(&storage)).replace(waits, "100 - $waited");
-        let next = Run::start(name, &next);
+        let next = Run::start(name, &next, dir.path());
 
         for _ in 0..10 {
           assert!(next.block(end).is_some(), "{name}");
@@ -524,16 +558,16 @@ fn only_one_run_reads_a_computer_and_the_next_takes_over_once_it_is_gone() {
   let [(_, native, native_end), (_, wsl, wsl_end)] = roads();
   let lock = tempfile::tempdir().unwrap();
   let dirs = [(); 3].map(|()| tempfile::tempdir().unwrap());
-  let first = Run::start("wsl", &stood(&wsl, dirs[0].path(), lock.path()));
+  let first = Run::start("wsl", &stood(&wsl, dirs[0].path(), lock.path()), lock.path());
 
   assert!(first.block(wsl_end).is_some() && first.block(wsl_end).is_some());
 
-  let second = Run::start("native", &stood(&native, dirs[1].path(), lock.path()));
+  let second = Run::start("native", &stood(&native, dirs[1].path(), lock.path()), lock.path());
 
   assert!(second.block(native_end).is_some());
 
   let hasty = stood(&native, dirs[2].path(), lock.path()).replace("-lt 30", "-lt 1");
-  let mut third = Run::start("native", &hasty);
+  let mut third = Run::start("native", &hasty, lock.path());
 
   assert!(third.block(native_end).is_some());
   assert_eq!(third.block(native_end), None);
