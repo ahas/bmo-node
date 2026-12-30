@@ -51,17 +51,18 @@ fn a_bearer_is_matched_whole() {
   assert!(!bearer_matches(None, &key));
 }
 
-// The median time of matching a bearer of the key's length against the key, many times over.
-fn median_match(bearer: &[u8], key: &str) -> Duration {
-  let mut times: Vec<Duration> = (0..15)
-    .map(|_| {
-      let started = Instant::now();
-      std::hint::black_box(bearer_matches(Some(std::hint::black_box(bearer)), key));
-      started.elapsed()
-    })
-    .collect();
-  times.sort();
-  times[times.len() / 2]
+// The fastest of many tries of matching each of two bearers against the key, the two taken in turn: load only
+// adds time, so it falls on both alike and leaves the fastest.
+fn fastest_matches(first: &[u8], second: &[u8], key: &str) -> (Duration, Duration) {
+  let time = |bearer: &[u8]| {
+    let started = Instant::now();
+    std::hint::black_box(bearer_matches(Some(std::hint::black_box(bearer)), key));
+    started.elapsed()
+  };
+
+  (0..50).fold((Duration::MAX, Duration::MAX), |(one, other), _| {
+    (one.min(time(first)), other.min(time(second)))
+  })
 }
 
 #[test]
@@ -73,7 +74,7 @@ fn a_bearer_wrong_from_its_first_byte_takes_as_long_as_one_wrong_only_at_its_las
   let mut late = early.clone();
   early["Bearer ".len()] = b'x';
   *late.last_mut().unwrap() = b'x';
-  let (early, late) = (median_match(&early, &key), median_match(&late, &key));
+  let (early, late) = fastest_matches(&early, &late, &key);
   let ratio = early.as_secs_f64() / late.as_secs_f64();
   assert!(
     (0.5..2.0).contains(&ratio),
