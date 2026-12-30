@@ -298,18 +298,29 @@ hands each piece of news over once. It is held in the service's memory, one for 
   lends its mouse to nobody. Each picture is acknowledged as it comes and every three seconds after. A PC whose
   control engine is being replaced is opened again, three times running at most.
 - **The model** is the one `env/pc-live.toml` of the data root names (`docs/tools.md`, 「Watching the screen」), asked
-  under the account's key, one request at a time and only once a new picture has come. With no file or no model
+  under the account's key, one request at a time and only where the screen has changed. With no file or no model
   nothing is watched. Each request carries `x-bmo-watch`.
-- **It is asked in one conversation,** an instruction that stays as it is, then each picture and its answer, so the
-  model server reads only the new picture. After ten pictures it starts over from the last picture and the screen
-  as it stands.
+- **The changes are found before the model is asked,** in cells of 16 pixels, each new picture against the one
+  last answered about:
+  - a cell has changed where it differs in more than the light on it;
+  - a cell that goes back and forth between two looks within 10 seconds blinks, and shows as it was answered about;
+  - a cell that keeps turning within 10 seconds moves, and is asked about only where nothing else changed;
+  - a change of brightness alone is asked about once, 10 seconds or more after the look before.
+- **A request shows one of three things,** each after the instruction that stays as it is:
+  - the changed parts, two at most, each before and now with its place, beside the whole screen small, with
+    nothing said before them;
+  - the whole screen, where the parts would be more than a quarter of it. These requests alone go on in one
+    conversation, so the model server reads only the new picture; it starts over from the last picture answered
+    about after six pictures or a request of another kind;
+  - the whole screen small, before and now, where only the light moved, with nothing said before it.
 - **The news** is `PC:`, `Last seen:` with the seconds since, `Now:` where how the screen stands is new, and
   `Changes:`, one line each with the time of the picture that showed it, the oldest first. The first answer is how
-  the screen stands and no change; change lines in the same words as the answer just before are not told again. At
-  most 40 changes are held untold, the oldest left out. An answer the length limit cuts counts without its
+  the screen stands and no change; the line that starts `now:` and every line after it say how the screen stands;
+  change lines in the same words as the answer just before are not told again. At most 40 changes are held untold, the oldest left out. An answer the length limit cuts counts without its
   unfinished line.
 - **`figures`** are the medians of the latest looks: `waitedMs` and `beside`, the model gateway's line and the
-  requests on the model node beside it, `firstMs`, `totalMs`, `cachedTokens`, the prompt the model server had
+  requests on the model node beside it, `firstMs`, to the first words of the answer, `answerMs`, from those to the
+  whole answer, `totalMs`, `cachedTokens`, the prompt the model server had
   read already, and `changeToNewsMs`, from a changed picture to its news handed over.
 
 No length of time ends a watching. It ends, and its news says why, at:
@@ -647,9 +658,11 @@ token each callee is configured with (`docs/tools.md`, 「Who may run a command 
   folder (「Settings an earlier install wrote」);
 - `hardware-setup [<node>…]`: the Windows sensor setup (`docs/hardware.md`, 「The Windows side」);
 - `watch-ready --settings <file> --account <id>`: the check made before watching is switched on, which needs no
-  configuration. The model the settings name, as `env/pc-live.toml` does, is asked about 20 drawn screens under
-  the account's key, a `key_file` standing beside the settings file, and the medians of the looks are printed as
-  the `figures` of 「Watchings」. It ends 1 where the whole look's median is over 1,200 ms, or no look was made;
+  configuration. The model the settings name, as `env/pc-live.toml` does, is asked about two drawn scenes of 20
+  screens each, one that changes at every screen and one whose surroundings keep moving, under the account's key, a
+  `key_file` standing beside the settings file. The medians of each scene's looks are printed under its name as the
+  `figures` of 「Watchings」. It ends 1 where the whole look's median of either scene is over 1,200 ms, or no look
+  was made;
 - `mcp`: the harness plugin's MCP server on standard input and output, calling the service at `--url`
   with the token `--token` or the `BMO_NODE_TOKEN` environment variable gives; with `--config <file>` and
   neither, the address and the token that configuration names.

@@ -301,7 +301,8 @@
 
 **The standing watching** is the node service's (`docs/api.md`, 「Watchings」). A call that does not end in `done`
 and is answered with a chosen window opens it, or says the PC is in use; a call with `done` closes it, however the
-PC took the actions, and its answer carries the news not yet told under `news`.
+PC took the actions, and its answer carries the news not yet told under `news`. It finds what changed in the
+pictures itself and asks the model about that (`docs/api.md`, 「Watchings」).
 
 - **`bmo/pc_news`** hands the news of the caller's watchings, `{watching, text}`, each piece once; with `next` it
   answers at the next news. No line shows it by name: agency's hooks call it under the session's record. The tool
@@ -325,7 +326,7 @@ the call ends, however it ends.
   model nothing is watched. The pictures are kept in the tool's memory alone. Before a deployment switches
   watching on, `bmo-node watch-ready` times the named model on drawn screens (`docs/api.md`, 「The command」), and
   two measurements that are run by hand hold the model to its work on drawn screens, `tests/pc/live.rs` for the
-  goals and `tests/pc/news.rs` for the news.
+  goals and `tests/pc/news.rs` for the news of a still, a swaying and a moving screen.
 - **A look** is one at a time, in one conversation: the orders' grammar, the goal and the windows stand first and
   never change, and each look adds the screen with the mouse, the window in front and what came of the last 6
   orders. One is made when the screen changes, an order ends or 3 seconds pass quietly, 0.4 seconds apart at least.
