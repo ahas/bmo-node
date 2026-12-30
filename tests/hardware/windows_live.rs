@@ -598,17 +598,18 @@ fn a_run_stops_the_probes_earlier_readers_left_and_nothing_else() {
     encoded_command(&packed_script(&wsl_side()))
   );
   let other = |script: &str| format!("powershell.exe -EncodedCommand {}", encoded_command(script));
+  // Numbers above any a real process takes, so the run's own never stands among them.
   let listed = serde_json::json!([
-    { "id": 1, "parent": 0, "age": -100, "command": packed },
-    { "id": 101, "parent": 0, "age": -50, "command": format!("powershell.exe -c \"{packed}\"") },
-    { "id": 102, "parent": 0, "age": -50, "command": plain },
-    { "id": 103, "parent": 0, "age": 10, "command": packed },
-    { "id": 104, "parent": 0, "age": -50, "command": other("Test-Path LibreHardwareMonitorLib.dll") },
-    { "id": 105, "parent": 0, "age": -50, "command": "powershell.exe -File setup.ps1" },
-    { "id": 106, "parent": 0, "age": -50, "command": null },
-    { "id": 107, "parent": 0, "age": -50, "command": packed },
-    { "id": 108, "parent": 0, "age": -50, "command": hub },
-    { "id": 109, "parent": 0, "age": -50, "command": "powershell.exe -c \"Select-String '@@win|LibreHardwareMonitorLib.dll' probe.ps1\"" },
+    { "id": 10_000_001, "parent": 0, "age": -100, "command": packed },
+    { "id": 10_000_101, "parent": 0, "age": -50, "command": format!("powershell.exe -c \"{packed}\"") },
+    { "id": 10_000_102, "parent": 0, "age": -50, "command": plain },
+    { "id": 10_000_103, "parent": 0, "age": 10, "command": packed },
+    { "id": 10_000_104, "parent": 0, "age": -50, "command": other("Test-Path LibreHardwareMonitorLib.dll") },
+    { "id": 10_000_105, "parent": 0, "age": -50, "command": "powershell.exe -File setup.ps1" },
+    { "id": 10_000_106, "parent": 0, "age": -50, "command": null },
+    { "id": 10_000_107, "parent": 0, "age": -50, "command": packed },
+    { "id": 10_000_108, "parent": 0, "age": -50, "command": hub },
+    { "id": 10_000_109, "parent": 0, "age": -50, "command": "powershell.exe -c \"Select-String '@@win|LibreHardwareMonitorLib.dll' probe.ps1\"" },
   ]);
 
   let asked = Regex::new(r"(?s)\$leftovers = NewAsking @'\n(.*?)\n'@\n").unwrap();
@@ -623,7 +624,7 @@ fn a_run_stops_the_probes_earlier_readers_left_and_nothing_else() {
       "$now = Get-Date\n\
        $listed = Get-Content -Raw '{list}' | ConvertFrom-Json\n\
        function Get-CimInstance {{\n\
-       [pscustomobject]@{{ ProcessId = $PID; ParentProcessId = 1; CreationDate = $now; CommandLine = $listed[0].command }}\n\
+       [pscustomobject]@{{ ProcessId = $PID; ParentProcessId = $listed[0].id; CreationDate = $now; CommandLine = $listed[0].command }}\n\
        foreach ($p in $listed) {{ [pscustomobject]@{{ ProcessId = $p.id; ParentProcessId = $p.parent; CreationDate = $now.AddSeconds($p.age); CommandLine = $p.command }} }}\n\
        }}\n\
        function Stop-Process {{ param($Id, [switch]$Force) Add-Content '{stopped}' $Id }}\n",
@@ -640,6 +641,10 @@ fn a_run_stops_the_probes_earlier_readers_left_and_nothing_else() {
       .status();
 
     assert!(run.unwrap().success(), "{name}");
-    assert_eq!(std::fs::read_to_string(&stopped).unwrap(), "101\n102\n107\n108\n", "{name}");
+    assert_eq!(
+      std::fs::read_to_string(&stopped).unwrap(),
+      "10000101\n10000102\n10000107\n10000108\n",
+      "{name}"
+    );
   }
 }
