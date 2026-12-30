@@ -39,7 +39,7 @@ bmo-app-attach = { path = "../../base/app-sdk/crates/attach" }
 bmo-app-client = { path = "../../base/app-sdk/crates/client" }
 bmo-app-mcp = { path = "../../base/app-sdk/crates/mcp", features = ["client"] }
 bmo-app-openapi = { path = "../../base/app-sdk/crates/openapi" }
-# The road checks the tests share.
+# The road checks and the held ports the tests share.
 bmo-app-testing = { path = "../../base/app-sdk/crates/testing" }
 # The base library the road between units of one machine is taken by: the socket beside a port.
 bmo-app-transport = { path = "../../base/app-sdk/crates/transport" }

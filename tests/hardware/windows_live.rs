@@ -4,17 +4,18 @@
 //! without its reader's beats, one run at a time reads a computer, and a run stops what earlier readers left.
 
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{Ipv4Addr, TcpListener, TcpStream};
+use std::net::{Ipv4Addr, TcpStream};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use bmo_app_testing::HeldPort;
 use hardware::live::live_script;
 use hardware::roads::Source;
 use node_check::powershell::{encoded_command, packed_script, powershell_command};
@@ -115,15 +116,9 @@ fn roads() -> [(&'static str, String, &'static str); 2] {
   ]
 }
 
-/// A port nothing listens on just now, below the range the system hands other tests theirs from, since the run
-/// listens on it only once it has started.
+/// A port held for the test, which the run listens on once it has started.
 fn free_port() -> u16 {
-  static NEXT: AtomicU16 = AtomicU16::new(0);
-  let first = 20_000 + (std::process::id() % 100) as u16 * 100;
-
-  std::iter::repeat_with(|| first + NEXT.fetch_add(1, Ordering::Relaxed))
-    .find(|port| TcpListener::bind((Ipv4Addr::LOCALHOST, *port)).is_ok())
-    .unwrap()
+  HeldPort::take().number
 }
 
 /// How a run of `pwsh` is started and sent its beats: a Windows node's by the command its login is handed,

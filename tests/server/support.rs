@@ -18,6 +18,7 @@ use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
+use bmo_app_testing::HeldPort;
 use hardware::live::Road;
 use hardware::roads::StreamEnd;
 use node_server::Service;
@@ -180,8 +181,9 @@ impl Stand {
     fake_proc(&service.proc_root, 74.0, 24, 2_097_152, 25.0, 0);
 
     let service = Arc::new(service);
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
+    let held = HeldPort::take();
+    let listener = tokio::net::TcpListener::bind(held.address()).await.unwrap();
+    let base = held.url();
     let (stop, stopped) = oneshot::channel::<()>();
     let served = tokio::spawn(stop::serve(
       listener,

@@ -23,6 +23,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use bmo_app_testing::HeldPort;
 use bmo_node_client::NodeClient;
 use bmo_node_client::nodes::{LoginShell, NodeKind, Target};
 use node_check::Machine;
@@ -425,8 +426,8 @@ pub struct HeldHub {
 }
 
 pub async fn held_hub(frames: String) -> HeldHub {
-  let listener = tokio::net::TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))).await.unwrap();
-  let addr = listener.local_addr().unwrap();
+  let addr = HeldPort::take().address();
+  let listener = tokio::net::TcpListener::bind(addr).await.unwrap();
   let (said, streaming) = oneshot::channel();
   let (stop, stopped) = oneshot::channel::<()>();
 
@@ -513,21 +514,6 @@ pub struct Stood {
   _home: tempfile::TempDir,
 }
 
-/// A listener at `addr`. A port named again after its stand-in stopped may be held a moment by another socket of
-/// the suite running beside it, so its bind is tried until the port comes free, for two seconds at most.
-async fn bind(addr: SocketAddr) -> tokio::net::TcpListener {
-  for _ in 0..100 {
-    match tokio::net::TcpListener::bind(addr).await {
-      Err(why) if why.kind() == std::io::ErrorKind::AddrInUse && addr.port() != 0 => {
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-      }
-      bound => return bound.unwrap(),
-    }
-  }
-
-  panic!("{addr} stayed held by another socket");
-}
-
 async fn senders(State(world): State<World>, Path(account): Path<String>) -> Response {
   let senders = world.senders.lock().unwrap().get(&account).cloned().unwrap_or_default();
 
@@ -557,7 +543,7 @@ pub async fn serve_at(world: &World, addr: SocketAddr) -> (SocketAddr, JoinHandl
     .route("/questions/{id}/replies", get(replies))
     .with_state(world.clone())
     .merge(world.watchings.routes());
-  let listener = bind(addr).await;
+  let listener = tokio::net::TcpListener::bind(addr).await.unwrap();
   let addr = listener.local_addr().unwrap();
 
   (addr, tokio::spawn(async move { axum::serve(listener, app).await.unwrap() }))

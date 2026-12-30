@@ -4,8 +4,7 @@
 //! nobody through, and started again lets the node's owners through once more. Each call
 //! is a fresh process of the tool's, so nothing of a stopped peer is held from one call to the next.
 
-use std::net::SocketAddr;
-
+use bmo_app_testing::HeldPort;
 use bmo_node_client::nodes::LoginShell;
 use node_exec_tool::answer;
 use node_exec_tool::caller::{Agency, judge};
@@ -63,7 +62,7 @@ async fn a_hub_stopped_in_the_middle_of_a_command_and_started_again_runs_the_nex
 #[tokio::test]
 async fn agency_stopped_lets_nobody_through_and_started_again_lets_every_owner_in() {
   let stood = co_owned().await;
-  let (addr, agency) = serve_at(&stood.world, SocketAddr::from(([127, 0, 0, 1], 0))).await;
+  let (addr, agency) = serve_at(&stood.world, HeldPort::take().address()).await;
   let url = format!("http://{addr}");
   let owners = stood.ground.owners.as_ref();
   let callers = [session("pc-agent", &[]), session("house", &[])];

@@ -10,6 +10,7 @@ use axum::Router;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
 use axum::routing::get;
+use bmo_app_testing::HeldPort;
 use node_check::hub;
 use node_check::pass::{Checked, check_node, check_nodes};
 use node_check::rows::{Hub, NodeRow};
@@ -255,11 +256,7 @@ async fn a_refused_token_a_silent_hub_and_an_unreadable_token_file_each_say_so_n
   scratch.token_file("JAKE_CONTROL_TOKEN=wrong\n");
   let refused = met(&machine, &node).await;
 
-  let silent_url = {
-    let held = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-
-    format!("http://{}", held.local_addr().unwrap())
-  };
+  let silent_url = HeldPort::take().url();
   scratch.token_file(&format!("JAKE_CONTROL_TOKEN={TOKEN}\n"));
   let silent = met(&machine, &hub_row("agent-a", &silent_url, "agent_a")).await;
 

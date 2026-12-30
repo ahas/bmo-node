@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
+use bmo_app_testing::HeldPort;
 use policy::node_states::NodeState;
 use serde_json::{Value, json};
 use store::Store;
@@ -39,8 +40,8 @@ impl Place {
     let dir = tempfile::tempdir().unwrap();
     let bin = dir.path().join("bin");
     let ssh = bin.join("ssh");
-    // A port free now, taken again by each run of the service.
-    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    // A port held for the test, opened by each run of the service.
+    let port = HeldPort::take().number;
     let config = dir.path().join("node.toml");
 
     std::fs::create_dir(&bin).unwrap();
