@@ -7,6 +7,8 @@ name = "bmo-node"
 # The Cargo workspace's crates, the root package's test groups among them; and bun, whose project stands in
 # `packages/node-client`, beside its own lockfile.
 languages = ["cargo", "bun"]
+# The tests of the PowerShell scripts run them in pwsh.
+programs = ["pwsh"]
 
 [tools]
 # The hosted tool, checked by the command its tool.toml names (docs/tools.md).
