@@ -103,11 +103,8 @@ fn luma([red, green, blue]: [f32; 3]) -> f32 {
 }
 
 fn pixels(picture: &RgbImage, cell: Rect) -> impl Iterator<Item = [f32; 3]> {
-  rows(cell).flat_map(move |y| {
-    row(picture, cell, y)
-      .chunks_exact(3)
-      .map(|part| [part[0], part[1], part[2]].map(f32::from))
-  })
+  rows(cell)
+    .flat_map(move |y| row(picture, cell, y).as_chunks::<3>().0.iter().map(|pixel| pixel.map(f32::from)))
 }
 
 fn mean(picture: &RgbImage, cell: Rect) -> [f32; 3] {
