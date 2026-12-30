@@ -304,7 +304,8 @@ hands each piece of news over once. It is held in the service's memory, one for 
   last answered about:
   - a cell has changed where it differs in more than the light on it;
   - a cell that goes back and forth between two looks within 10 seconds blinks, and shows as it was answered about;
-  - a cell that keeps turning within 10 seconds moves, and is asked about only where nothing else changed;
+  - a cell that keeps turning within 10 seconds moves, and is asked about only where nothing else changed; where
+    something else did, a moving cell outside the parts shown waits for a later look;
   - a change of brightness alone is asked about once, 10 seconds or more after the look before.
 - **A request shows one of three things,** each after the instruction that stays as it is:
   - the changed parts, two at most, each before and now with its place, beside the whole screen small, with
@@ -659,7 +660,8 @@ token each callee is configured with (`docs/tools.md`, 「Who may run a command 
 - `hardware-setup [<node>…]`: the Windows sensor setup (`docs/hardware.md`, 「The Windows side」);
 - `watch-ready --settings <file> --account <id>`: the check made before watching is switched on, which needs no
   configuration. The model the settings name, as `env/pc-live.toml` does, is asked about two drawn scenes of 20
-  screens each, one that changes at every screen and one whose surroundings keep moving, under the account's key, a
+  screens each, one that changes at every screen and one whose surroundings keep moving, each screen sent once
+  nothing of the one before waits to be asked about, under the account's key, a
   `key_file` standing beside the settings file. The medians of each scene's looks are printed under its name as the
   `figures` of 「Watchings」. It ends 1 where the whole look's median of either scene is over 1,200 ms, or no look
   was made;

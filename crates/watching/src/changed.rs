@@ -81,6 +81,13 @@ impl Cells {
     })
   }
 
+  /// These cells but for those a part of `parts` shows.
+  pub fn outside(&self, parts: &[Rect]) -> Self {
+    Self::by(self.size, |index| {
+      self.marked[index] && !parts.iter().any(|&part| overlap(part, rect(self.size, index)))
+    })
+  }
+
   fn rects(&self) -> impl Iterator<Item = Rect> {
     (0..self.marked.len())
       .filter(|index| self.marked[*index])

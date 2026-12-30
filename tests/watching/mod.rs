@@ -254,7 +254,8 @@ async fn a_pc_changing_its_engine_is_opened_again_and_watched_on() {
 }
 
 #[tokio::test]
-async fn the_ready_check_times_twenty_looks_at_each_scene_and_fails_a_model_too_slow_on_either() {
+async fn the_ready_check_times_the_looks_at_twenty_screens_of_each_scene_and_fails_a_model_too_slow_on_either()
+ {
   let model = Model::default();
   let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
   let base = format!("http://{}", listener.local_addr().unwrap());
@@ -271,12 +272,18 @@ async fn the_ready_check_times_twenty_looks_at_each_scene_and_fails_a_model_too_
   let (lines, verdict) = node_server::cli::watch_ready(&settings, "4").await.unwrap();
 
   assert_eq!(verdict, Ok(()), "{lines:?}");
-  assert_eq!(model.asked(), 40);
+  let looks = |scene: &str| -> usize {
+    let head = format!("{scene}, looks: ");
 
-  for scene in ["changing screen", "moving screen"] {
-    assert!(lines.contains(&format!("{scene}, looks: 20")), "{lines:?}");
     assert!(lines.contains(&format!("{scene}, requests beside it on its node: 3")), "{lines:?}");
-  }
+    lines.iter().find_map(|line| line.strip_prefix(&head)?.parse().ok()).unwrap()
+  };
+  let (changing, moving) = (looks("changing screen"), looks("moving screen"));
+
+  // A moving screen is looked at once more where a look left what kept moving for later.
+  assert_eq!(changing, 20, "{lines:?}");
+  assert!((21..=40).contains(&moving), "{lines:?}");
+  assert_eq!(model.asked(), changing + moving);
 
   assert!(node_server::cli::watch_ready(&settings, "../4").await.is_err());
 
@@ -399,7 +406,7 @@ async fn a_change_whose_look_failed_is_asked_about_again() {
 }
 
 #[tokio::test]
-async fn where_something_still_changed_it_is_asked_about_before_what_keeps_moving() {
+async fn where_something_still_changed_it_is_asked_about_first_and_what_keeps_moving_after_it() {
   let model = Model::default();
   let (watched, mut carrier, _home) = settled(&model, timing()).await;
   let moving = [32, 32, 96, 96];
@@ -411,15 +418,19 @@ async fn where_something_still_changed_it_is_asked_about_before_what_keeps_movin
 
   pictured_by(&mut carrier, 7, &desk(&[(moving, 200), (BOX, 250)])).await;
   drop(held);
-  until("the change asked about", || model.asked() == 2).await;
+  until("both changes asked about", || model.asked() == 3).await;
 
-  let (words, ..) = request(&model, 1);
-  let places: Vec<&String> = words.iter().filter(|words| words.starts_with("At x ")).collect();
+  // Where each place a request shows starts, in thousandths from the left.
+  let lefts = |number| -> Vec<u32> {
+    let (words, ..) = request(&model, number);
+
+    words
+      .iter()
+      .filter_map(|words| words.strip_prefix("At x ")?.split('-').next()?.parse().ok())
+      .collect()
+  };
 
   // The box stands in the right half, what moves in the left.
-  assert_eq!(places.len(), 1, "{words:?}");
-  assert!(
-    places[0]["At x ".len()..].split('-').next().unwrap().parse::<u32>().unwrap() > 500,
-    "{words:?}"
-  );
+  assert!(matches!(lefts(1)[..], [left] if left > 500), "{:?}", lefts(1));
+  assert!(matches!(lefts(2)[..], [left] if left < 500), "{:?}", lefts(2));
 }

@@ -16,7 +16,7 @@ use tokio::time::{Instant, MissedTickBehavior, interval, sleep_until};
 use tokio_util::sync::CancellationToken;
 
 use crate::canvas::{self, Canvas, Patch};
-use crate::changed::{self, Memory, Rect};
+use crate::changed::{self, Cells, Memory, Rect};
 use crate::conversation::{Conversation, Piece, TOLD, light_asked, pieces_asked, turn, whole_turn};
 use crate::millis;
 use crate::news::{News, Taken, Told};
@@ -229,10 +229,11 @@ impl Judged {
     shown
   }
 
-  /// What is to be asked of `picture`, and the picture as it is to be shown; none where nothing is.
-  fn due(&self, picture: &RgbImage, light: Duration) -> Option<(RgbImage, Due)> {
+  /// What is to be asked of `picture`, the picture as it is to be shown, and the changed cells the look leaves for a
+  /// later one; none where nothing is to be asked.
+  fn due(&self, picture: &RgbImage, light: Duration) -> Option<(RgbImage, Due, Option<Cells>)> {
     let Some(judged) = &self.picture else {
-      return Some((picture.clone(), Due::First));
+      return Some((picture.clone(), Due::First, None));
     };
     let shown = self.shown(picture, judged);
     let differs = changed::between(judged, &shown);
@@ -241,7 +242,7 @@ impl Judged {
       Some(memory) => differs.without(&memory.moving(Instant::now().into_std())),
       None => differs.clone(),
     };
-    let marks = if settled.any() { settled } else { differs };
+    let marks = if settled.any() { settled } else { differs.clone() };
     let due = if marks.any() {
       changed::parts(&marks).map_or(Due::Whole, Due::Parts)
     } else if self.asked.elapsed() >= light && changed::lit(judged, &shown) {
@@ -250,7 +251,12 @@ impl Judged {
       return None;
     };
 
-    Some((shown, due))
+    let later = match &due {
+      Due::Parts(parts) => Some(differs.without(&marks).outside(parts)),
+      _ => None,
+    };
+
+    Some((shown, due, later))
   }
 
   /// The request that asks what is `due` of `picture`, and the turn to keep with its answer.
@@ -418,6 +424,11 @@ impl Watched {
     self.moved.subscribe()
   }
 
+  /// Whether no look is under way and nothing of the newest picture waits to be asked about.
+  pub(crate) fn current(&self) -> bool {
+    self.state().current
+  }
+
   /// The news not told yet of the PC `pc`, told now, and whether the watching has ended: read together, so the
   /// word of the end is told with the answer that says so.
   pub fn take(&self, pc: &str) -> (Option<String>, Option<String>) {
@@ -526,7 +537,7 @@ impl Watched {
 
       if asking.is_none() {
         match canvas.picture().and_then(|picture| judged.due(picture, timing.light)) {
-          Some((picture, due)) => {
+          Some((mut picture, due, later)) => {
             pending = true;
 
             if !held && after <= Instant::now() {
@@ -534,6 +545,11 @@ impl Watched {
               let question = judged.question(&picture, &due, &state);
 
               if let Some((messages, turn)) = question {
+                // What the look was not asked about is judged as it stood, so a later look asks about it.
+                if let (Some(later), Some(stood)) = (&later, &judged.picture) {
+                  changed::cover(&mut picture, stood, later);
+                }
+
                 asked = Some(Asked {
                   picture,
                   turn,

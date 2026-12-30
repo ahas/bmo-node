@@ -52,8 +52,8 @@ fn frame(number: usize, picture: &RgbImage) -> Result<String, String> {
   ))
 }
 
-/// The figures of 20 looks at each drawn scene under its name: a screen one change past the one before at each
-/// look, and a moving screen that changes its window at every fifth.
+/// The figures of the looks at 20 screens of each drawn scene under its name: a screen one change past the one
+/// before each time, and a moving screen that changes its window at every fifth.
 pub async fn measure(
   watcher: Watcher,
   key: String,
@@ -91,7 +91,10 @@ async fn timed(
   for number in 1..=CHANGES {
     let _ = carrier.heard.send(Ok(frame(number, &drawn(number))?));
 
-    while watched.figures().looks < number as u64 {
+    let looked = watched.figures().looks;
+
+    // What a look leaves for later is asked about before the next screen comes.
+    while watched.figures().looks == looked || !watched.current() {
       if let Some(why) = watched.ended() {
         return Err(why);
       }
