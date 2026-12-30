@@ -7,9 +7,9 @@ use std::time::{Duration, Instant};
 use axum::Router;
 use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket};
-use axum::http::{HeaderMap, header};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::IntoResponse;
-use axum::routing::post;
+use axum::routing::{get, post};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use image::codecs::jpeg::JpegEncoder;
@@ -17,16 +17,18 @@ use image::{Rgb, RgbImage};
 use pc_tool::Answer;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
-use watching::watcher::{Pace, Watcher};
+use watching::watcher::{ADDRESS, MODEL, Pace, Watcher};
 
 use super::desk::{self, Measured, Task};
 use super::{Hub, Stage, Stream, answering};
 use crate::support::ssh::PATIENCE;
-use crate::support::watch::until;
+use crate::support::watch::{Model, until};
 
 /// What the stand-in model and the stand-in PC tell each other.
 #[derive(Default)]
 pub struct Screen {
+  /// The code the gateway refuses the agent with.
+  refused: Option<&'static str>,
   /// The key and body of each look.
   asked: Mutex<Vec<(String, Value)>>,
   /// One answer of two strokes.
@@ -115,6 +117,16 @@ fn first_answer() -> Value {
   json!({ "ok": true, "did": 1, "windows": [], "window": { "id": "w1" }, "took": { "windows": 2 } })
 }
 
+/// Whether the agent would answer, as the gateway tells it.
+async fn standing(State(screen): State<Arc<Screen>>) -> axum::response::Response {
+  let Some(code) = screen.refused else {
+    return axum::Json(json!({ "object": "model" })).into_response();
+  };
+  let error = json!({ "error": { "message": format!("the agent rests: {code}."), "code": code } });
+
+  (StatusCode::CONFLICT, axum::Json(error)).into_response()
+}
+
 async fn completions(
   State(screen): State<Arc<Screen>>,
   headers: HeaderMap,
@@ -190,25 +202,13 @@ pub async fn watched(hub: Hub, mut socket: WebSocket, screen: Arc<Screen>) {
   }
 }
 
-/// The settings of a deployment that watches with a model at `address`, with the key of account 4 where `keyed`.
+/// The watching agent of the gateway at `address`, under its key of `home` where `keyed`.
 fn watcher(home: &std::path::Path, address: &str, keyed: bool) -> Watcher {
-  let env = home.join("env");
-
-  std::fs::create_dir_all(env.join("llm-gateway-calls")).unwrap();
-  std::fs::write(
-    env.join("pc-live.toml"),
-    format!(
-      "address = \"{address}/v1\"\nmodel = \"watch\"\nkey_file = \"llm-gateway-calls/{{account}}.key\"\n\
-       body = {{ chat_template_kwargs = {{ enable_thinking = false }} }}\n"
-    ),
-  )
-  .unwrap();
-
   if keyed {
-    std::fs::write(env.join("llm-gateway-calls/4.key"), "key-of-4\n").unwrap();
+    Model::key(home);
   }
 
-  let mut watcher = Watcher::read(home).unwrap().unwrap();
+  let mut watcher = Watcher::screen(address, home);
   let long = Duration::from_secs(10);
 
   watcher.pace = Pace {
@@ -226,7 +226,10 @@ fn watcher(home: &std::path::Path, address: &str, keyed: bool) -> Watcher {
 async fn model(screen: Arc<Screen>) -> String {
   let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
   let address = format!("http://{}", listener.local_addr().unwrap());
-  let app = Router::new().route("/v1/chat/completions", post(completions)).with_state(screen);
+  let app = Router::new()
+    .route("/v1/chat/completions", post(completions))
+    .route("/v1/models/{name}", get(standing))
+    .with_state(screen);
 
   tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
 
@@ -248,7 +251,7 @@ async fn a_goal_is_worked_in_one_conversation_while_the_standing_watching_waits(
   let address = model(screen.clone()).await;
   let mut stage = Stage::new(Stream::Watching(screen.clone())).await;
 
-  stage.ground.watcher = Ok(Some(watcher(home.path(), &address, true)));
+  stage.ground.watcher = Ok(watcher(home.path(), &address, true));
   stage.hub.first.lock().unwrap().push_back(answering(first_answer()));
 
   let answered = stage.call("pc-agent", "chat", asked()).await;
@@ -269,8 +272,12 @@ async fn a_goal_is_worked_in_one_conversation_while_the_standing_watching_waits(
   {
     let looked = screen.asked.lock().unwrap();
 
-    assert!(looked.iter().all(|(key, _)| key == "Bearer key-of-4"));
-    assert_eq!(looked[0].1["chat_template_kwargs"]["enable_thinking"], false);
+    assert!(looked.iter().all(|(key, _)| key == "Bearer gateway-key"));
+    // The model and whether it thinks are the agent's settings.
+    assert_eq!(
+      (&looked[0].1["model"], &looked[0].1["chat_template_kwargs"]),
+      (&json!(MODEL), &Value::Null)
+    );
 
     let said = answered.structured.unwrap();
 
@@ -289,7 +296,7 @@ async fn a_goal_is_worked_in_one_conversation_while_the_standing_watching_waits(
   until("the pause let go", || stage.world.watchings.asked().contains(&"resume".to_owned())).await;
   assert_eq!(
     stage.world.watchings.asked(),
-    ["pause pc-four pc-agent", "resume", "open pc-four pc-agent 4"]
+    ["pause pc-four pc-agent", "resume", "open pc-four pc-agent"]
   );
 }
 
@@ -303,7 +310,7 @@ async fn the_second_stroke_of_one_answer_is_sent_once_the_first_is_drawn() {
   let address = model(screen.clone()).await;
   let mut stage = Stage::new(Stream::Watching(screen.clone())).await;
 
-  stage.ground.watcher = Ok(Some(watcher(home.path(), &address, true)));
+  stage.ground.watcher = Ok(watcher(home.path(), &address, true));
   stage.hub.first.lock().unwrap().push_back(answering(first_answer()));
 
   let answered = stage.call("pc-agent", "chat", asked()).await;
@@ -324,19 +331,23 @@ async fn a_screen_that_cannot_be_watched_leaves_the_actions_sent_once_and_answer
   let old_engine = answering(first_answer());
   let old_agent = Stream::Answering(vec![format!("{}\n", frame(1))]);
 
-  for (name, keyed, live, reason) in [
-    ("no settings", None, None, "not set up"),
-    ("no key", Some(false), None, "could not be read"),
-    ("old engine", Some(true), Some(old_engine), "was not watched"),
-    ("old agent", Some(true), Some(old_agent), "was not watched"),
+  for (name, keyed, refused, live, reason) in [
+    ("no key", false, None, None, "not set up"),
+    ("switched off", true, Some("function-off"), None, "the agent rests: function-off."),
+    ("resting", true, Some("no-road"), None, "the agent rests: no-road."),
+    ("old engine", true, None, Some(old_engine), "was not watched"),
+    ("old agent", true, None, Some(old_agent), "was not watched"),
   ] {
-    let screen = Arc::new(Screen::default());
+    let screen = Arc::new(Screen {
+      refused,
+      ..Screen::default()
+    });
     let home = tempfile::tempdir().unwrap();
     let address = model(screen.clone()).await;
     let calls = if live.is_some() { 2 } else { 1 };
     let mut stage = Stage::new(live.unwrap_or_else(|| answering(first_answer()))).await;
 
-    stage.ground.watcher = Ok(keyed.map(|keyed| watcher(home.path(), &address, keyed)));
+    stage.ground.watcher = Ok(watcher(home.path(), &address, keyed));
     stage.hub.first.lock().unwrap().push_back(answering(first_answer()));
 
     let answered = stage.call("pc-agent", "chat", asked()).await;
@@ -349,7 +360,7 @@ async fn a_screen_that_cannot_be_watched_leaves_the_actions_sent_once_and_answer
     assert_eq!(said["did"], 1, "{name}: {said}");
     assert!(said["notes"].to_string().contains(reason), "{name}: {said}");
 
-    if keyed == Some(false) {
+    if !keyed || refused.is_some() {
       assert!(screen.asked.lock().unwrap().is_empty(), "{name}");
     }
   }
@@ -375,7 +386,7 @@ async fn answered_always(
 
   watcher.pace.idle = Duration::from_millis(30);
   watcher.pace.last = Duration::from_secs(1);
-  stage.ground.watcher = Ok(Some(watcher));
+  stage.ground.watcher = Ok(watcher);
   stage.hub.first.lock().unwrap().push_back(answering(first_answer()));
 
   let answered = tokio::time::timeout(PATIENCE, stage.call("pc-agent", "chat", asked())).await.unwrap();
@@ -420,7 +431,7 @@ async fn watched_slowly(slow: Slow, late: Duration) -> (Vec<String>, String) {
   watcher.pace.idle = Duration::from_millis(50);
   watcher.pace.stale = Duration::from_millis(500);
   watcher.pace.late = late;
-  stage.ground.watcher = Ok(Some(watcher));
+  stage.ground.watcher = Ok(watcher);
   stage.hub.first.lock().unwrap().push_back(answering(first_answer()));
 
   let answered = stage.call("pc-agent", "chat", asked()).await;
@@ -488,23 +499,21 @@ fn median(mut values: Vec<u64>) -> u64 {
 /// The least of the four tasks' 20 runs that must pass.
 const PASSED_LEAST: usize = 18;
 
-/// The deployment's own watching model, as the settings file `BMO_PC_LIVE_SETTINGS` names it, its `key_file` an
-/// absolute path.
+/// The deployment's own watching agent: `BMO_PC_LIVE_KEY_FILE` names the gateway's key, `BMO_PC_LIVE_ADDRESS`
+/// the gateway where it is not the machine's own and `BMO_PC_LIVE_MODEL` another model than the agent.
 pub fn real_watcher() -> Watcher {
-  let settings = std::env::var("BMO_PC_LIVE_SETTINGS").expect("BMO_PC_LIVE_SETTINGS names a settings file");
-  let home = tempfile::tempdir().unwrap();
+  let key_file = std::env::var_os("BMO_PC_LIVE_KEY_FILE").expect("BMO_PC_LIVE_KEY_FILE names a key file");
+  let address = std::env::var("BMO_PC_LIVE_ADDRESS").unwrap_or_else(|_| ADDRESS.to_owned());
+  let model = std::env::var("BMO_PC_LIVE_MODEL").unwrap_or_else(|_| MODEL.to_owned());
 
-  std::fs::create_dir(home.path().join("env")).unwrap();
-  std::fs::copy(settings, home.path().join("env/pc-live.toml")).unwrap();
-
-  Watcher::read(home.path()).unwrap().expect("the settings name a model")
+  Watcher::new(&address, &model, key_file.into())
 }
 
 /// The deployment's own watching model on the drawn desk. `BMO_PC_LIVE_TASKS`, `BMO_PC_LIVE_RUNS`,
 /// `BMO_PC_LIVE_GAP_MS` and `BMO_PC_LIVE_DUMP` narrow the tasks and runs, change the gap between looks and keep a
 /// picture of each desk; `BMO_PC_LIVE_SWAYS` puts the desk under swaying light.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "measures a real model for many minutes; run with BMO_PC_LIVE_SETTINGS"]
+#[ignore = "measures a real model for many minutes; run with BMO_PC_LIVE_KEY_FILE"]
 async fn measure_the_watching_model_on_a_drawn_desk() {
   let wanted = std::env::var("BMO_PC_LIVE_TASKS").ok();
   let mut watcher = real_watcher();
@@ -534,7 +543,7 @@ async fn measure_the_watching_model_on_a_drawn_desk() {
       });
       let mut stage = Stage::new(Stream::Measured(run.clone())).await;
 
-      stage.ground.watcher = Ok(Some(watcher.clone()));
+      stage.ground.watcher = Ok(watcher.clone());
       stage.hub.first.lock().unwrap().push_back(answering(first_answer()));
 
       let arguments = json!({

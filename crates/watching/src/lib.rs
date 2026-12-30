@@ -1,4 +1,4 @@
-//! A PC's screen watched by this deployment's model (docs/api.md, 「Watchings」): the PC sends pictures, the
+//! A PC's screen watched by the screen watching agent (docs/api.md, 「Watchings」): the PC sends pictures, the
 //! model is asked what changed, and what it said is kept until it is told.
 
 pub mod canvas;

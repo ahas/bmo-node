@@ -6,15 +6,17 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::extract::State;
-use axum::http::{HeaderMap, header};
-use axum::response::IntoResponse;
-use axum::routing::post;
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use image::codecs::jpeg::JpegEncoder;
 use image::{Rgb, RgbImage};
 use serde_json::{Value, json};
+use tokio::net::TcpListener;
+use watching::watcher::KEY_FILE;
 
 use super::ssh::PATIENCE;
 
@@ -25,6 +27,8 @@ pub struct Model {
   pub answers: Arc<Mutex<VecDeque<Option<String>>>>,
   /// The answers the length limit cut off.
   cut: Arc<Mutex<Vec<String>>>,
+  /// The code the gateway refuses with, where it does.
+  refused: Arc<Mutex<Option<&'static str>>>,
   /// The headers and body of each request.
   pub asked: Arc<Mutex<Vec<(HeaderMap, Value)>>>,
 }
@@ -44,31 +48,52 @@ impl Model {
   }
 
   pub fn routes(&self) -> Router {
-    Router::new().route("/v1/chat/completions", post(completions)).with_state(self.clone())
+    Router::new()
+      .route("/v1/chat/completions", post(completions))
+      .route("/v1/models/{name}", get(standing))
+      .with_state(self.clone())
   }
 
-  /// The settings that have the model at `base` watch for the data root `home`, with the key of account 4.
-  pub fn settings(home: &Path, base: &str) {
-    let env = home.join("env");
+  /// The routes served on a free port: the gateway's address.
+  pub async fn serve(&self) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let routes = self.routes();
 
-    std::fs::create_dir_all(env.join("llm-gateway-calls")).unwrap();
-    std::fs::write(
-      env.join("pc-live.toml"),
-      format!(
-        "address = \"{base}/v1\"\nmodel = \"watch\"\nkey_file = \"llm-gateway-calls/{{account}}.key\"\n"
-      ),
-    )
-    .unwrap();
-    std::fs::write(env.join("llm-gateway-calls/4.key"), "key-of-4\n").unwrap();
+    tokio::spawn(async move { axum::serve(listener, routes).await.unwrap() });
+
+    address
+  }
+
+  /// The gateway refuses the agent with `code` from here on.
+  pub fn refuse(&self, code: &'static str) {
+    *self.refused.lock().unwrap() = Some(code);
+  }
+
+  /// The gateway's key under the data root `home`.
+  pub fn key(home: &Path) {
+    std::fs::create_dir_all(home.join("env")).unwrap();
+    std::fs::write(home.join(KEY_FILE), "gateway-key\n").unwrap();
+  }
+
+  fn refusal(&self) -> Option<Response> {
+    let code = (*self.refused.lock().unwrap())?;
+    let error = json!({ "error": { "message": format!("the agent rests: {code}."), "code": code } });
+
+    Some((StatusCode::CONFLICT, Json(error)).into_response())
   }
 }
 
-async fn completions(
-  State(model): State<Model>,
-  headers: HeaderMap,
-  Json(body): Json<Value>,
-) -> impl IntoResponse {
+async fn standing(State(model): State<Model>) -> Response {
+  model.refusal().unwrap_or_else(|| Json(json!({ "object": "model" })).into_response())
+}
+
+async fn completions(State(model): State<Model>, headers: HeaderMap, Json(body): Json<Value>) -> Response {
   model.asked.lock().unwrap().push((headers, body));
+
+  if let Some(refused) = model.refusal() {
+    return refused;
+  }
 
   let laid = model.answers.lock().unwrap().pop_front();
   let words = match laid {
@@ -88,6 +113,7 @@ async fn completions(
     ],
     format!("data: {piece}\n\ndata: {usage}\n\ndata: [DONE]\n\n"),
   )
+    .into_response()
 }
 
 /// The line a watched PC sends for the picture numbered `n`, the whole of `screen`.

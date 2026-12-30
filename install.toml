@@ -29,13 +29,6 @@ number = 13107
 name = "node.bridge"
 number = 18022
 
-# The model the PC tool watches a screen with (docs/tools.md, 「The PC tool」). Empty, no screen is watched.
-[[input]]
-name = "node.watch-model"
-what = "The name a chat model that reads pictures is registered under in agency's LLM gateway, which watches a PC's screen while the PC tool works it; leave it empty to watch none."
-file = "install/inputs/node.watch-model"
-default = ""
-
 # The service's bearer, taken beside the console's and each unit's own key.
 [[token]]
 name = "node.service"
@@ -56,15 +49,10 @@ scope_variable = "BMO_RUN_AGENT"
 [relations]
 url = "{{value.web.address}}"
 token_file = "{{data_root}}/env/web.token"
-"""
 
-[[settings]]
-file = "env/pc-live.toml"
-text = '''
-address = "http://127.0.0.1:{{port.agency.gateway?}}/v1"
-model = "{{input.node.watch-model}}"
-key_file = "llm-gateway-calls/{account}.key"
-'''
+[gateway]
+address = "http://127.0.0.1:{{port.agency.gateway?}}"
+"""
 
 # The jake hub this machine runs is listed, so every agent attached to it joins the node list. The hub's file is
 # its own, ~/.local/share/jake/hub.env, whose JAKE_CONTROL_PORT and JAKE_CONTROL_TOKEN lines name its control API;

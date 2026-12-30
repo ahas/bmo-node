@@ -7,8 +7,8 @@ use std::sync::Arc;
 use bmo_node_client::NodeClient;
 use clap::{Parser, Subcommand};
 use node_check::Machine;
-use node_server::cli::{NodesArgs, nodes, watch_ready};
-use node_server::config::Config;
+use node_server::cli::{NodesArgs, WATCH_KEY_FILE, WATCH_MODEL, nodes, watch_ready};
+use node_server::config::{Config, GatewayConfig};
 use node_server::stop::{self, Drained, told_to_stop};
 use node_server::windows_setup::hardware_setup;
 use node_server::{Service, start};
@@ -51,15 +51,15 @@ enum Step {
   },
   /// Lists and changes the nodes against the store (docs/nodes.md, 「Registering and changing a node」).
   Node(Box<NodesArgs>),
-  /// Asks the model the settings name about drawn screens and prints what the looks cost, ending 1 where their
-  /// median is too long to switch watching on (docs/api.md, 「The command」).
+  /// Asks a model of the gateway about drawn screens and prints what the looks cost, ending 1 where their median
+  /// is too long to switch watching on (docs/api.md, 「The command」).
   WatchReady {
-    /// The settings file naming the watching model, as env/pc-live.toml does.
+    /// The model asked at the gateway.
+    #[arg(long, value_name = "name", default_value = WATCH_MODEL)]
+    model: String,
+    /// The file holding the key it is asked under; the gateway's own key of the data root where none is given.
     #[arg(long, value_name = "file")]
-    settings: PathBuf,
-    /// The account whose key the model is asked under.
-    #[arg(long, value_name = "id")]
-    account: String,
+    key_file: Option<PathBuf>,
   },
   /// Puts the Windows sensor library and its driver in place on the nodes named, or on every node.
   HardwareSetup {
@@ -96,9 +96,9 @@ async fn main() -> ExitCode {
     }
     Step::Mcp { url, token } => return mcp(config.as_ref(), url, token).await,
     Step::WatchReady {
-      ref settings,
-      ref account,
-    } => return ready(settings, account).await,
+      ref model,
+      ref key_file,
+    } => return ready(config.as_ref(), model, key_file.as_deref()).await,
     _ => {}
   }
 
@@ -150,9 +150,24 @@ async fn main() -> ExitCode {
   }
 }
 
-/// The figures of the watching model printed, and the exit 1 where watching is not switched on with them.
-async fn ready(settings: &Path, account: &str) -> ExitCode {
-  let checked = watch_ready(settings, account).await.and_then(|(lines, verdict)| {
+/// The figures of the watching model printed, and the exit 1 where watching is not switched on with them. The
+/// gateway is the configuration's and the data root its own, else `BMO_DATA_DIR`'s.
+async fn ready(config: Option<&Config>, model: &str, key_file: Option<&Path>) -> ExitCode {
+  let address =
+    config.map_or_else(|| GatewayConfig::default().address, |config| config.gateway.address.clone());
+  let data_root = || {
+    config
+      .map(Config::data_root)
+      .or_else(|| std::env::var_os("BMO_DATA_DIR").map(PathBuf::from))
+  };
+  let Some(key_file) = key_file
+    .map(Path::to_path_buf)
+    .or_else(|| data_root().map(|root| root.join(WATCH_KEY_FILE)))
+  else {
+    eprintln!("bmo-node: name the key with --key-file, or the data root with --config or BMO_DATA_DIR");
+    return ExitCode::from(2);
+  };
+  let checked = watch_ready(&address, model, key_file).await.and_then(|(lines, verdict)| {
     lines.iter().for_each(|line| println!("{line}"));
     verdict
   });
@@ -261,6 +276,7 @@ async fn serve(config: Config) -> Result<(), String> {
   let service = Arc::new(
     Service::new(store, config.token.clone(), data_root, config.machine_label.clone())?
       .with_scope_variable(config.scope_variable.clone())
+      .with_gateway(&config.gateway.address)
       // The bundle stands in the release the binary's `bin/` is part of.
       .with_console(std::env::current_exe().ok().and_then(|exe| Some(exe.canonicalize().ok()?.parent()?.parent()?.join("client/dist"))))
       .with_callers(callers, config.relations()),

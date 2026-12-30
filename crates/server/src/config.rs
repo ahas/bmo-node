@@ -66,6 +66,22 @@ pub struct RelationsConfig {
   pub token_file: String,
 }
 
+/// The model gateway a watching's agent is asked at.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct GatewayConfig {
+  /// Its base address, under which the OpenAI routes stand at `/v1`.
+  pub address: String,
+}
+
+impl Default for GatewayConfig {
+  fn default() -> Self {
+    Self {
+      address: watching::watcher::ADDRESS.to_owned(),
+    }
+  }
+}
+
 /// A caller named by its own token.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Caller {
@@ -110,6 +126,9 @@ pub struct Config {
   /// How long a call under way is given to finish once the service is told to stop, in milliseconds.
   #[serde(default)]
   pub drain_ms: Option<u64>,
+  /// The model gateway, the machine's own where none is set.
+  #[serde(default)]
+  pub gateway: GatewayConfig,
   /// The callers with a token of their own, by name; none makes a run or moves a file where none is set.
   #[serde(default)]
   pub callers: BTreeMap<String, CallerConfig>,

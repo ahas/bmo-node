@@ -3,7 +3,7 @@
 //! tool, the platform's own owner written on a node and taken back, each node's service users listed, assigned
 //! and taken off against the account service's relations. No line holds a credential, only where one is kept.
 
-use std::path::Path;
+use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand};
 use node_check::Machine;
@@ -14,6 +14,7 @@ use store::nodes::{DEFAULT_LOGIN_SHELL, LOGIN_SHELLS, Node, NodeChanges, SshLogi
 use watching::ready::{measure, verdict};
 use watching::screen::{Figures, Timing};
 use watching::watcher::Watcher;
+pub use watching::watcher::{KEY_FILE as WATCH_KEY_FILE, MODEL as WATCH_MODEL};
 
 use crate::hub_nodes::{self, HubNode};
 use crate::node_list::{format_hub_list, format_node_list};
@@ -745,21 +746,16 @@ fn known(store: &Store, name: &str) -> Result<Node, String> {
     .ok_or_else(|| format!("no node named {name}: node list shows the nodes there are"))
 }
 
-/// `bmo-node watch-ready`: the figures of the model `settings` names on drawn screens, asked under the key of
-/// `account`, and why watching is not switched on with them, where it is not. A `key_file` of the settings stands
-/// beside the file, as the data root's own does under `env/`.
+/// `bmo-node watch-ready`: the figures of the model named `model` at the gateway at `address` on drawn screens,
+/// asked under the key in `key_file`, and why watching is not switched on with them, where it is not.
 pub async fn watch_ready(
-  settings: &Path,
-  account: &str,
+  address: &str,
+  model: &str,
+  key_file: PathBuf,
 ) -> Result<(Vec<String>, Result<(), String>), String> {
-  if relations::user(account).is_none() {
-    return Err("--account is an account's id, a decimal number".to_owned());
-  }
-
-  let secrets = settings.parent().unwrap_or(Path::new("."));
-  let watcher = Watcher::read_file(settings, secrets.to_path_buf())?
-    .ok_or_else(|| format!("{} names no model", settings.display()))?;
-  let key = watcher.key(account)?;
+  let shown = key_file.display().to_string();
+  let watcher = Watcher::new(address, model, key_file);
+  let key = watcher.key()?.ok_or_else(|| format!("no key file stands at {shown}"))?;
   let measured = measure(watcher, key, Timing::default()).await?;
   let lines = measured.iter().flat_map(|(scene, figures)| said(scene, figures)).collect();
 

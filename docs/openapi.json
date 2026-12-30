@@ -2785,10 +2785,6 @@
       "WatchingAsk": {
         "description": "A watching to open, or the standing one to go on with, said at each use of the PC.",
         "properties": {
-          "account": {
-            "description": "The account the PC is worked for, under whose key the model is asked.",
-            "type": "string"
-          },
           "controller": {
             "$ref": "#/components/schemas/WatchingController"
           },
@@ -2801,8 +2797,7 @@
           }
         },
         "required": [
-          "controller",
-          "account"
+          "controller"
         ],
         "type": "object"
       },

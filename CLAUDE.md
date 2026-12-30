@@ -52,7 +52,7 @@ which job a process serves, whether a launch goes ahead and what the chat agent 
   - `hardware`: the probe, its parser, the recorder, the history and the machine reading
     (`docs/hardware.md`, `docs/machine.md`).
   - `llm-bridge`: the tunnel door (`docs/llm-bridge.md`).
-  - `watching`: a PC's screen watched by the deployment's model, which the server and the PC tool share
+  - `watching`: a PC's screen watched by the screen watching agent, which the server and the PC tool share
     (`docs/api.md`, 「Watchings」).
   - `server`: the `bmo-node` binary: the routes, the loops and the command (`docs/api.md`).
 - `packages/node-client`: the TypeScript client, generated from `docs/openapi.json`.

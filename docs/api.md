@@ -281,12 +281,12 @@ hub's own transfer relayed: the service holds no file, no part of one, and no re
 
 ## Watchings
 
-A watching keeps the screen of a node's PC coming to the service, asks this deployment's model what changed and
+A watching keeps the screen of a node's PC coming to the service, asks the screen watching agent what changed and
 hands each piece of news over once. It is held in the service's memory, one for each controller on each node.
 
 | Route | Takes | Answers |
 |---|---|---|
-| `POST /nodes/{nodeName}/watchings` | `controller` (`key`, `label`, `role`: `supervisor` or `worker`), `account`, an account's id, and `engine?` | `watching`, and `why` where the watching is set up and could not begin. It begins a watching or goes on with the standing one, and is said at each use of the PC |
+| `POST /nodes/{nodeName}/watchings` | `controller` (`key`, `label`, `role`: `supervisor` or `worker`), and `engine?` | `watching`, and `why` where the watching is set up and could not begin. It begins a watching or goes on with the standing one, and is said at each use of the PC |
 | `GET /nodes/{nodeName}/watchings/{controller}/news` | query `next?` | `watching`, `text`, null where nothing is new, and `figures?`. With `next` it answers once news has waited ten seconds to be taken, or the watching has ended |
 | `POST /nodes/{nodeName}/watchings/{controller}/pause` | | a stream held open: while it is read, nothing is asked of the model. Closing it lets the looks go on; it ends with the watching. `not-found` where none goes on |
 | `DELETE /nodes/{nodeName}/watchings/{controller}` | | the watching ended, and the news it left untold |
@@ -297,9 +297,11 @@ hands each piece of news over once. It is held in the service's memory, one for 
   `live: {width: 1280, picturesOnly: true}` and no `seconds`, so a PC too old to send pictures alone refuses it and
   lends its mouse to nobody. Each picture is acknowledged as it comes and every three seconds after. A PC whose
   control engine is being replaced is opened again, three times running at most.
-- **The model** is the one `env/pc-live.toml` of the data root names (`docs/tools.md`, 「Watching the screen」), asked
-  under the account's key, one request at a time and only where the screen has changed. With no file or no model
-  nothing is watched. Each request carries `x-bmo-watch`.
+- **The agent** is the one of the feature `screen-watcher`, asked at the model gateway as `agent:screen-watcher`
+  under the gateway's key (`docs/tools.md`, 「Watching the screen」), one request at a time and only where the screen
+  has changed. Its readiness is asked before a watching is opened, not while one stands. With no key, or the
+  feature switched off, nothing is watched and no `why` is given; another refusal is the `why`. Neither opens a
+  call to the PC. Each request carries `x-bmo-watch`.
 - **The changes are found before the model is asked,** in cells of 16 pixels, each new picture against the one
   last answered about:
   - a cell has changed where it differs in more than the light on it;
@@ -334,7 +336,9 @@ No length of time ends a watching. It ends, and its news says why, at:
 - the third `next` answer with news running with no `POST` between: a caller woken again and again that never
   touches the PC has stopped working it;
 - three looks running that fail or come cut off, each given 30 seconds: a watching whose model does not answer
-  would tell nothing while the screen is taken.
+  would tell nothing while the screen is taken;
+- the gateway's refusal of a look as the agent rests (`function-off`, `unknown-agent`, `agent-off`, `no-road`,
+  `road-closed`), at once: asking again changes nothing.
 
 ## Node checks
 
@@ -497,6 +501,7 @@ each release links to it as `node.toml`; the unit does not start where the data 
 | drain | `drain_ms` | how long a call under way is given to finish once the service is told to stop, in milliseconds (「Stopping」); where none is set, thirty seconds |
 | callers | `[callers.<name>]` | one table for each caller with a token of its own, keyed by its name, lowercase letters, digits and hyphens of at most 32: `token_file`, the file holding the caller's bearer token, its surrounding whitespace dropped; and `personal_nodes`, `true` where every personal hub node is written with the caller as it joins the list (`docs/nodes.md`, 「A node's callers」), `false` where not given; where none is set, no caller makes a run or moves a file |
 | callers' folder | `callers_dir` | the folder each caller declares itself in, one `<name>.toml` holding the same table as `[callers.<name>]`; where none is set, `env/node-callers` under the data root. A name both the folder and `[callers]` hold is the table's; a declaration that does not read stops the service from starting |
+| model gateway | `[gateway]` | where a watching's agent is asked: `address`, the gateway's base address; where none is set, `http://127.0.0.1:18030`. Its key is `env/llm-gateway.key` under the data root |
 | account service | `[relations]` | the account service asked whether an account owns a node, for a run or a file transfer (`docs/nodes.md`, 「Who reaches a node」), and what a unit's key holds (「Who may call」): `url`, its base address; and `token_file`, the file holding the bearer token presented there; where none is set, no run and no file transfer is let through and no key is taken. A file that still holds the former `[owners]` table is read and that table never used |
 
 - **`monitored_accounts`, a key a file may still hold,** is read and never used: whether a node is monitored is
@@ -609,8 +614,8 @@ gives:
   `POST /exec?agent=<agent>` to run a command on an agent's machine, a run's among them, and
   `POST /upload?agent=<agent>` and `POST /download?agent=<agent>` to move one file's bytes on it, a file
   transfer's among them;
-- **the model gateway,** the address `env/pc-live.toml` names, for a watching: `POST /chat/completions` under the
-  account's key (「Watchings」);
+- **the model gateway,** the address `[gateway]` names, for a watching: `GET /v1/models/agent:screen-watcher`
+  and `POST /v1/chat/completions` under the gateway's key (「Watchings」);
 - **the account service,** for a run or a file transfer: a `POST /relations/subjects` of `owner` on the node's
   object, read first so a node nobody owns is refused, then a `POST /relations/checks` at the base address
   `[relations]` names, with its token and, where the data root holds `env/identity/node.token`, this service's key
@@ -658,13 +663,13 @@ token each callee is configured with (`docs/tools.md`, 「Who may run a command 
 - `drop-callers <name>…`: callers with a token of their own taken out of the configuration and the callers'
   folder (「Settings an earlier install wrote」);
 - `hardware-setup [<node>…]`: the Windows sensor setup (`docs/hardware.md`, 「The Windows side」);
-- `watch-ready --settings <file> --account <id>`: the check made before watching is switched on, which needs no
-  configuration. The model the settings name, as `env/pc-live.toml` does, is asked about two drawn scenes of 20
-  screens each, one that changes at every screen and one whose surroundings keep moving, each screen sent once
-  nothing of the one before waits to be asked about, under the account's key, a
-  `key_file` standing beside the settings file. The medians of each scene's looks are printed under its name as the
-  `figures` of 「Watchings」. It ends 1 where the whole look's median of either scene is over 1,200 ms, or no look
-  was made;
+- `watch-ready [--model <name>] [--key-file <file>]`: the check made before watching is switched on, which needs
+  no configuration. The model, `agent:screen-watcher` where none is named, is asked at the gateway about two drawn
+  scenes of 20 screens each, one that changes at every screen and one whose surroundings keep moving, each screen
+  sent once nothing of the one before waits to be asked about, under the key in the file, the gateway's own of the
+  data root (`--config`'s, else `BMO_DATA_DIR`'s) where none is named. The medians of each scene's looks are printed
+  under its name as the `figures` of 「Watchings」. It ends 1 where the whole look's median of either scene is over
+  1,200 ms, or no look was made;
 - `mcp`: the harness plugin's MCP server on standard input and output, calling the service at `--url`
   with the token `--token` or the `BMO_NODE_TOKEN` environment variable gives; with `--config <file>` and
   neither, the address and the token that configuration names.

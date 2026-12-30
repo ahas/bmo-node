@@ -126,6 +126,8 @@ pub struct Stand {
   pub relations: Option<Relations>,
   /// How the service's watchings are timed.
   pub watching: Timing,
+  /// The model gateway a watching asks, where a test stands one.
+  pub gateway: Option<String>,
 }
 
 impl Default for Stand {
@@ -139,6 +141,7 @@ impl Default for Stand {
       callers: Vec::new(),
       relations: None,
       watching: Timing::default(),
+      gateway: None,
     }
   }
 }
@@ -153,6 +156,10 @@ impl Stand {
       .unwrap()
       .with_scope_variable(Some(SCOPE.into()))
       .with_callers(self.callers, self.relations);
+
+    if let Some(gateway) = &self.gateway {
+      service = service.with_gateway(gateway);
+    }
     let ssh = dir.path().join("ssh");
 
     // A gated login reads the gate, a named pipe, which holds it until the test opens the pipe's other end.

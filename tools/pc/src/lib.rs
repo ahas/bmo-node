@@ -25,6 +25,7 @@ use node_exec_tool::call::services;
 use node_exec_tool::caller::{Agency, Owners, Session, judge, named_node};
 use node_exec_tool::key::unit_key;
 use node_exec_tool::receiver::Receiver;
+use node_server::config::Config;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use watching::watcher::Watcher;
@@ -116,8 +117,8 @@ pub struct Ground {
   pub owners: Result<Owners, String>,
   pub eye: Result<Eye, String>,
   pub receiver: Result<Receiver, String>,
-  /// The model screens are watched with; none where this deployment names none.
-  pub watcher: Result<Option<Watcher>, String>,
+  /// The agent screens are watched with.
+  pub watcher: Result<Watcher, String>,
   pub machine: Machine,
 }
 
@@ -133,7 +134,8 @@ impl Ground {
       owners,
       eye: Eye::of_machine(data_root),
       receiver: Receiver::read(data_root),
-      watcher: Watcher::read(data_root),
+      watcher: Config::read(&data_root.join("env/node.toml"))
+        .map(|config| Watcher::screen(&config.gateway.address, data_root)),
       machine: Machine::local(),
     }
   }
@@ -216,7 +218,7 @@ pub async fn answer(handed: &Handed, ground: &Ground) -> Answer {
   };
 
   let done = asked.actions.iter().any(|action| action["kind"] == "done");
-  let mut answer = sent(&node, &reached.account, &asked, &controller, &wanted, ground, started).await;
+  let mut answer = sent(&node, &asked, &controller, &wanted, ground, started).await;
 
   // A call that gives the window up ends the watching, however the PC took it.
   if done && let Ok(nodes) = &ground.nodes {
@@ -248,7 +250,6 @@ fn with(answer: &mut Answer, key: &str, value: String) {
 /// laid and is asked once more.
 async fn sent(
   node: &str,
-  account: &str,
   asked: &Ask,
   controller: &Controller,
   wanted: &Wanted<'_>,
@@ -357,7 +358,6 @@ async fn sent(
       road: &road,
       nodes,
       node,
-      account,
       request: watching.to_string(),
       goal: &goal.goal,
       wait: Duration::from_millis(asked.wait_ms()) + MARGIN,
@@ -374,9 +374,12 @@ async fn sent(
   // A window chosen is a PC in use, whatever came of the actions.
   if !done
     && answered.get("window").is_some_and(Value::is_object)
-    && let Some(why) = standing::open(nodes, node, account, controller, version).await
+    && let Some(why) = standing::open(nodes, node, controller, version).await
   {
-    answered = noted(answered, format!("Changes on the screen are not watched for: {why}."));
+    answered = noted(
+      answered,
+      format!("Changes on the screen are not watched for: {}.", why.trim_end_matches('.')),
+    );
   }
 
   made(answered, wanted, ground.eye.as_ref()).await
@@ -387,7 +390,6 @@ struct Watch<'a> {
   road: &'a Road,
   nodes: &'a NodeClient,
   node: &'a str,
-  account: &'a str,
   /// The first line of the kept call.
   request: String,
   goal: &'a str,
@@ -417,18 +419,20 @@ async fn watched(answered: Map<String, Value>, pc: Watch<'_>, ground: &Ground) -
     return noted(answered, note);
   }
 
+  let unwatched = |why: &str| format!("The screen was not watched: {}.", why.trim_end_matches('.'));
   let watcher = match &ground.watcher {
-    Ok(Some(watcher)) => watcher,
+    Ok(watcher) => watcher,
+    Err(why) => return noted(answered, unwatched(why)),
+  };
+  // Asked for by name, so a feature switched off is told too.
+  let key = match watcher.ready().await {
+    Ok(Some(key)) => key,
     Ok(None) => {
       let note = "Watching the screen is not set up here, so only the actions were done.".to_owned();
 
       return noted(answered, note);
     }
-    Err(why) => return noted(answered, format!("The screen was not watched: {why}.")),
-  };
-  let key = match watcher.key(pc.account) {
-    Ok(key) => key,
-    Err(why) => return noted(answered, format!("The screen was not watched: {why}.")),
+    Err(refused) => return noted(answered, unwatched(&refused.why)),
   };
   let started = Instant::now();
   let opening = pc.road.open(&ground.machine, pc.nodes, pc.node, &pc.request);

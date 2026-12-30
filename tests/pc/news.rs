@@ -99,7 +99,7 @@ async fn told_within(watched: &Watched, span: Duration) -> Vec<String> {
 
 /// What one screen came to: the changes told, the pieces of news while nothing changed, what the looks cost.
 async fn run(watcher: Watcher, scene: Scene) -> (usize, usize, Figures) {
-  let key = watcher.key("4").unwrap();
+  let key = watcher.key().unwrap().unwrap();
   let (talk, carrier) = Talk::pair();
   let talk = std::sync::Mutex::new(Some(talk));
   let watched = Watched::new(CancellationToken::new());
@@ -140,7 +140,7 @@ async fn run(watcher: Watcher, scene: Scene) -> (usize, usize, Figures) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "measures a real model for many minutes; run with BMO_PC_LIVE_SETTINGS"]
+#[ignore = "measures a real model for many minutes; run with BMO_PC_LIVE_KEY_FILE"]
 async fn measure_the_news_of_a_still_and_a_swaying_screen() {
   let mut missed = Vec::new();
 

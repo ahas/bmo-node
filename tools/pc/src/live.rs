@@ -600,7 +600,7 @@ pub(crate) async fn watch(
               (look, reply.words)
             });
 
-            (begun.elapsed(), answer)
+            (begun.elapsed(), answer.map_err(|refused| refused.why))
           }));
         }
       }

@@ -25,8 +25,6 @@ pub struct WatchingController {
 #[serde(rename_all = "camelCase")]
 pub struct WatchingAsk {
   pub controller: WatchingController,
-  /// The account the PC is worked for, under whose key the model is asked.
-  pub account: String,
   /// The version of the control engine wanted on the PC, where a hub told one.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub engine: Option<String>,

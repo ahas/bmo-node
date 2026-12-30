@@ -20,7 +20,7 @@ use crate::changed::{self, Cells, Memory, Rect};
 use crate::conversation::{Conversation, Piece, TOLD, light_asked, pieces_asked, turn, whole_turn};
 use crate::millis;
 use crate::news::{News, Taken, Told};
-use crate::watcher::{Cost, Watcher};
+use crate::watcher::{Cost, Refusal, Watcher};
 
 /// The most pictures one conversation of whole screens holds before it starts over.
 const PICTURES: usize = 6;
@@ -337,10 +337,10 @@ async fn look(
   key: &str,
   messages: Vec<Value>,
   within: Duration,
-) -> Result<(String, Cost), String> {
-  let reply = tokio::time::timeout(within, watcher.send(key, messages, |_| {}))
-    .await
-    .map_err(|_| format!("the model gave no whole answer in {} seconds", within.as_secs()))??;
+) -> Result<(String, Cost), Refusal> {
+  let reply = tokio::time::timeout(within, watcher.send(key, messages, |_| {})).await.map_err(|_| {
+    Refusal::failed(format!("the model gave no whole answer in {} seconds", within.as_secs()))
+  })??;
 
   // The line the length limit cut is left out: asked again, the same picture would be cut the same way.
   let words = match reply.cut {
@@ -349,7 +349,7 @@ async fn look(
   };
 
   if words.trim().is_empty() {
-    return Err("the model's answer held no whole line".to_owned());
+    return Err(Refusal::failed("the model's answer held no whole line"));
   }
 
   Ok((words.to_owned(), reply.cost))
@@ -523,7 +523,7 @@ impl Watched {
     let mut latest: Option<Taken> = None;
     let mut waiting: Option<Taken> = None;
     let mut asked: Option<Asked> = None;
-    let mut asking: Option<BoxFuture<'_, Result<(String, Cost), String>>> = None;
+    let mut asking: Option<BoxFuture<'_, Result<(String, Cost), Refusal>>> = None;
     let mut after = Instant::now();
     let mut failures = 0;
     let mut tick = interval(timing.seen);
@@ -627,13 +627,16 @@ impl Watched {
               self.heard(&words, look.taken, cost);
               judged.answered(look, &words);
             }
-            Err(why) => {
+            Err(refused) => {
               failures += 1;
 
-              if failures >= FAILURES_MOST {
+              if refused.rests() || failures >= FAILURES_MOST {
                 self.leave(talk, timing.last).await;
 
-                return Some(format!("the watching model failed {FAILURES_MOST} times running: {why}"));
+                return Some(match refused.rests() {
+                  true => refused.why,
+                  false => format!("the watching model failed {FAILURES_MOST} times running: {refused}"),
+                });
               }
 
               // What it asked about is judged still, and is asked again though no other picture comes.

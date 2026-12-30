@@ -7,14 +7,13 @@ use std::time::Duration;
 
 use image::{Rgb, RgbImage};
 use serde_json::{Value, json};
-use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 use watching::conversation::{Conversation, turn};
 use watching::drawn::filled;
 use watching::news::{News, Taken};
 use watching::ready::{self, TOTAL_MS_MOST};
 use watching::screen::{Figures, Timing, Watched};
-use watching::watcher::Watcher;
+use watching::watcher::{KEY_FILE, MODEL, Watcher};
 
 use node_check::talk::{Carrier, Talk};
 
@@ -131,18 +130,13 @@ async fn opening(
   timing: Timing,
   calls: usize,
 ) -> (std::sync::Arc<Watched>, Vec<Carrier>, tempfile::TempDir) {
-  let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-  let base = format!("http://{}", listener.local_addr().unwrap());
-  let routes = model.routes();
-
-  tokio::spawn(async move { axum::serve(listener, routes).await.unwrap() });
-
+  let base = model.serve().await;
   let home = tempfile::tempdir().unwrap();
 
-  Model::settings(home.path(), &base);
+  Model::key(home.path());
 
-  let watcher = Watcher::read(home.path()).unwrap().unwrap();
-  let key = watcher.key("4").unwrap();
+  let watcher = Watcher::screen(&base, home.path());
+  let key = watcher.key().unwrap().unwrap();
   let (talks, carriers): (std::collections::VecDeque<Talk>, Vec<Carrier>) =
     (0..calls).map(|_| Talk::pair()).unzip();
   let talks = std::sync::Mutex::new(talks);
@@ -254,22 +248,30 @@ async fn a_pc_changing_its_engine_is_opened_again_and_watched_on() {
 }
 
 #[tokio::test]
+async fn an_agent_that_rests_ends_the_watching_at_the_first_look_with_the_gateways_words() {
+  let model = Model::default();
+  model.refuse("agent-off");
+
+  let (watched, carrier, _home) = watching(&model, timing()).await;
+
+  carrier.heard.send(Ok(frame(1))).unwrap();
+  until("the watching ended", || watched.ended().is_some()).await;
+
+  assert_eq!(watched.ended().as_deref(), Some("the agent rests: agent-off."));
+  assert_eq!(model.asked(), 1);
+}
+
+#[tokio::test]
 async fn the_ready_check_times_the_looks_at_twenty_screens_of_each_scene_and_fails_a_model_too_slow_on_either()
  {
   let model = Model::default();
-  let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-  let base = format!("http://{}", listener.local_addr().unwrap());
-  let routes = model.routes();
-
-  tokio::spawn(async move { axum::serve(listener, routes).await.unwrap() });
-
+  let base = model.serve().await;
   let home = tempfile::tempdir().unwrap();
 
-  Model::settings(home.path(), &base);
+  Model::key(home.path());
 
-  // The stand-in's key file is named from the folder the settings stand in.
-  let settings = home.path().join("env/pc-live.toml");
-  let (lines, verdict) = node_server::cli::watch_ready(&settings, "4").await.unwrap();
+  let key_file = home.path().join(KEY_FILE);
+  let (lines, verdict) = node_server::cli::watch_ready(&base, MODEL, key_file).await.unwrap();
 
   assert_eq!(verdict, Ok(()), "{lines:?}");
   let looks = |scene: &str| -> usize {
@@ -284,8 +286,6 @@ async fn the_ready_check_times_the_looks_at_twenty_screens_of_each_scene_and_fai
   assert_eq!(changing, 20, "{lines:?}");
   assert!((21..=40).contains(&moving), "{lines:?}");
   assert_eq!(model.asked(), changing + moving);
-
-  assert!(node_server::cli::watch_ready(&settings, "../4").await.is_err());
 
   let took = |total| Figures {
     total_ms: Some(total),

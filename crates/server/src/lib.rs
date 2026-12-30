@@ -37,6 +37,7 @@ use node_check::talk::Voice;
 use store::Store;
 use tokio::sync::OnceCell;
 use tokio_util::sync::CancellationToken;
+use watching::watcher::{ADDRESS, Watcher};
 
 pub use loops::{machine_look, node_pass, start};
 
@@ -85,6 +86,8 @@ pub struct Service {
   talks: Mutex<HashMap<(String, String), Voice>>,
   /// The screens of PCs watched now.
   pub watchings: Watchings,
+  /// The agent they are watched with.
+  pub(crate) watcher: Watcher,
   pub here: ThisMachine,
   pub events: Events,
   /// Cancelled once the service is told to stop, which ends every event stream (docs/api.md, 「Stopping」).
@@ -127,6 +130,7 @@ impl Service {
       held: Held::default(),
       talks: Mutex::default(),
       watchings: Watchings::default(),
+      watcher: Watcher::screen(ADDRESS, &data_root),
       store,
       token: token.into(),
       data_root,
@@ -137,6 +141,12 @@ impl Service {
       once: Mutex::new(HashMap::new()),
       seen: Mutex::new(seen),
     })
+  }
+
+  /// The service asking the agent that watches screens at the model gateway at `address`.
+  pub fn with_gateway(mut self, address: &str) -> Self {
+    self.watcher = Watcher::screen(address, &self.data_root);
+    self
   }
 
   /// The service serving a console the bundle built in `folder`.

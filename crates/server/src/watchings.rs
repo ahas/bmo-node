@@ -76,6 +76,16 @@ fn joined(before: Option<String>, text: Option<String>) -> Option<String> {
 }
 
 impl Held {
+  fn go_on(&mut self, at: &At) -> bool {
+    let Some(slot) = self.slots.get_mut(at).filter(|slot| slot.watched.ended().is_none()) else {
+      return false;
+    };
+
+    slot.watched.touch();
+    slot.wakes = 0;
+    true
+  }
+
   /// The news of the slot at `at`, told now; an ended one is let go with it.
   fn tell(&mut self, at: &At) -> WatchingNews {
     let Some(slot) = self.slots.get_mut(at) else {
@@ -113,6 +123,11 @@ impl Watchings {
     self.held.lock().unwrap_or_else(PoisonError::into_inner)
   }
 
+  /// Goes on with the watching at `at` where one stands: a use of its PC.
+  pub fn go_on(&self, at: &At) -> bool {
+    self.held().go_on(at)
+  }
+
   /// Goes on with the watching at `at`, or begins the one `begin` runs. Held under one lock, so two calls arriving
   /// together open one.
   pub fn open(&self, at: At, pc: String, stopping: &CancellationToken, begin: impl FnOnce(Arc<Watched>)) {
@@ -121,11 +136,7 @@ impl Watchings {
 
     held.slots.retain(|_, slot| !slot.watched.stale(lapse));
 
-    if let Some(slot) = held.slots.get_mut(&at)
-      && slot.watched.ended().is_none()
-    {
-      slot.watched.touch();
-      slot.wakes = 0;
+    if held.go_on(&at) {
       return;
     }
 

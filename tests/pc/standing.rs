@@ -71,7 +71,7 @@ async fn open(
 ) -> Json<Value> {
   let key = asked["controller"]["key"].as_str().unwrap().to_owned();
 
-  held.say(format!("open {node} {key} {}", asked["account"].as_str().unwrap()));
+  held.say(format!("open {node} {key}"));
 
   let at = (key, node);
   let mut standing = held.standing.lock().unwrap();
@@ -161,7 +161,7 @@ async fn a_chosen_window_opens_the_watching_and_done_closes_it_with_the_news_lef
 
   assert_eq!(done.structured.as_ref().unwrap()["news"], "a dialog opened");
   assert!(done.text().contains("a dialog opened"), "{}", done.text());
-  assert_eq!(stage.world.watchings.asked(), ["open pc-four pc-agent 4", "close pc-four pc-agent"]);
+  assert_eq!(stage.world.watchings.asked(), ["open pc-four pc-agent", "close pc-four pc-agent"]);
 }
 
 #[tokio::test]

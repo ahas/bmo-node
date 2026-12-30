@@ -28,6 +28,7 @@ use pc_tool::road::Road;
 use pc_tool::{Answer, ENTRY, Ground, Handed, answer};
 use serde_json::{Value, json};
 use watching::PORT;
+use watching::watcher::Watcher;
 
 use crate::node_exec::{HUB_TOKEN, World, hub_target, registration, stood};
 use crate::support::ssh::PATIENCE;
@@ -229,7 +230,8 @@ impl Stage {
     let ground = Ground {
       eye: Ok(eye),
       receiver: Ok(Receiver::new(&url, "receiver-token")),
-      watcher: Ok(None),
+      // A machine with no gateway key, which watches nothing.
+      watcher: Ok(Watcher::screen("http://127.0.0.1:1", std::path::Path::new("no-data-root"))),
       nodes: std::mem::replace(&mut stood.ground.nodes, Err(String::new())),
       agency: std::mem::replace(&mut stood.ground.agency, Err(String::new())),
       owners: std::mem::replace(&mut stood.ground.owners, Err(String::new())),

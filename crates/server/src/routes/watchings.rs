@@ -1,5 +1,5 @@
 //! The watchings of PCs (docs/api.md, 「Watchings」): the service keeps the PC's pictures coming over the node's own
-//! road, asks the deployment's model what changed and hands the news over once.
+//! road, asks the screen watching agent what changed and hands the news over once.
 
 use std::convert::Infallible;
 use std::sync::Arc;
@@ -21,11 +21,10 @@ use serde_json::json;
 use store::nodes::Node;
 use watching::PORT;
 use watching::screen::Open;
-use watching::watcher::Watcher;
 
 use super::{Shared, node};
 use crate::reply::{Answer, Reply, body, query};
-use crate::{Service, relations, views};
+use crate::{Service, views};
 
 /// The version of the request the PC reads.
 const VERSION: u32 = 1;
@@ -101,6 +100,13 @@ fn opener(service: Arc<Service>, road: Road, request: String) -> Open {
   })
 }
 
+fn watched() -> Answer<WatchingState> {
+  Ok(Json(WatchingState {
+    watching: true,
+    why: None,
+  }))
+}
+
 fn unwatched(why: Option<String>) -> Answer<WatchingState> {
   Ok(Json(WatchingState {
     watching: false,
@@ -111,40 +117,35 @@ fn unwatched(why: Option<String>) -> Answer<WatchingState> {
 pub async fn open(service: Shared, Path(name): Path<String>, bytes: Bytes) -> Answer<WatchingState> {
   let asked: WatchingAsk = body(&bytes)?;
 
-  // The account names the key file the model is asked under.
-  if relations::user(&asked.account).is_none() {
-    return Err(Reply::bad_field("account is an account's id, a decimal number"));
-  }
-
   if asked.controller.key.is_empty() {
     return Err(Reply::bad_field("controller names a key"));
   }
 
   let node = node(&service, &name)?;
   let road = road(&node)?;
-  let watcher = match Watcher::read(&service.data_root) {
-    Ok(Some(watcher)) => watcher,
+  let at = (node.name, asked.controller.key.clone());
+
+  // A standing watching is asked nothing of: a fault of the gateway now says nothing of it.
+  if service.watchings.go_on(&at) {
+    return watched();
+  }
+
+  let watcher = service.watcher.clone();
+  let key = match watcher.ready().await {
+    Ok(Some(key)) => key,
     Ok(None) => return unwatched(None),
-    Err(why) => return unwatched(Some(why)),
-  };
-  let key = match watcher.key(&asked.account) {
-    Ok(key) => key,
-    Err(why) => return unwatched(Some(why)),
+    Err(refused) if refused.off() => return unwatched(None),
+    Err(refused) => return unwatched(Some(refused.why)),
   };
   let request = request(&asked.controller, asked.engine.as_deref());
   let open = opener(service.0.clone(), road, request);
   let timing = service.watchings.timing;
 
-  service
-    .watchings
-    .open((node.name, asked.controller.key), node.label, &service.stopping, |watched| {
-      tokio::spawn(watched.run(open, watcher, key, timing));
-    });
+  service.watchings.open(at, node.label, &service.stopping, |watched| {
+    tokio::spawn(watched.run(open, watcher, key, timing));
+  });
 
-  Ok(Json(WatchingState {
-    watching: true,
-    why: None,
-  }))
+  watched()
 }
 
 pub async fn news(

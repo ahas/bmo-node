@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio_util::sync::CancellationToken;
 use watching::screen::Timing;
+use watching::watcher::KEY_FILE;
 
 use super::support::{Stand, Stood, TOKEN, stand_with_hub_node};
 use crate::support::watch::{Model, frame, until};
@@ -92,20 +93,15 @@ struct Stage {
 async fn stage(timing: Timing) -> Stage {
   let pc = Pc::default();
   let model = Model::default();
-  let hub = Router::new()
-    .route("/connect", get(connect))
-    .with_state(pc.clone())
-    .merge(model.routes());
+  let hub = Router::new().route("/connect", get(connect)).with_state(pc.clone());
   let stand = Stand {
     watching: timing,
+    gateway: Some(model.serve().await),
     ..Stand::default()
   };
   let (stood, keys) =
     stand_with_hub_node(stand, hub, Arc::default(), [("one", "t1"), ("two", "t2")], PC).await;
-  // The hub and the model answer on one address, which the hub node holds.
-  let base = stood.store().node(PC).unwrap().unwrap().hub_url.unwrap();
-
-  Model::settings(&stood.service.data_root, &base);
+  Model::key(&stood.service.data_root);
 
   Stage {
     stood,
@@ -127,15 +123,15 @@ fn timing() -> Timing {
   }
 }
 
-fn asked(account: &str) -> Value {
-  json!({ "controller": { "key": CONTROLLER, "label": "Job#3", "role": "worker" }, "account": account })
+fn asked() -> Value {
+  json!({ "controller": { "key": CONTROLLER, "label": "Job#3", "role": "worker" } })
 }
 
 impl Stage {
   async fn open(&self) -> Value {
     let path = format!("/nodes/{PC}/watchings");
 
-    self.stood.answered(Method::POST, &path, Some(asked("4")), StatusCode::OK).await
+    self.stood.answered(Method::POST, &path, Some(asked()), StatusCode::OK).await
   }
 
   async fn news(&self, next: bool) -> Value {
@@ -192,7 +188,7 @@ async fn a_watching_opens_once_tells_its_news_once_and_closes_with_the_pc_told()
   {
     let asked = stage.model.asked.lock().unwrap();
 
-    assert_eq!(asked[0].0["authorization"], "Bearer key-of-4");
+    assert_eq!(asked[0].0["authorization"], "Bearer gateway-key");
     assert_eq!(asked[0].0["x-bmo-watch"], "1");
   }
 
@@ -213,21 +209,40 @@ async fn a_watching_opens_once_tells_its_news_once_and_closes_with_the_pc_told()
 }
 
 #[tokio::test]
-async fn an_account_that_is_no_id_names_no_key_file_and_an_unknown_node_is_watched_by_nobody() {
+async fn an_unknown_node_and_a_machine_with_no_gateway_key_are_watched_by_nobody() {
   let stage = stage(timing()).await;
-  let path = format!("/nodes/{PC}/watchings");
 
-  assert_eq!(stage.stood.refused(Method::POST, &path, Some(asked("../4"))).await, "bad-field");
   assert_eq!(
-    stage.stood.refused(Method::POST, "/nodes/none/watchings", Some(asked("4"))).await,
+    stage.stood.refused(Method::POST, "/nodes/none/watchings", Some(asked())).await,
     "not-found"
   );
-  assert_eq!(stage.pc.calls(), 0);
 
-  std::fs::remove_file(stage.stood.service.data_root.join("env/pc-live.toml")).unwrap();
+  std::fs::remove_file(stage.stood.service.data_root.join(KEY_FILE)).unwrap();
 
   assert_eq!(stage.open().await, json!({ "watching": false }));
   assert_eq!(stage.pc.calls(), 0);
+}
+
+#[tokio::test]
+async fn a_feature_switched_off_or_resting_opens_no_call_to_the_pc() {
+  let stage = stage(timing()).await;
+
+  stage.model.refuse("function-off");
+  assert_eq!(stage.open().await, json!({ "watching": false }));
+
+  stage.model.refuse("no-road");
+  assert_eq!(stage.open().await, json!({ "watching": false, "why": "the agent rests: no-road." }));
+  assert_eq!(stage.pc.calls(), 0);
+}
+
+#[tokio::test]
+async fn a_standing_watching_goes_on_while_the_gateway_refuses() {
+  let stage = stage(timing()).await;
+
+  stage.open().await;
+  stage.model.refuse("road-closed");
+
+  assert_eq!(stage.open().await, json!({ "watching": true }));
 }
 
 #[tokio::test]

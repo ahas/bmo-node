@@ -40,7 +40,6 @@ async fn within<T, E: std::fmt::Display>(call: impl Future<Output = Result<T, E>
 pub(crate) async fn open(
   nodes: &NodeClient,
   node: &str,
-  account: &str,
   controller: &Controller,
   engine: Option<String>,
 ) -> Option<String> {
@@ -54,7 +53,6 @@ pub(crate) async fn open(
       label: controller.label.clone(),
       role,
     },
-    account: account.to_owned(),
     engine,
   };
 

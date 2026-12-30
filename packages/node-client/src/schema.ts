@@ -1260,8 +1260,6 @@ export interface components {
         };
         /** @description A watching to open, or the standing one to go on with, said at each use of the PC. */
         WatchingAsk: {
-            /** @description The account the PC is worked for, under whose key the model is asked. */
-            account: string;
             controller: components["schemas"]["WatchingController"];
             /** @description The version of the control engine wanted on the PC, where a hub told one. */
             engine?: string | null;
