@@ -16,4 +16,5 @@ document, a test fixture or a commit message.
 
 The checks hold it (`CLAUDE.md`, 「Rules」 and 「Checks」): the testbed's `personal-data` check over every
 tracked file for mail addresses, home paths, telephone numbers, tokens and private network addresses, and the literals check
-for the account, host name and mail address this machine commits under.
+for the account, host name and mail address this machine commits under. On a runner GitHub hosts
+(`RUNNER_ENVIRONMENT` is `github-hosted`), which is nobody's machine, the literals check reads none of the three.

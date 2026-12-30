@@ -5,8 +5,9 @@
 //!
 //! A personal literal is read off the machine the test runs on rather than written here, since a list of
 //! them would itself be one: the account's name where its home is a person's, the machine's host name and
-//! the e-mail address git commits under. The harness plugin's name, which bmo's conventions fix for
-//! every upstream unit, is the one name exempt, read off the committed OpenAPI document's `x-harness`.
+//! the e-mail address git commits under. A runner GitHub lends for one job is nobody's, so nothing is read
+//! off it. The harness plugin's name, which bmo's conventions fix for every upstream unit, is the one name
+//! exempt, read off the committed OpenAPI document's `x-harness`.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -128,8 +129,13 @@ fn committer() -> Option<String> {
   (output.status.success() && !address.is_empty()).then_some(address)
 }
 
-/// The personal literals of this machine, each long enough to be told from a word by itself.
-fn personal() -> Vec<String> {
+/// The personal literals of this machine, each long enough to be told from a word by itself. None where
+/// `runner_environment`, the value of `RUNNER_ENVIRONMENT`, says GitHub hosts it.
+fn personal(runner_environment: Option<&str>) -> Vec<String> {
+  if runner_environment == Some("github-hosted") {
+    return Vec::new();
+  }
+
   [account(), host(), committer()]
     .into_iter()
     .flatten()
@@ -182,7 +188,8 @@ fn holder_line(path: &Path, line: &str) -> bool {
 
 #[test]
 fn no_file_holds_a_personal_literal() {
-  let literals = personal();
+  let runner_environment = std::env::var("RUNNER_ENVIRONMENT").ok();
+  let literals = personal(runner_environment.as_deref());
   let fixed = fixed_names();
   let mut found = Vec::new();
 
@@ -199,4 +206,10 @@ fn no_file_holds_a_personal_literal() {
   }
 
   assert!(found.is_empty(), "personal literals: {found:#?}");
+}
+
+#[test]
+fn a_github_hosted_runner_alone_is_nobodys() {
+  assert!(personal(Some("github-hosted")).is_empty());
+  assert!(personal(Some("self-hosted")) == personal(None));
 }
