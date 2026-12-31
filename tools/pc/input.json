@@ -138,7 +138,7 @@
                 "type": "array",
                 "minItems": 1,
                 "items": { "type": "string" },
-                "description": "Keys held together, such as ctrl and l."
+                "description": "Keys held together, such as ctrl and l. The number pad's are numpad0 to numpad9, multiply, add, subtract, decimal, divide and numpadenter."
               }
             }
           }

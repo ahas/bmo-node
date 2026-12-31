@@ -16,7 +16,7 @@ hold X,Y X,Y ...     (the same, keeping the button down: a later hold or stroke 
 release              (let the held button go, the moment the line should end)
 wheel X Y N          (N notches down; negative N goes up)
 type TEXT
-keys ctrl+s
+keys ctrl+s          (number pad: numpad0 to numpad9, multiply, add, subtract, decimal, divide, numpadenter)
 front ID             (bring a window of the list to the front)
 back ID              (send it behind the others)
 stop                 (drop what is being done now)

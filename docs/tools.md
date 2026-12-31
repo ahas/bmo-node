@@ -394,6 +394,13 @@ start `{"live":`, and dropping the call cuts it.
   `unsupported-platform`, `human-check`, `no-effect` (an input was sent and the window showed nothing of it; the
   actions after it were still carried out); from a PC without the desktop app also `engine-absent`,
   `engine-outdated`, `signed-out`, `other-person` and `engine-not-started`.
+- **`notice-not-shown`:** a program holds the screen or a window covers the notice of the borrowing or the
+  watching. The PC's owner is asked to set that program to borderless window or window mode, and the request is
+  sent again. Where the notice went out of sight during an action, part of it may have been done.
+- **Real input:** a window that fills its monitor and reports no control and shows no web page, or does not read,
+  takes the real mouse and keyboard from the first, the wheel included; in a live call a wheel over any window
+  that fills its monitor is real. The number pad's keys (`numpad0` to `numpad9`, `multiply`, `add`, `subtract`,
+  `decimal`, `divide`, `numpadenter`) always go from the real keyboard.
 
 ### Laying the engine
 

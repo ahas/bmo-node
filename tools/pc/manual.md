@@ -16,6 +16,9 @@ replaces it when a newer one is held.
   for what the screen can do, through `bmo/node_exec` or any other road.
 - **Use a program's shortcuts,** such as ctrl+s or f2. Shortcuts of Windows itself are refused, the Windows
   key's and alt+tab among them: `open` the program, or pick its window with `window`.
+- **The number pad's keys** are `numpad0` to `numpad9`, `multiply`, `add`, `subtract`, `decimal`, `divide` and
+  `numpadenter`. They always go from the real keyboard; where the number pad's own key is not needed, `type`
+  the character instead.
 - **Scroll with `wheel`,** all the notches in one action, at most 100 an axis; never click a scroll arrow step by
   step.
 - **Never ask the person to bring a window forward or to move one:** `front` brings it, `back` puts it away.
@@ -175,13 +178,20 @@ Input goes in from behind. Where the window takes it no other way, or it showed 
 safe, as for a click or drag on a canvas that takes no mouse from behind, the tool uses the real mouse or keyboard;
 no action asks for it. A window that moves all over cannot be judged, and a note says so.
 
+A window that fills its monitor, as a full-screen game does, and reports no control and shows no web page (or does
+not read) takes the real mouse and keyboard from the first, the wheel included.
+
 - **The person's input is held for that one action,** under a notice, and Esc gives it back at once. The window
   comes to the front and the person's own comes back after the action. A point of a window where a press or drag
   from behind showed nothing and the real mouse then worked takes the real mouse from the first from then on.
 - **A menu or popup the action opened** is left up to 30 seconds, or until the person presses or types, so choose
   from it at once.
 - **A hold lasts 10 seconds at most:** send long text or a long stroke in parts.
-- **A wheel never takes the real mouse.**
+- **A wheel takes the real mouse only over a window that fills its monitor:** in an action, one as above; in a
+  live call, any such window.
+- **`notice-not-shown`:** a program holds the screen or a window covers the notice, so the person cannot be told
+  of the borrowing or the watching. Ask the PC's owner to set that program to borderless window or window mode,
+  then send again. Where `message` says part of the action may have been done, look at the screen first.
 
 ## A check for a person
 
