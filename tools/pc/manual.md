@@ -183,7 +183,7 @@ not read) takes the real mouse and keyboard from the first, the wheel included.
 
 Text and shortcuts borrowed for a full-screen window, or for one that reports no control and shows no web page, go
 in as real key presses, about 10 characters a second, which a game that reads the keyboard itself takes. The tool
-parts long text by itself, handing the person's input back between parts; send at most 500 characters in one call,
+parts long text by itself, handing the person's input back between parts; send at most 600 characters in one call,
 since the call gives the PC 120 seconds beyond its `waitMs`. A refusal part way says how much went in. A character
 the keyboard layout has no key for, such as Hangul, goes as a Unicode packet, which a game reading keys alone
 does not get.
