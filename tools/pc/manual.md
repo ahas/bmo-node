@@ -181,12 +181,19 @@ no action asks for it. A window that moves all over cannot be judged, and a note
 A window that fills its monitor, as a full-screen game does, and reports no control and shows no web page (or does
 not read) takes the real mouse and keyboard from the first, the wheel included.
 
+Text and shortcuts borrowed for a full-screen window, or for one that reports no control and shows no web page, go
+in as real key presses, about 10 characters a second, which a game that reads the keyboard itself takes. The tool
+parts long text by itself, handing the person's input back between parts; send at most 500 characters in one call,
+since the call gives the PC 120 seconds beyond its `waitMs`. A refusal part way says how much went in. A character
+the keyboard layout has no key for, such as Hangul, goes as a Unicode packet, which a game reading keys alone
+does not get.
+
 - **The person's input is held for that one action,** under a notice, and Esc gives it back at once. The window
   comes to the front and the person's own comes back after the action. A point of a window where a press or drag
   from behind showed nothing and the real mouse then worked takes the real mouse from the first from then on.
 - **A menu or popup the action opened** is left up to 30 seconds, or until the person presses or types, so choose
   from it at once.
-- **A hold lasts 10 seconds at most:** send long text or a long stroke in parts.
+- **A hold lasts 10 seconds at most:** send a long `stroke`, or long text in a live call, in parts.
 - **A wheel takes the real mouse only over a window that fills its monitor:** in an action, one as above; in a
   live call, any such window.
 - **`notice-not-shown`:** a program holds the screen or a window covers the notice, so the person cannot be told
